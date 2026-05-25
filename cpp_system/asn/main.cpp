@@ -19,6 +19,15 @@
     #include <unistd.h>
 #endif
 
+// ===== КОНФИГУРАЦИЯ (зашита в код) =====
+constexpr const char* ASN_IP = "192.168.17.240";
+constexpr int ASN_PORT = 200;
+constexpr const char* YAV_IP = "192.168.17.246";
+constexpr int YAV_ASN_PORT = 100;
+constexpr int TELEMETRY_PORT = 5006;
+constexpr int ASN_PACKET_SIZE = 100;  // Размер пакета АСН в байтах
+// ========================================
+
 // CRC XOR over bytes 0..6
 uint8_t calculate_crc8(const uint8_t* data, size_t len) {
     uint8_t crc = 0;
@@ -75,10 +84,12 @@ void send_telemetry(int tel_socket, int telemetry_port, const std::string& msg, 
 }
 
 int main(int argc, char* argv[]) {
-    int asn_port = 102;
-    std::string yav_ip = "127.0.0.1";
-    int yav_asn_port = 103;
-    int telemetry_port = 5006;
+    std::string asn_ip = ASN_IP;
+    std::string yav_ip = YAV_IP;
+    int asn_port = ASN_PORT;
+    int yav_asn_port = YAV_ASN_PORT;
+    int telemetry_port = TELEMETRY_PORT;
+    int packet_size = ASN_PACKET_SIZE;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -86,13 +97,15 @@ int main(int argc, char* argv[]) {
         else if (arg == "--yav_ip" && i + 1 < argc) yav_ip = argv[++i];
         else if (arg == "--yav_asn_port" && i + 1 < argc) yav_asn_port = std::stoi(argv[++i]);
         else if (arg == "--telemetry_port" && i + 1 < argc) telemetry_port = std::stoi(argv[++i]);
+        else if (arg == "--packet_size" && i + 1 < argc) packet_size = std::stoi(argv[++i]);
     }
 
     std::cout << "ASN simulator VERSION: 1.0.0" << std::endl;
     std::cout << "ASN simulator running on port " << asn_port << std::endl;
     std::cout << "Target YAV IP: " << yav_ip << ", Port: " << yav_asn_port << std::endl;
     std::cout << "Telemetry port: " << telemetry_port << std::endl;
-
+    std::cout << "Packet size: " << packet_size << " bytes" << std::endl;
+	
 #ifdef _WIN32
     WSADATA wsaData;
     WSAStartup(MAKEWORD(2, 2), &wsaData);
@@ -117,152 +130,81 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    uint8_t rx_buffer[1024];
-    sockaddr_in client_addr;
-    socklen_t client_len = sizeof(client_addr);
-
-    // Set a small socket receive timeout (1 ms) to allow for single-threaded periodic ticks
-    struct timeval tv_asn;
-    tv_asn.tv_sec = 0;
-    tv_asn.tv_usec = 1000; // 1 ms timeout
-    setsockopt(server_sock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tv_asn, sizeof(tv_asn));
-
-    bool ticking = false;
-    int period_ms = 2000;
+    bool ticking = true;  // Сразу начинаем тактирование
+    int period_ms = 10;   // Отправка каждые 10 мс
     uint32_t ts_counter = 0;
 
     auto last_tick_time = std::chrono::steady_clock::now();
     auto last_log_time = std::chrono::steady_clock::now();
 
+    // Отправляем первый такт сразу при запуске
+    std::cout << "АСН: Автоматический старт тактирования (период " << period_ms << " мс)" << std::endl;
+    
+    uint16_t current_ts = ts_counter;
+    ts_counter = (ts_counter + 1) % 65536;
+    uint8_t ts_H = (current_ts >> 8) & 0xFF;
+    uint8_t ts_L = current_ts & 0xFF;
+
+    std::vector<uint8_t> pkt(packet_size, 0);
+    pkt[0] = 0xBB;
+    pkt[1] = 0x00;
+    pkt[2] = ts_H;
+    pkt[3] = ts_L;
+	pkt[packet_size - 1] = calculate_crc8(pkt.data(), packet_size - 1);
+
+    sockaddr_in target_yav_addr;
+    memset(&target_yav_addr, 0, sizeof(target_yav_addr));
+    target_yav_addr.sin_family = AF_INET;
+    target_yav_addr.sin_port = htons(yav_asn_port);
+    inet_pton(AF_INET, yav_ip.c_str(), &target_yav_addr.sin_addr);
+
+    send_telemetry(tel_sock, telemetry_port, 
+        "АСН: Автоматический старт. Отправка первого такта " + std::to_string(current_ts), 
+        "INFO",
+        { "АСН", asn_ip.c_str(), asn_port },
+        { "БЦВМ", yav_ip, yav_asn_port },
+        pkt.data(), packet_size
+    );
+
+	sendto(server_sock, (const char*)pkt.data(), packet_size, 0, (struct sockaddr*)&target_yav_addr, sizeof(target_yav_addr));
+
     while (true) {
-        int n = recvfrom(server_sock, (char*)rx_buffer, sizeof(rx_buffer), 0, (struct sockaddr*)&client_addr, &client_len);
-        if (n > 0) {
-            char client_ip[INET_ADDRSTRLEN];
-            inet_ntop(AF_INET, &client_addr.sin_addr, client_ip, INET_ADDRSTRLEN);
-            int client_port = ntohs(client_addr.sin_port);
+        auto now = std::chrono::steady_clock::now();
+        auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - last_tick_time).count();
+        
+        if (elapsed >= period_ms) {
+            last_tick_time = now;
 
-            if (n != 8) {
-                std::cerr << "ASN: invalid packet size: " << n << std::endl;
-                continue;
-            }
+            uint16_t current_ts = ts_counter;
+            ts_counter = (ts_counter + 1) % 65536;
+            uint8_t ts_H = (current_ts >> 8) & 0xFF;
+            uint8_t ts_L = current_ts & 0xFF;
 
-            uint8_t sync_byte = rx_buffer[0];
-            if (sync_byte != 0xAA) {
-                std::cerr << "ASN: invalid sync byte: " << (int)sync_byte << std::endl;
-                continue;
-            }
+            std::vector<uint8_t> pkt(packet_size, 0);
+            pkt[0] = 0xBB;
+            pkt[1] = 0x00;
+            pkt[2] = ts_H;
+            pkt[3] = ts_L;
+            pkt[packet_size - 1] = calculate_crc8(pkt.data(), packet_size - 1);
 
-            uint8_t received_crc = rx_buffer[7];
-            uint8_t calculated_crc = calculate_crc8(rx_buffer, 7);
-            if (received_crc != calculated_crc) {
-                std::cerr << "ASN: invalid CRC: " << (int)received_crc << " vs calculated " << (int)calculated_crc << std::endl;
-                continue;
-            }
+            std::stringstream ss_msg;
+            ss_msg << "АСН: Отправка такта " << current_ts << " (" << period_ms << " мс)";
+            
+            LogNode asn_node = { "АСН", asn_ip, asn_port };
+            LogNode yav_node = { "БЦВМ", yav_ip, yav_asn_port };
+            send_telemetry(tel_sock, telemetry_port, ss_msg.str(), "INFO",
+                asn_node,
+                yav_node,
+                pkt.data(), packet_size
+            );
 
-            uint8_t cmd = rx_buffer[1];
-            if (cmd == 0x01) { // SETUP
-                uint16_t parsed_period = (rx_buffer[2] << 8) | rx_buffer[3];
-                if (parsed_period > 0) {
-                    period_ms = parsed_period;
-                }
-                
-                std::stringstream ss_msg;
-                if (parsed_period == 0) {
-                    ss_msg << "АСН: Получена команда [НАСТРОЙКА] с нулевой частотой от БЦВМ (текущий период сохранен: " << period_ms << " мс)";
-                } else {
-                    ss_msg << "АСН: Получена команда [НАСТРОЙКА] от БЦВМ. Период: " << parsed_period << " мс";
-                }
-                
-                send_telemetry(tel_sock, telemetry_port, ss_msg.str(), "SUCCESS",
-                    { "АСН", "127.0.0.1", asn_port },
-                    { "БЦВМ", client_ip, client_port },
-                    rx_buffer, n
-                );
-
-                ticking = true;
-                ts_counter = 0;
-                last_tick_time = std::chrono::steady_clock::now();
-
-                // Send the first tick immediately
-                {
-                    uint16_t current_ts = ts_counter;
-                    ts_counter = (ts_counter + 1) % 65536;
-                    uint8_t ts_H = (current_ts >> 8) & 0xFF;
-                    uint8_t ts_L = current_ts & 0xFF;
-
-                    uint8_t pkt[8] = { 0xBB, 0x00, ts_H, ts_L, 0x00, 0x00, 0x00, 0 };
-                    pkt[7] = calculate_crc8(pkt, 7);
-
-                    sockaddr_in target_yav_addr;
-                    memset(&target_yav_addr, 0, sizeof(target_yav_addr));
-                    target_yav_addr.sin_family = AF_INET;
-                    target_yav_addr.sin_port = htons(yav_asn_port);
-                    inet_pton(AF_INET, yav_ip.c_str(), &target_yav_addr.sin_addr);
-
-                    std::stringstream ss_msg2;
-                    ss_msg2 << "АСН: Отправка такта " << current_ts << " (" << period_ms << " мс)";
-                    send_telemetry(tel_sock, telemetry_port, ss_msg2.str(), "INFO",
-                        { "АСН", "127.0.0.1", asn_port },
-                        { "БЦВМ", yav_ip, yav_asn_port },
-                        pkt, 8
-                    );
-
-                    sendto(server_sock, (const char*)pkt, 8, 0, (struct sockaddr*)&target_yav_addr, sizeof(target_yav_addr));
-                }
-
-            } else if (cmd == 0x02) { // STOP
-                ticking = false;
-
-                // Send STOP response back to YAV client (client_addr)
-                uint8_t stop_resp_pkt[8] = { 0xBB, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0 };
-                stop_resp_pkt[7] = calculate_crc8(stop_resp_pkt, 7);
-
-                std::stringstream ss_msg;
-                ss_msg << "АСН: Отправка подтверждения остановки";
-                send_telemetry(tel_sock, telemetry_port, ss_msg.str(), "SUCCESS",
-                    { "АСН", "127.0.0.1", asn_port },
-                    { "БЦВМ", client_ip, client_port },
-                    stop_resp_pkt, 8
-                );
-
-                sendto(server_sock, (const char*)stop_resp_pkt, 8, 0, (struct sockaddr*)&client_addr, client_len);
-            }
+            sendto(server_sock, (const char*)pkt.data(), packet_size, 0, 
+                   (struct sockaddr*)&target_yav_addr, sizeof(target_yav_addr));
         }
-
-        // Handle periodic ticks on the main thread
-        if (ticking) {
-            auto now = std::chrono::steady_clock::now();
-            auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - last_tick_time).count();
-            if (elapsed >= period_ms) {
-                last_tick_time = now;
-
-                uint16_t current_ts = ts_counter;
-                ts_counter = (ts_counter + 1) % 65536;
-                uint8_t ts_H = (current_ts >> 8) & 0xFF;
-                uint8_t ts_L = current_ts & 0xFF;
-
-                uint8_t pkt[8] = { 0xBB, 0x00, ts_H, ts_L, 0x00, 0x00, 0x00, 0 };
-                pkt[7] = calculate_crc8(pkt, 7);
-
-                sockaddr_in target_yav_addr;
-                memset(&target_yav_addr, 0, sizeof(target_yav_addr));
-                target_yav_addr.sin_family = AF_INET;
-                target_yav_addr.sin_port = htons(yav_asn_port);
-                inet_pton(AF_INET, yav_ip.c_str(), &target_yav_addr.sin_addr);
-
-                std::stringstream ss_msg;
-                ss_msg << "АСН: Отправка такта " << current_ts << " (" << period_ms << " мс)";
-                send_telemetry(tel_sock, telemetry_port, ss_msg.str(), "INFO",
-                    { "АСН", "127.0.0.1", asn_port },
-                    { "БЦВМ", yav_ip, yav_asn_port },
-                    pkt, 8
-                );
-
-                sendto(server_sock, (const char*)pkt, 8, 0, (struct sockaddr*)&target_yav_addr, sizeof(target_yav_addr));
-            }
-        }
+        
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-
+	
     close_socket(server_sock);
     close_socket(tel_sock);
     return 0;

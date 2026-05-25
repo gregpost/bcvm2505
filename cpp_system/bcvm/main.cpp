@@ -73,9 +73,9 @@ static_assert(sizeof(YVToYLSPacket) == 152, "YVToYLSPacket size must be 152");
 
 constexpr int MIN_RESPONSE_SIZE_FOR_ANGLES = 189;
 constexpr std::size_t BUFFER_SIZE = 65536;
-constexpr int DEFAULT_LOCAL_PORT = 100;
-constexpr int DEFAULT_TARGET_PORT = 101;
-constexpr int DEFAULT_REQUEST_PORT = 200;
+constexpr int DEFAULT_LOCAL_PORT = 100;  // Порт для приёма триггеров
+constexpr int DEFAULT_TARGET_PORT = 100;  // Порт назначения для запросов
+constexpr int DEFAULT_REQUEST_PORT = 200; // Порт для отправки запросов и приёма ответов
 constexpr int DEFAULT_RESPONSE_SIZE = 8192;
 constexpr double DEFAULT_SEND_INTERVAL = 0.0;
 constexpr double DEFAULT_TIMEOUT = 3.0;
