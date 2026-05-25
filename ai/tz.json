@@ -1,0 +1,149 @@
+{
+  "project": "БЦВМ",
+  "version": "1.0.9",
+  "description": "Бортовая цифровая вычислительная машина. Принимает такты от АСН и управляет ЯЛС",
+  "files_structure": {
+    "config.h": "Конфигурация YavConfig",
+    "protocol_types.h": "Структуры пакетов YVToYLSPacket, YLSToYVPacket, data_set",
+    "network_utils.h": "Вспомогательные функции (CRC8, hex-форматирование, TelemetrySender)",
+    "yav_service.h": "Заголовочный файл класса YavService",
+    "yav_service_init.cpp": "Инициализация сокетов и параметров",
+    "yav_service_commands.cpp": "Обработка команд от оператора",
+    "yav_service_asn.cpp": "Прием тактов от АСН и генерация синусоидальных углов",
+    "yav_service_yals_write.cpp": "Отправка команды записи (0x08) на ЯЛС",
+    "yav_service_yals_test.cpp": "Тест связи и циклический обмен с ЯЛС (команда 0x01)",
+    "yav_service_loop.cpp": "Главный цикл обработки",
+    "main.cpp": "Точка входа, разбор аргументов командной строки"
+  },
+  "network_config": {
+    "operator": {
+      "ip": "192.168.17.1",
+      "remote_port": 400,
+      "bcvm_local_port": 300,
+      "description": "Пульт оператора. Отправляет 8-байтные команды на БЦВМ"
+    },
+    "asn": {
+      "ip": "192.168.17.240",
+      "remote_port": 200,
+      "bcvm_local_port": 100,
+      "description": "Осциллятор. Отправляет 100-байтные такты на БЦВМ с частотой 10 Гц"
+    },
+    "yals": {
+      "ip": "192.168.17.230",
+      "remote_port": 101,
+      "bcvm_local_port": 200,
+      "description": "ЯЛС. Принимает 152-байтные команды от БЦВМ и отвечает 8192 байтами"
+    },
+    "telemetry": {
+      "ip": "127.0.0.1",
+      "port": 5006,
+      "description": "Телеметрия в JSON-формате на localhost"
+    }
+  },
+  "asn_protocol": {
+    "direction": "АСН -> БЦВМ (односторонний)",
+    "transport": "UDP",
+    "packet_size": 100,
+    "frequency_hz": 10,
+    "structure": "data_set",
+    "no_handshake": true,
+    "data_set_fields": {
+      "pack_counter": "uint32_t - счетчик пакетов",
+      "time_osi_format": "uint32_t - время в формате OSI",
+      "linear_velocity": ["uint32_t x3 - линейная скорость (X, Y, Z)"],
+      "angular_velocity": ["uint32_t x3 - угловая скорость (X, Y, Z)"],
+      "acceleration": ["uint32_t x3 - ускорение (X, Y, Z)"],
+      "attitude": ["uint32_t c_ksi, c_psi, c_tet - углы ориентации"],
+      "coordinates": ["uint64_t x3 - координаты (X, Y, Z)"],
+      "reserve": "char[16] - резерв (не используется)"
+    }
+  },
+  "yals_protocol": {
+    "write_packet": {
+      "direction": "БЦВМ -> ЯЛС",
+      "size": 152,
+      "trigger": "Получение такта от АСН",
+      "fields": {
+        "byte_0": "yls_index = 0x01 (индекс ЯЛС)",
+        "byte_1": "command = 0x08 (команда записи)",
+        "bytes_2_9": "4 угла поворота двигателей (по 2 байта: sign + value)",
+        "byte_10": "pyro_mask - битовая маска 8 пиросредств",
+        "bytes_11_151": "reserved - нули"
+      },
+      "angles_format": {
+        "sign": "uint8_t - 0=плюс, 1=минус",
+        "value": "uint8_t - угол 0..140 градусов"
+      },
+      "sinusoidal_generation": {
+        "period_sec": 3.0,
+        "phase_shifts": ["0", "π/2", "π", "3π/2"],
+        "angle_range": "0..140 градусов по синусоиде"
+      },
+      "pyro_logic": {
+        "initial_mask": "0x00 (все выключены)",
+        "behavior": "Последовательное включение битов 0→7 каждый период синусоиды (3 сек)",
+        "reset": "После 0xFF сброс в 0x00 и повтор"
+      }
+    },
+    "read_packet": {
+      "direction": "БЦВМ -> ЯЛС",
+      "size": 152,
+      "trigger": "Команда TEST (0x03) от оператора",
+      "fields": {
+        "byte_0": "yls_index = 0x01",
+        "byte_1": "command = 0x01 (команда чтения)",
+        "bytes_2_151": "нули"
+      }
+    },
+    "response_packet": {
+      "direction": "ЯЛС -> БЦВМ",
+      "size": 8192,
+      "fields": {
+        "byte_0": "yls_index - индекс ЯЛС",
+        "byte_1": "result - статус (0x03 = успех)",
+        "bytes_2_97": "48 структур angles (sign+value) - углы 16 двигателей в 4 группах",
+        "bytes_98_289": "yaz[192] - не интересует",
+        "bytes_290_937": "yvp[648] - не интересует",
+        "bytes_938_949": "pyro[12] - состояние пиросредств",
+        "bytes_950_1141": "ya_lk[192] - не интересует",
+        "bytes_1142_8191": "reserved[7050] - не интересует"
+      },
+      "console_output": [
+        "byte_0 (index) в hex",
+        "byte_1 (status) в hex + (УСПЕШНО) если 0x03",
+        "96 байт углов: 4 группы по 4 двигателя (sign+value в hex)",
+        "12 байт пиросредств в hex"
+      ]
+    }
+  },
+  "operator_commands": {
+    "0x01_START": "Запуск приема тактов от АСН и отправки команд записи на ЯЛС",
+    "0x02_STOP": "Остановка приема",
+    "0x03_TEST": "Тест связи: отправка команды чтения (0x01) на ЯЛС",
+    "0x04_UPLOAD": "Загрузка (заглушка)",
+    "0x05_SET_PAYLOAD": "Установка углов и пиросредств вручную",
+    "0x06_SET_TARGET_CONFIG": "Изменение IP/порта ЯЛС",
+    "acknowledgment": "БЦВМ отвечает байтом (cmd+1) накоманды оператора"
+  },
+  "data_flow": {
+    "normal_operation": [
+      "1. АСН отправляет 100-байтный такт на БЦВМ (порт 100)",
+      "2. БЦВМ вычисляет новые углы по синусоиде и обновляет маску пиросредств",
+      "3. БЦВМ отправляет 152-байтный пакет с командой 0x08 на ЯЛС (порт 101)",
+      "4. ЯЛС отвечает 8192 байтами",
+      "5. БЦВМ выводит в консоль key-поля ответа",
+      "6. БЦВМ пересылает такт АСН и ответ ЯЛС оператору"
+    ],
+    "test_operation": [
+      "1. Оператор отправляет 8-байтную команду 0x03 на БЦВМ (порт 300)",
+      "2. БЦВМ отправляет 152-байтный пакет с командой 0x01 на ЯЛС",
+      "3. ЯЛС отвечает 8192 байтами",
+      "4. БЦВМ выводит в консоль key-поля ответа",
+      "5. БЦВМ пересылает запрос и ответ оператору"
+    ]
+  },
+  "output_format": {
+    "console": "Человекочитаемый вывод углов (градусы) и масок (hex)",
+    "telemetry": "JSON на 127.0.0.1:5006 с level, message, sender, receiver, size, payload"
+  }
+}
