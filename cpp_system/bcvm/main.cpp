@@ -47,13 +47,18 @@ static LogMode current_log_mode = LOG_VERBOSE;
 
 // Глобальные переменные для отслеживания группы и тактов
 static int group_line_counter = 0;
-static uint32_t last_trigger_tact = 0;
-static uint32_t last_req_tact = 0;
-static uint32_t last_resp_tact = 0;
+static uint32_t last_trigger_tact = 0;       // Последний такт от 240 хоста
+static uint32_t last_req_tact = 0;           // Последний такт в пакете 152 байт к 230 хосту
+static uint32_t last_resp_tact = 0;          // Последний такт из пакета 8192 байт от 230 хоста
+static uint32_t prev_trigger_tact = 0;       // Предыдущий такт от 240 хоста (для проверки инкремента)
+static uint32_t prev_resp_tact = 0;          // Предыдущий такт от 230 хоста (для проверки инкремента)
+static bool has_prev_trigger = false;        // Был ли уже предыдущий такт от 240
+static bool has_prev_resp = false;           // Был ли уже предыдущий такт от 230
 
 // Новые глобальные переменные для опций
 static bool exit_on_tact_mismatch = false;  // Аварийное завершение при ошибке тактов
 static bool test_error_mode = false;        // Режим генерации тестовой ошибки
+static bool show_diagnostics = true;        // Показывать диагностику пакета 8192 байт (по умолчанию включено)
 // <<<BLOCK_1_5>>> END
 
 // ==================== ПАКЕТ ЯВ>ЯЛС (152 байта) ==================================
@@ -99,7 +104,8 @@ constexpr int DEFAULT_TARGET_PORT = 101;
 constexpr int DEFAULT_REQUEST_PORT = 200;
 constexpr int DEFAULT_RESPONSE_SIZE = 8192;
 constexpr double DEFAULT_SEND_INTERVAL = 0.0;
-constexpr double DEFAULT_TIMEOUT = 3.0;
+constexpr double DEFAULT_TRIGGER_TIMEOUT = 0.001;  // 1 мс для триггера от 240
+constexpr double DEFAULT_YALS_TIMEOUT = 0.001;     // 1 мс для ответа от ЯЛС (230)
 constexpr int DEFAULT_TRIGGER_DELAY_MS = 0;
 constexpr const char* DEFAULT_TRIGGER_IP = "192.168.17.240";
 constexpr int DEFAULT_TRIGGER_PORT = 200;
@@ -109,6 +115,7 @@ static volatile sig_atomic_t running = 1;
 static uint32_t last_trigger_number = 0;  // Последний полученный номер триггера
 // <<<BLOCK_4>>> END
 
+// <<<BLOCK_4_1>>> START
 // ===== MAC-АДРЕСА (для RAW-режима без ARP) =====
 constexpr const char* DEFAULT_ASN_MAC = "20:40:60:80:a0:c0";
 constexpr const char* DEFAULT_YALS_MAC = "20:40:60:80:a0:c0";
@@ -128,6 +135,7 @@ bool parse_mac(const std::string& mac_str, uint8_t* mac_out) {
     }
     return true;
 }
+// <<<BLOCK_4_1>>> END
 
 // <<<BLOCK_5>>> START
 void signal_handler(int sig)
@@ -194,6 +202,32 @@ void print_tshark_log(const std::string& timestamp, const std::string& src_ip, i
 // <<<BLOCK_5>>> END
 
 // <<<BLOCK_5_5>>> START
+// Вспомогательная функция для конвертации uint32_t в hex строку
+std::string to_hex_string(uint32_t value) {
+    std::ostringstream oss;
+    oss << std::hex << std::setw(8) << std::setfill('0') << value;
+    return oss.str();
+}
+
+// Вспомогательная функция для конвертации uint32_t в двоичную строку (32 бита с пробелами для читаемости)
+std::string to_bin_string(uint32_t value) {
+    std::ostringstream oss;
+    for (int i = 31; i >= 0; --i) {
+        oss << ((value >> i) & 1);
+        if (i % 8 == 0 && i != 0) oss << " ";
+    }
+    return oss.str();
+}
+
+// Реверсирование байтов в 32-битном слове (0x01020304 -> 0x04030201)
+// Порядок битов внутри каждого байта сохраняется
+uint32_t reverse_bytes_u32(uint32_t value) {
+    return ((value & 0xFF) << 24) |
+           ((value & 0xFF00) << 8) |
+           ((value & 0xFF0000) >> 8) |
+           ((value & 0xFF000000) >> 24);
+}
+
 void print_problem_message(const std::string& message)
 {
     std::cout << std::endl;
@@ -205,15 +239,69 @@ void print_problem_message(const std::string& message)
     std::cout << std::endl;
 }
 
-void print_tact_match_message(uint32_t trigger_tact, uint32_t req_tact, uint32_t resp_tact)
+void print_ok_message(const std::string& message)
 {
     std::cout << std::endl;
     std::cout << COLOR_GREEN << COLOR_BOLD;
     std::cout << "========================================" << std::endl;
-    std::cout << "ТАКТЫ СОВПАДАЮТ: " << trigger_tact << " = " << req_tact << " = " << resp_tact << std::endl;
+    std::cout << "OK: " << message << std::endl;
     std::cout << "========================================" << std::endl;
     std::cout << COLOR_RESET;
     std::cout << std::endl;
+}
+
+// Проверка 1: такт от 240 равен такту в пакете 152 байт
+void check_trigger_vs_req(uint32_t trigger_tact, uint32_t req_tact)
+{
+    if (trigger_tact == req_tact) {
+        print_ok_message("Такт 240 (" + std::to_string(trigger_tact) + ") == такт 152 (" + std::to_string(req_tact) + ")");
+    } else {
+        print_problem_message("Такт 240 (" + std::to_string(trigger_tact) + ") != такт 152 (" + std::to_string(req_tact) + ")");
+        if (exit_on_tact_mismatch) {
+            std::cout << COLOR_RED << COLOR_BOLD
+                      << "АВАРИЙНОЕ ЗАВЕРШЕНИЕ: обнаружено несовпадение тактов!"
+                      << COLOR_RESET << std::endl;
+            exit(1);
+        }
+    }
+}
+
+// Проверка 2: такт от 240 увеличился на 1 по сравнению с предыдущим
+void check_trigger_increment(uint32_t current_tact, uint32_t prev_tact, bool has_prev)
+{
+    if (!has_prev) return;  // Первый такт — не с чем сравнивать
+    
+    if (current_tact == prev_tact + 1) {
+        print_ok_message("Такт 240 увеличился: " + std::to_string(prev_tact) + " -> " + std::to_string(current_tact) + " (+1)");
+    } else {
+        int32_t diff = static_cast<int32_t>(current_tact - prev_tact);
+        print_problem_message("Такт 240 изменился некорректно: " + std::to_string(prev_tact) + " -> " + std::to_string(current_tact) + " (разница: " + std::to_string(diff) + ")");
+        if (exit_on_tact_mismatch) {
+            std::cout << COLOR_RED << COLOR_BOLD
+                      << "АВАРИЙНОЕ ЗАВЕРШЕНИЕ: некорректный инкремент такта 240!"
+                      << COLOR_RESET << std::endl;
+            exit(1);
+        }
+    }
+}
+
+// Проверка 3: такт от 230 увеличился на 1 по сравнению с предыдущим
+void check_resp_increment(uint32_t current_tact, uint32_t prev_tact, bool has_prev)
+{
+    if (!has_prev) return;  // Первый такт — не с чем сравнивать
+    
+    if (current_tact == prev_tact + 1) {
+        print_ok_message("Такт 230 увеличился: " + std::to_string(prev_tact) + " -> " + std::to_string(current_tact) + " (+1)");
+    } else {
+        int32_t diff = static_cast<int32_t>(current_tact - prev_tact);
+        print_problem_message("Такт 230 изменился некорректно: " + std::to_string(prev_tact) + " -> " + std::to_string(current_tact) + " (разница: " + std::to_string(diff) + ")");
+        if (exit_on_tact_mismatch) {
+            std::cout << COLOR_RED << COLOR_BOLD
+                      << "АВАРИЙНОЕ ЗАВЕРШЕНИЕ: некорректный инкремент такта 230!"
+                      << COLOR_RESET << std::endl;
+            exit(1);
+        }
+    }
 }
 // <<<BLOCK_5_5>>> END
 
@@ -236,87 +324,204 @@ void fill_angles(YVToYLSPacket& pkt, int tick)
 }
 // <<<BLOCK_6>>> END
 
-// <<<BLOCK_7>>> START
-void print_response(const YLSToYVPacket& pkt, int response_size, uint32_t trigger_num, 
+// <<<BLOCK_7_1>>> START
+void print_response(const YLSToYVPacket& pkt, int response_size,
                     const std::string& src_ip, int src_port, const std::string& dst_ip, int dst_port)
 {
-    last_resp_tact = trigger_num;  // Сохраняем для проверки группы
+    const uint8_t* raw = reinterpret_cast<const uint8_t*>(&pkt);
     
+    // Вычисляем смещения полей в структуре
+    size_t offset_yls_index = offsetof(YLSToYVPacket, yls_index);
+    size_t offset_command = offsetof(YLSToYVPacket, command);
+    size_t offset_counter = offsetof(YLSToYVPacket, counter);
+    size_t offset_yps_mask_BKHO_A = offsetof(YLSToYVPacket, yps_mask_BKHO_A);
+    size_t offset_yps_mask = offsetof(YLSToYVPacket, yps_mask);
+    size_t offset_ykp_angel = offsetof(YLSToYVPacket, ykp_angel);
+    size_t offset_yaz_data = offsetof(YLSToYVPacket, yaz_data);
+    size_t offset_ylk_data = offsetof(YLSToYVPacket, ylk_data);
+    size_t offset_yvp_data = offsetof(YLSToYVPacket, yvp_data);
+    size_t offset_reserv = offsetof(YLSToYVPacket, reserv);
+    
+    // Размеры полей
+    size_t size_yls_index = sizeof(pkt.yls_index);
+    size_t size_command = sizeof(pkt.command);
+    size_t size_counter = sizeof(pkt.counter);
+    size_t size_yps_mask_BKHO_A = sizeof(pkt.yps_mask_BKHO_A);
+    size_t size_yps_mask = sizeof(pkt.yps_mask);
+    size_t size_ykp_angel = sizeof(pkt.ykp_angel);
+    size_t size_yaz_data = sizeof(pkt.yaz_data);
+    size_t size_ylk_data = sizeof(pkt.ylk_data);
+    size_t size_yvp_data = sizeof(pkt.yvp_data);
+    size_t size_reserv = sizeof(pkt.reserv);
+// <<<BLOCK_7_1>>> END
+
+// <<<BLOCK_7_2>>> START
+    // Извлекаем такт из разных мест пакета
+    uint32_t actual_tact = 0;
+    
+    // Варианты поиска такта
+    uint32_t tact_from_counter = ntohl(pkt.counter);
+    
+    // Такт может быть в reserv по смещению 21 (как в запросе)
+    uint32_t tact_from_reserv_21;
+    std::memcpy(&tact_from_reserv_21, &pkt.reserv[21], sizeof(tact_from_reserv_21));
+    tact_from_reserv_21 = ntohl(tact_from_reserv_21);
+    
+    // Такт может быть в начале yvp_data или ylk_data
+    uint32_t tact_from_ylk;
+    std::memcpy(&tact_from_ylk, &pkt.ylk_data[0][0], sizeof(tact_from_ylk));
+    tact_from_ylk = ntohl(tact_from_ylk);
+    
+    uint32_t tact_from_yvp;
+    std::memcpy(&tact_from_yvp, &pkt.yvp_data[0][0], sizeof(tact_from_yvp));
+    tact_from_yvp = ntohl(tact_from_yvp);
+    
+    // Пытаемся прочитать как uint32_t по разным смещениям от начала
+    uint32_t tact_at_59, tact_at_189, tact_at_381;
+    if (response_size > 63) {
+        std::memcpy(&tact_at_59, raw + 59, sizeof(tact_at_59));
+        tact_at_59 = ntohl(tact_at_59);
+    } else {
+        tact_at_59 = 0;
+    }
+    if (response_size > 193) {
+        std::memcpy(&tact_at_189, raw + 189, sizeof(tact_at_189));
+        tact_at_189 = ntohl(tact_at_189);
+    } else {
+        tact_at_189 = 0;
+    }
+    if (response_size > 385) {
+        std::memcpy(&tact_at_381, raw + 381, sizeof(tact_at_381));
+        tact_at_381 = ntohl(tact_at_381);
+    } else {
+        tact_at_381 = 0;
+    }
+    
+    // Пока используем tact_from_counter как заглушку
+    actual_tact = tact_from_counter;
+    last_resp_tact = actual_tact;
+// <<<BLOCK_7_2>>> END
+
+// <<<BLOCK_7_3>>> START
+    // Для отображения: реверсируем байты (слева-направо), биты внутри байтов не трогаем
+    uint32_t tact_display = reverse_bytes_u32(actual_tact);
+    
+    // Форматируем такт в 16-ричном, 10-чном и 2-чном виде
+    // hex/dec с перевёрнутыми байтами, биты как в посылке (actual_tact)
+    std::ostringstream tact_info;
+    tact_info << "Tact 0x" << std::hex << std::setw(8) << std::setfill('0') << tact_display 
+              << std::dec << " (" << tact_display << ")"
+              << " [" << to_bin_string(actual_tact) << "]";
+    
+    // Сначала выводим строку TSHARK
     if (current_log_mode == LOG_TSHARK) {
         print_tshark_log(get_timestamp_us(), src_ip, src_port, dst_ip, dst_port,
                          "YAV_RESP", response_size,
-                         "Tact " + std::to_string(trigger_num));
+                         tact_info.str());
+    }
+    
+    // Диагностический вывод ПОСЛЕ строки TSHARK (только если включен)
+    if (show_diagnostics) {
+        std::cout << COLOR_YELLOW << COLOR_BOLD;
+        std::cout << "=== ДИАГНОСТИКА СТРУКТУРЫ ПАКЕТА 8192 БАЙТ ===" << std::endl;
         
-        // Проверяем совпадение тактов в группе (если есть все три)
-        if (last_trigger_tact != 0 && last_req_tact != 0 && last_resp_tact != 0) {
-            if (last_trigger_tact == last_req_tact && last_req_tact == last_resp_tact) {
-                print_tact_match_message(last_trigger_tact, last_req_tact, last_resp_tact);
-            } else {
-                print_problem_message("Такты не совпадают! TRIGGER=" + std::to_string(last_trigger_tact) +
-                                      " REQ=" + std::to_string(last_req_tact) +
-                                      " RESP=" + std::to_string(last_resp_tact));
-                
-                // Аварийное завершение, если включена опция
-                if (exit_on_tact_mismatch) {
-                    std::cout << COLOR_RED << COLOR_BOLD
-                              << "АВАРИЙНОЕ ЗАВЕРШЕНИЕ: обнаружено несовпадение тактов!"
-                              << COLOR_RESET << std::endl;
-                    exit(1);
-                }
+        // Выводим смещения и размеры всех полей
+        std::cout << "Поля структуры YLSToYVPacket (размер: " << sizeof(YLSToYVPacket) << " байт):" << std::endl;
+        std::cout << "  yls_index:        байты [" << offset_yls_index << "-" << (offset_yls_index + size_yls_index - 1) 
+                  << "] размер=" << size_yls_index << " значение=" << static_cast<int>(pkt.yls_index) << std::endl;
+        std::cout << "  command:          байты [" << offset_command << "-" << (offset_command + size_command - 1) 
+                  << "] размер=" << size_command << " значение=" << static_cast<int>(pkt.command) << std::endl;
+        std::cout << "  counter:          байты [" << offset_counter << "-" << (offset_counter + size_counter - 1) 
+                  << "] размер=" << size_counter << " значение=0x" << std::hex << std::setw(8) << std::setfill('0') << ntohl(pkt.counter) 
+                  << std::dec << " (" << ntohl(pkt.counter) << ")" << std::endl;
+        std::cout << "  yps_mask_BKHO_A:  байты [" << offset_yps_mask_BKHO_A << "-" << (offset_yps_mask_BKHO_A + size_yps_mask_BKHO_A - 1) 
+                  << "] размер=" << size_yps_mask_BKHO_A << std::endl;
+        std::cout << "  yps_mask[12][3]:  байты [" << offset_yps_mask << "-" << (offset_yps_mask + size_yps_mask - 1) 
+                  << "] размер=" << size_yps_mask << std::endl;
+        std::cout << "  ykp_angel[12][3][2]: байты [" << offset_ykp_angel << "-" << (offset_ykp_angel + size_ykp_angel - 1) 
+                  << "] размер=" << size_ykp_angel << std::endl;
+        std::cout << "  yaz_data[12][3][24]: байты [" << offset_yaz_data << "-" << (offset_yaz_data + size_yaz_data - 1) 
+                  << "] размер=" << size_yaz_data << std::endl;
+        std::cout << "  ylk_data[12][16]: байты [" << offset_ylk_data << "-" << (offset_ylk_data + size_ylk_data - 1) 
+                  << "] размер=" << size_ylk_data << std::endl;
+        std::cout << "  yvp_data[12][54]: байты [" << offset_yvp_data << "-" << (offset_yvp_data + size_yvp_data - 1) 
+                  << "] размер=" << size_yvp_data << std::endl;
+        std::cout << "  reserv:           байты [" << offset_reserv << "-" << (offset_reserv + size_reserv - 1) 
+                  << "] размер=" << size_reserv << std::endl;
+    }
+// <<<BLOCK_7_3>>> END
+
+// <<<BLOCK_7_4>>> START
+    if (show_diagnostics) {
+        std::cout << "\nПоиск такта в разных местах пакета:" << std::endl;
+        std::cout << "  counter (байты " << offset_counter << "-" << (offset_counter + 3) << "): 0x" 
+                  << std::hex << std::setw(8) << std::setfill('0') << tact_from_counter 
+                  << std::dec << " (" << tact_from_counter << ") [" << to_bin_string(tact_from_counter) << "]" << std::endl;
+        std::cout << "  reserv[21] (байты " << (offset_reserv + 21) << "-" << (offset_reserv + 24) << "): 0x" 
+                  << std::hex << std::setw(8) << std::setfill('0') << tact_from_reserv_21 
+                  << std::dec << " (" << tact_from_reserv_21 << ") [" << to_bin_string(tact_from_reserv_21) << "]" << std::endl;
+        std::cout << "  ylk_data[0] (байты " << offset_ylk_data << "-" << (offset_ylk_data + 3) << "): 0x" 
+                  << std::hex << std::setw(8) << std::setfill('0') << tact_from_ylk 
+                  << std::dec << " (" << tact_from_ylk << ") [" << to_bin_string(tact_from_ylk) << "]" << std::endl;
+        std::cout << "  yvp_data[0] (байты " << offset_yvp_data << "-" << (offset_yvp_data + 3) << "): 0x" 
+                  << std::hex << std::setw(8) << std::setfill('0') << tact_from_yvp 
+                  << std::dec << " (" << tact_from_yvp << ") [" << to_bin_string(tact_from_yvp) << "]" << std::endl;
+        std::cout << "  смещение +59 (байты 59-62): 0x" 
+                  << std::hex << std::setw(8) << std::setfill('0') << tact_at_59 
+                  << std::dec << " (" << tact_at_59 << ") [" << to_bin_string(tact_at_59) << "]" << std::endl;
+        std::cout << "  смещение +189 (байты 189-192): 0x" 
+                  << std::hex << std::setw(8) << std::setfill('0') << tact_at_189 
+                  << std::dec << " (" << tact_at_189 << ") [" << to_bin_string(tact_at_189) << "]" << std::endl;
+        std::cout << "  смещение +381 (байты 381-384): 0x" 
+                  << std::hex << std::setw(8) << std::setfill('0') << tact_at_381 
+                  << std::dec << " (" << tact_at_381 << ") [" << to_bin_string(tact_at_381) << "]" << std::endl;
+        
+        // Покажем первые 64 байта пакета для анализа
+        std::cout << "\nПервые 64 байта пакета:" << std::endl;
+        for (int i = 0; i < 64; i += 16) {
+            std::cout << "  " << std::setw(4) << i << ": ";
+            for (int j = 0; j < 16 && (i + j) < 64; ++j) {
+                std::cout << std::hex << std::setw(2) << std::setfill('0') 
+                          << static_cast<int>(raw[i + j]) << " ";
             }
+            std::cout << std::dec << std::endl;
         }
         
-        // Сбрасываем такты для следующей группы
-        last_trigger_tact = 0;
-        last_req_tact = 0;
-        last_resp_tact = 0;
+        std::cout << "=========================================" << std::endl;
+        std::cout << COLOR_RESET;
+    }
+// <<<BLOCK_7_4>>> END
+
+// <<<BLOCK_7_5>>> START
+    // Проверяем совпадение тактов и инкременты
+    if (current_log_mode == LOG_TSHARK) {
+        // Проверка 3: инкремент такта от 230 хоста
+        check_resp_increment(last_resp_tact, prev_resp_tact, has_prev_resp);
         
+        // Сохраняем как предыдущий для следующей проверки
+        prev_resp_tact = last_resp_tact;
+        has_prev_resp = true;
     } else {
-        std::cout << "\n";  // Пустая строка между пакетами
+        // VERBOSE режим
+        std::cout << "\n";
         std::cout << "=== Response packet (" << response_size << " bytes) ===" << std::endl;
-        std::cout << "Tact " << trigger_num << std::endl;
+        std::cout << "Tact 0x" << std::hex << std::setw(8) << std::setfill('0') << tact_display 
+                  << std::dec << " (" << tact_display << ") [" << to_bin_string(actual_tact) << "]" << std::endl;
         std::cout << "yls_index: " << static_cast<int>(pkt.yls_index) << std::endl;
         std::cout << "command: " << static_cast<int>(pkt.command) << std::endl;
-        std::cout << "counter: " << ntohl(pkt.counter) << std::endl;
+        std::cout << "counter: 0x" << std::hex << std::setw(8) << std::setfill('0') << ntohl(pkt.counter) 
+                  << std::dec << " (" << ntohl(pkt.counter) << ")" << std::endl;
         if (response_size >= 189)
         {
             std::cout << "yps_mask_BKHO_A: ";
             for (int i = 0; i < 3; ++i)
                 std::cout << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(pkt.yps_mask_BKHO_A[i]) << " ";
             std::cout << std::dec << std::endl;
-            std::cout << "yps_mask per block:" << std::endl;
-            for (int block = 0; block < 12; ++block)
-            {
-                std::cout << "  Block " << block << ": ";
-                for (int i = 0; i < 3; ++i)
-                    std::cout << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(pkt.yps_mask[block][i]) << " ";
-                std::cout << std::dec << std::endl;
-            }
-            std::cout << "ykp_angel:" << std::endl;
-            for (int block = 0; block < 12; ++block)
-            {
-                std::cout << "  Block " << block << ": ";
-                for (int ai = 0; ai < 3; ++ai)
-                {
-                    std::cout << "[";
-                    for (int ax = 0; ax < 2; ++ax)
-                    {
-                        std::cout << ntohs(pkt.ykp_angel[block][ai][ax]);
-                        if (ax == 0) std::cout << ",";
-                    }
-                    std::cout << "] ";
-                }
-                std::cout << std::endl;
-            }
-        }
-        else
-        {
-            std::cout << "Response too small for angles/masks (need " << MIN_RESPONSE_SIZE_FOR_ANGLES << " bytes, got " << response_size << ")" << std::endl;
         }
         std::cout << "=============================" << std::endl;
     }
 }
-// <<<BLOCK_7>>> END
+// <<<BLOCK_7_5>>> END
 
 // <<<BLOCK_9>>> START
 #include <sys/ioctl.h>
@@ -445,7 +650,8 @@ void send_request(int udp_sock, const struct sockaddr_in& target_addr, int respo
                       << " вместо " << trigger_number << COLOR_RESET << std::endl;
         }
     }
-    request_pkt.trigger_number = htonl(tact_to_send);  // 4 байта
+    // Сохраняем такт БЕЗ ПРЕОБРАЗОВАНИЙ (бит в бит) в сетевом порядке
+    request_pkt.trigger_number = htonl(tact_to_send);
     
     int32_t resp_size_net = htonl(response_size);
     std::memcpy(&request_pkt.reserv[21], &resp_size_net, sizeof(resp_size_net));
@@ -479,14 +685,30 @@ void send_request(int udp_sock, const struct sockaddr_in& target_addr, int respo
     uint32_t tact_sent = test_error_mode ? (trigger_number + 1) : trigger_number;
     last_req_tact = tact_sent;  // Сохраняем такт запроса для проверки группы
     
+    // Для отображения: реверсируем байты (слева-направо), биты внутри байтов не трогаем
+    uint32_t tact_display = reverse_bytes_u32(tact_sent);
+    
+    // Форматируем такт в 16-ричном, 10-чном и 2-чном виде (с реверсированием байтов для hex/dec, биты из посылки)
+    std::ostringstream tact_info;
+    tact_info << "Tact 0x" << std::hex << std::setw(8) << std::setfill('0') << tact_display 
+              << std::dec << " (" << tact_display << ")"
+              << " [" << to_bin_string(tact_sent) << "]";
+    
     if (current_log_mode == LOG_TSHARK) {
         print_tshark_log(get_timestamp_us(), local_ip, local_port, target_ip, ntohs(target_addr.sin_port),
                         "YAV_REQ", sizeof(request_pkt), 
-                        "Tact " + std::to_string(tact_sent));
+                        tact_info.str());
+        
+        // Проверка 1: такт от 240 равен такту в пакете 152 байт
+        if (last_trigger_tact != 0) {
+            check_trigger_vs_req(last_trigger_tact, last_req_tact);
+        }
     } else {
         std::cout << "\n";  // Пустая строка между пакетами
         std::cout << "[" << get_timestamp_ms() << "] Request #" << counter 
-                << " (Tact " << tact_sent << ")"
+                << " (Tact 0x" << std::hex << std::setw(8) << std::setfill('0') << tact_display 
+                << std::dec << " (" << tact_display << ")"
+                << " [" << to_bin_string(tact_sent) << "])"
                 << " sent " << format_addr(local_ip, local_port)
                 << " -> " << format_addr(target_ip, ntohs(target_addr.sin_port))
                 << " (" << sizeof(request_pkt) << " bytes)" << std::endl;
@@ -538,7 +760,8 @@ int main(int argc, char* argv[])
     int request_port = DEFAULT_REQUEST_PORT;
     int response_size = DEFAULT_RESPONSE_SIZE;
     double send_interval = DEFAULT_SEND_INTERVAL;
-    double timeout = DEFAULT_TIMEOUT;
+    double trigger_timeout = DEFAULT_TRIGGER_TIMEOUT;  // Таймаут для триггера от 240
+    double yals_timeout = DEFAULT_YALS_TIMEOUT;        // Таймаут для ответа от ЯЛС (230)
     int trigger_delay_ms = DEFAULT_TRIGGER_DELAY_MS;
     std::string target_ip = DEFAULT_TARGET_IP;
     std::string trigger_ip = DEFAULT_TRIGGER_IP;
@@ -560,7 +783,8 @@ int main(int argc, char* argv[])
         {"trigger-ip", required_argument, 0, 's'},
         {"trigger-port", required_argument, 0, 'q'},
         {"interval", required_argument, 0, 'i'},
-        {"timeout", required_argument, 0, 'w'},
+        {"trigger-timeout", required_argument, 0, 'w'},     // Таймаут для триггера от 240
+        {"yals-timeout", required_argument, 0, 'W'},        // Таймаут для ответа от ЯЛС (230)
         {"trigger-delay", required_argument, 0, 'D'},
         {"raw-trigger", no_argument, 0, 1000},
         {"raw-response", no_argument, 0, 1001},
@@ -579,12 +803,13 @@ int main(int argc, char* argv[])
         {"tshark-log", no_argument, 0, 1005},
         {"exit-on-error", no_argument, 0, 1006},      // Новая опция: аварийное завершение при ошибке
         {"test-error", no_argument, 0, 1007},         // Новая опция: генерация тестовой ошибки
+        {"no-diag", no_argument, 0, 1008},            // Новая опция: скрыть диагностику пакета 8192 байт
         {"help", no_argument, 0, 'h'},
         {0, 0, 0, 0}
     };
 
     int opt;
-    while ((opt = getopt_long(argc, argv, "p:r:t:d:l:s:q:i:w:D:M:N:L:SRTh", long_options, nullptr)) != -1)
+    while ((opt = getopt_long(argc, argv, "p:r:t:d:l:s:q:i:w:W:D:M:N:L:SRTh", long_options, nullptr)) != -1)
     {
         switch (opt)
         {
@@ -596,7 +821,8 @@ int main(int argc, char* argv[])
             case 's': trigger_ip = optarg; break;
             case 'q': trigger_port = std::stoi(optarg); break;
             case 'i': send_interval = std::stod(optarg); break;
-            case 'w': timeout = std::stod(optarg); break;
+            case 'w': trigger_timeout = std::stod(optarg); break;    // Таймаут для триггера
+            case 'W': yals_timeout = std::stod(optarg); break;       // Таймаут для ЯЛС
             case 'D': trigger_delay_ms = std::stoi(optarg); break;
             case 1000: use_raw_for_trigger = true; break;
             case 1001: use_raw_for_response = true; break;
@@ -621,12 +847,16 @@ int main(int argc, char* argv[])
             case 1007:
                 test_error_mode = true;
                 break;
+            case 1008:
+                show_diagnostics = false;
+                break;
             case 'h':
                 std::cout << "Usage: " << argv[0] << " [OPTIONS]\n"
                           << "Options:\n"
                           << "  --tshark-log        Enable tshark-style compact logging (one line per packet, max 80 chars)\n"
                           << "  --exit-on-error     Exit immediately when tact mismatch is detected\n"
                           << "  --test-error        Generate test error: send tact+1 in YAV_REQ packet\n"
+                          << "  --no-diag           Hide diagnostics of 8192 byte packet structure\n"
                           << "  -p, --local-port       Local UDP port for trigger (default: " << DEFAULT_LOCAL_PORT << ")\n"
                           << "  -r, --response-size    Expected response size (default: " << DEFAULT_RESPONSE_SIZE << ")\n"
                           << "  -t, --target-ip        Target IP for request (default: " << DEFAULT_TARGET_IP << ")\n"
@@ -635,7 +865,8 @@ int main(int argc, char* argv[])
                           << "  -s, --trigger-ip       Trigger source IP (default: " << DEFAULT_TRIGGER_IP << ")\n"
                           << "  -q, --trigger-port     Trigger source port (default: " << DEFAULT_TRIGGER_PORT << ")\n"
                           << "  -i, --interval         Send interval in seconds (default: " << DEFAULT_SEND_INTERVAL << ")\n"
-                          << "  -w, --timeout          Response timeout in seconds (default: " << DEFAULT_TIMEOUT << ")\n"
+                          << "  -w, --trigger-timeout  Timeout for trigger from 240 host in seconds (default: " << DEFAULT_TRIGGER_TIMEOUT << ")\n"
+                          << "  -W, --yals-timeout     Timeout for response from YALS (230) in seconds (default: " << DEFAULT_YALS_TIMEOUT << ")\n"
                           << "  -D, --trigger-delay    Delay after trigger in ms (default: " << DEFAULT_TRIGGER_DELAY_MS << ")\n"
                           << "  --raw-trigger          Use RAW socket for trigger\n"
                           << "  --raw-response         Use RAW socket for response\n"
@@ -725,12 +956,13 @@ int main(int argc, char* argv[])
 
     std::cout << "UDP oscilloscope started..." << std::endl;
     std::cout << "  Trigger (" << (use_raw_for_trigger ? "RAW" : "UDP") << "): " 
-              << trigger_ip << ":" << trigger_port << " -> :" << local_port << std::endl;
+              << trigger_ip << ":" << trigger_port << " -> :" << local_port 
+              << " (timeout: " << (trigger_timeout * 1000) << " ms)" << std::endl;
     std::cout << "  Send: " << (!disable_send ? "YES" : "NO") << " (:" << request_port 
               << " -> " << target_ip << ":" << target_port << ")" << std::endl;
     std::cout << "  Receive (" << (use_raw_for_response ? "RAW" : "UDP") << "): " 
               << (!disable_receive ? "YES" : "NO") << " (size: " << response_size 
-              << " bytes, timeout: " << timeout << "s)" << std::endl << std::endl;
+              << " bytes, timeout: " << (yals_timeout * 1000) << " ms)" << std::endl << std::endl;
 
     if (use_mac_for_trigger || use_mac_for_response) {
         std::cout << "  MAC mode: ENABLED (no ARP)" << std::endl;
@@ -757,15 +989,18 @@ int main(int argc, char* argv[])
         if (response_sock >= 0 && !disable_receive)
         { FD_SET(response_sock, &readfds); maxfd = std::max(maxfd, response_sock); }
 
+        // Устанавливаем таймаут 1 мс для select
         struct timeval tv;
         tv.tv_sec = 0;
-        tv.tv_usec = 10000;
+        tv.tv_usec = 1000;  // 1 мс
 
         auto now = std::chrono::steady_clock::now();
+        
+        // Проверяем таймауты для ожидающих ответов от ЯЛС
         for (auto it = pending_responses.begin(); it != pending_responses.end(); )
         {
             double elapsed = std::chrono::duration<double>(now - it->send_time).count();
-            if (elapsed >= it->timeout)
+            if (elapsed >= yals_timeout)  // Используем таймаут для ЯЛС
             {
                 std::cout << "[" << get_timestamp_ms() << "] Request #" << it->counter 
                           << " timed out (" << std::fixed << std::setprecision(3) << elapsed * 1000 << " ms)" << std::endl;
@@ -773,7 +1008,7 @@ int main(int argc, char* argv[])
             }
             else
             {
-                double remaining = it->timeout - elapsed;
+                double remaining = yals_timeout - elapsed;
                 if (remaining < (tv.tv_sec + tv.tv_usec / 1000000.0))
                 { tv.tv_sec = static_cast<time_t>(remaining); tv.tv_usec = static_cast<suseconds_t>((remaining - tv.tv_sec) * 1000000); }
                 ++it;
@@ -899,7 +1134,8 @@ int main(int argc, char* argv[])
                     if (recvd >= MIN_RESPONSE_SIZE_FOR_ANGLES)
                     {
                         const YLSToYVPacket* rpkt = reinterpret_cast<const YLSToYVPacket*>(response_buffer.data());
-                        print_response(*rpkt, recvd, last_trigger_number, from_ip, ntohs(from_addr.sin_port), dst_ip_str, local_port_val);
+                        // Больше не передаём last_trigger_number, функция сама извлечёт такт из пакета
+                        print_response(*rpkt, recvd, from_ip, ntohs(from_addr.sin_port), dst_ip_str, local_port_val);
                     }
                 }
             }
@@ -929,17 +1165,40 @@ int main(int argc, char* argv[])
                         {
                             if (payload_len >= 4)
                             {
-                                uint32_t tick = ntohl(*reinterpret_cast<const uint32_t*>(payload));
-                                last_trigger_number = tick;
-                                last_trigger_tact = tick;  // Сохраняем такт триггера для проверки группы
+                                // Читаем такт как есть (сетевой порядок байтов от 240-го хоста)
+                                uint32_t tick_raw = *reinterpret_cast<const uint32_t*>(payload);
+                                uint32_t tick_network = ntohl(tick_raw);  // Преобразуем из сетевого порядка
+                                
+                                // Проверка 2: инкремент такта от 240 (ДО сохранения нового значения)
+                                if (current_log_mode == LOG_TSHARK) {
+                                    check_trigger_increment(tick_network, prev_trigger_tact, has_prev_trigger);
+                                }
+                                
+                                // Сохраняем как предыдущий для следующей проверки
+                                prev_trigger_tact = tick_network;
+                                has_prev_trigger = true;
+                                
+                                last_trigger_number = tick_network;  // Сохраняем в хостовом порядке
+                                last_trigger_tact = tick_network;    // Сохраняем такт триггера для проверки группы
+                                
+                                // Для отображения: реверсируем байты (слева-направо), биты внутри байтов не трогаем
+                                uint32_t tick_display = reverse_bytes_u32(tick_network);
+                                
+                                // Форматируем такт: hex/dec с перевёрнутыми байтами, биты как в посылке (tick_network)
+                                std::ostringstream tact_info;
+                                tact_info << "Tact 0x" << std::hex << std::setw(8) << std::setfill('0') << tick_display 
+                                          << std::dec << " (" << tick_display << ")"
+                                          << " [" << to_bin_string(tick_network) << "]";
                                 
                                 if (current_log_mode == LOG_TSHARK) {
                                     print_tshark_log(get_timestamp_us(), src_ip, src_port, dst_ip, dst_port,
                                                     "TRIGGER", payload_len,
-                                                    "Tact " + std::to_string(tick));
+                                                    tact_info.str());
                                 } else {
                                     std::cout << "\n";
-                                    std::cout << "[" << get_timestamp_ms() << "] Tact " << tick << std::endl;
+                                    std::cout << "[" << get_timestamp_ms() << "] Tact 0x" << std::hex << std::setw(8) << std::setfill('0') << tick_display 
+                                              << std::dec << " (" << tick_display << ")"
+                                              << " [" << to_bin_string(tick_network) << "]" << std::endl;
                                 }
                                 
                                 if (!disable_send)
@@ -948,7 +1207,7 @@ int main(int argc, char* argv[])
                                         std::this_thread::sleep_for(std::chrono::milliseconds(trigger_delay_ms));
                                     send_request(response_sock >= 0 ? response_sock : trigger_sock, target_addr, response_size, counter, last_trigger_number);
                                     if (!disable_receive)
-                                        pending_responses.push_back({counter, std::chrono::steady_clock::now(), timeout});
+                                        pending_responses.push_back({counter, std::chrono::steady_clock::now(), yals_timeout});
                                 }
                             }
                         }
@@ -1003,17 +1262,38 @@ int main(int argc, char* argv[])
                     {
                         if (recvd >= 4)
                         {
-                            uint32_t tick = ntohl(*reinterpret_cast<const uint32_t*>(trigger_buffer.data()));
-                            last_trigger_number = tick;
-                            last_trigger_tact = tick;  // Сохраняем такт триггера для проверки группы
+                            // Читаем такт как есть (сетевой порядок байтов от 240-го хоста)
+                            uint32_t tick_raw = *reinterpret_cast<const uint32_t*>(trigger_buffer.data());
+                            uint32_t tick_network = ntohl(tick_raw);  // Преобразуем из сетевого порядка
+                            
+                            // Проверка 2: инкремент такта от 240 (ДО сохранения нового значения)
+                            if (current_log_mode == LOG_TSHARK) {
+                                check_trigger_increment(tick_network, prev_trigger_tact, has_prev_trigger);
+                            }
+                            
+                            // Сохраняем как предыдущий для следующей проверки
+                            prev_trigger_tact = tick_network;
+                            has_prev_trigger = true;
+                            
+                            last_trigger_number = tick_network;  // Сохраняем в хостовом порядке
+                            last_trigger_tact = tick_network;    // Сохраняем такт триггера для проверки группы
+                            
+                            // Для отображения: реверсируем байты (слева-направо), биты внутри байтов не трогаем
+                            uint32_t tick_display = reverse_bytes_u32(tick_network);
                             
                             if (current_log_mode == LOG_TSHARK) {
+                                std::ostringstream tact_info;
+                                tact_info << "Tact 0x" << std::hex << std::setw(8) << std::setfill('0') << tick_display 
+                                          << std::dec << " (" << tick_display << ")"
+                                          << " [" << to_bin_string(tick_network) << "]";
                                 print_tshark_log(get_timestamp_us(), from_ip, ntohs(from_addr.sin_port), 
                                                 dst_ip_str, local_port_val, "TRIGGER", recvd,
-                                                "Tact " + std::to_string(tick));
+                                                tact_info.str());
                             } else {
                                 std::cout << "\n";
-                                std::cout << "[" << get_timestamp_ms() << "] Tact " << tick << std::endl;
+                                std::cout << "[" << get_timestamp_ms() << "] Tact 0x" << std::hex << std::setw(8) << std::setfill('0') << tick_display 
+                                          << std::dec << " (" << tick_display << ")"
+                                          << " [" << to_bin_string(tick_network) << "]" << std::endl;
                             }
                             
                             if (!disable_send)
@@ -1022,7 +1302,7 @@ int main(int argc, char* argv[])
                                     std::this_thread::sleep_for(std::chrono::milliseconds(trigger_delay_ms));
                                 send_request(response_sock, target_addr, response_size, counter, last_trigger_number);
                                 if (!disable_receive)
-                                    pending_responses.push_back({counter, std::chrono::steady_clock::now(), timeout});
+                                    pending_responses.push_back({counter, std::chrono::steady_clock::now(), yals_timeout});
                             }
                         }
                     }
@@ -1041,7 +1321,7 @@ int main(int argc, char* argv[])
                 send_request(response_sock, target_addr, response_size, counter, last_trigger_number);
                 last_send_time = now_time;
                 if (!disable_receive)
-                    pending_responses.push_back({counter, std::chrono::steady_clock::now(), std::min(timeout, send_interval * 0.9)});
+                    pending_responses.push_back({counter, std::chrono::steady_clock::now(), std::min(yals_timeout, send_interval * 0.9)});
             }
         }
     }
