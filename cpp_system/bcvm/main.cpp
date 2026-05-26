@@ -55,6 +55,10 @@ static uint32_t prev_resp_tact = 0;          // Предыдущий такт о
 static bool has_prev_trigger = false;        // Был ли уже предыдущий такт от 240
 static bool has_prev_resp = false;           // Был ли уже предыдущий такт от 230
 
+// Флаги для накопления результатов валидации
+static bool pending_validation = false;      // Есть ли ожидающая валидация
+static bool resp_received_in_group = false;  // Получен ли ответ 230 в текущей группе
+
 // Новые глобальные переменные для опций
 static bool exit_on_tact_mismatch = false;  // Аварийное завершение при ошибке тактов
 static bool test_error_mode = false;        // Режим генерации тестовой ошибки
@@ -228,80 +232,81 @@ uint32_t reverse_bytes_u32(uint32_t value) {
            ((value & 0xFF000000) >> 24);
 }
 
-void print_problem_message(const std::string& message)
+// Единая функция валидации всех трёх проверок
+void run_validation()
 {
-    std::cout << std::endl;
-    std::cout << COLOR_RED << COLOR_BOLD;
-    std::cout << "========================================" << std::endl;
-    std::cout << "ПРОБЛЕМА: " << message << std::endl;
-    std::cout << "========================================" << std::endl;
-    std::cout << COLOR_RESET;
-    std::cout << std::endl;
-}
-
-void print_ok_message(const std::string& message)
-{
-    std::cout << std::endl;
-    std::cout << COLOR_GREEN << COLOR_BOLD;
-    std::cout << "========================================" << std::endl;
-    std::cout << "OK: " << message << std::endl;
-    std::cout << "========================================" << std::endl;
-    std::cout << COLOR_RESET;
-    std::cout << std::endl;
-}
-
-// Проверка 1: такт от 240 равен такту в пакете 152 байт
-void check_trigger_vs_req(uint32_t trigger_tact, uint32_t req_tact)
-{
-    if (trigger_tact == req_tact) {
-        print_ok_message("Такт 240 (" + std::to_string(trigger_tact) + ") == такт 152 (" + std::to_string(req_tact) + ")");
-    } else {
-        print_problem_message("Такт 240 (" + std::to_string(trigger_tact) + ") != такт 152 (" + std::to_string(req_tact) + ")");
-        if (exit_on_tact_mismatch) {
-            std::cout << COLOR_RED << COLOR_BOLD
-                      << "АВАРИЙНОЕ ЗАВЕРШЕНИЕ: обнаружено несовпадение тактов!"
-                      << COLOR_RESET << std::endl;
-            exit(1);
-        }
-    }
-}
-
-// Проверка 2: такт от 240 увеличился на 1 по сравнению с предыдущим
-void check_trigger_increment(uint32_t current_tact, uint32_t prev_tact, bool has_prev)
-{
-    if (!has_prev) return;  // Первый такт — не с чем сравнивать
+    if (!pending_validation) return;
+    pending_validation = false;
     
-    if (current_tact == prev_tact + 1) {
-        print_ok_message("Такт 240 увеличился: " + std::to_string(prev_tact) + " -> " + std::to_string(current_tact) + " (+1)");
-    } else {
-        int32_t diff = static_cast<int32_t>(current_tact - prev_tact);
-        print_problem_message("Такт 240 изменился некорректно: " + std::to_string(prev_tact) + " -> " + std::to_string(current_tact) + " (разница: " + std::to_string(diff) + ")");
-        if (exit_on_tact_mismatch) {
-            std::cout << COLOR_RED << COLOR_BOLD
-                      << "АВАРИЙНОЕ ЗАВЕРШЕНИЕ: некорректный инкремент такта 240!"
-                      << COLOR_RESET << std::endl;
-            exit(1);
-        }
-    }
-}
-
-// Проверка 3: такт от 230 увеличился на 1 по сравнению с предыдущим
-void check_resp_increment(uint32_t current_tact, uint32_t prev_tact, bool has_prev)
-{
-    if (!has_prev) return;  // Первый такт — не с чем сравнивать
+    std::vector<std::string> errors;
+    bool all_ok = true;
     
-    if (current_tact == prev_tact + 1) {
-        print_ok_message("Такт 230 увеличился: " + std::to_string(prev_tact) + " -> " + std::to_string(current_tact) + " (+1)");
-    } else {
-        int32_t diff = static_cast<int32_t>(current_tact - prev_tact);
-        print_problem_message("Такт 230 изменился некорректно: " + std::to_string(prev_tact) + " -> " + std::to_string(current_tact) + " (разница: " + std::to_string(diff) + ")");
+    // Проверка 1: такт от 240 равен такту в пакете 152 байт
+    if (last_trigger_tact != 0 && last_req_tact != 0) {
+        if (last_trigger_tact != last_req_tact) {
+            errors.push_back("Такт 240 (" + std::to_string(last_trigger_tact) + ") != такт 152 (" + std::to_string(last_req_tact) + ")");
+            all_ok = false;
+        }
+    }
+    
+    // Проверка 2: инкремент такта от 240
+    if (has_prev_trigger && last_trigger_tact != 0) {
+        if (last_trigger_tact != prev_trigger_tact + 1) {
+            int32_t diff = static_cast<int32_t>(last_trigger_tact - prev_trigger_tact);
+            errors.push_back("Такт 240 изменился некорректно: " + std::to_string(prev_trigger_tact) + " -> " + std::to_string(last_trigger_tact) + " (разница: " + std::to_string(diff) + ")");
+            all_ok = false;
+        }
+    }
+    
+    // Проверка 3: инкремент такта от 230
+    if (has_prev_resp && last_resp_tact != 0) {
+        if (last_resp_tact != prev_resp_tact + 1) {
+            int32_t diff = static_cast<int32_t>(last_resp_tact - prev_resp_tact);
+            errors.push_back("Такт 230 изменился некорректно: " + std::to_string(prev_resp_tact) + " -> " + std::to_string(last_resp_tact) + " (разница: " + std::to_string(diff) + ")");
+            all_ok = false;
+        }
+    }
+    
+    // Вывод результата
+    if (all_ok && (last_trigger_tact != 0 || last_resp_tact != 0)) {
+        std::cout << std::endl;
+        std::cout << COLOR_GREEN << COLOR_BOLD;
+        std::cout << "=== ВАЛИДАЦИЯ: OK ===" << std::endl;
+        std::cout << COLOR_RESET;
+        std::cout << std::endl;
+    } else if (!errors.empty()) {
+        std::cout << std::endl;
+        std::cout << COLOR_RED << COLOR_BOLD;
+        std::cout << "=== ВАЛИДАЦИЯ: ОШИБКИ ===" << std::endl;
+        for (const auto& err : errors) {
+            std::cout << "  " << err << std::endl;
+        }
+        std::cout << COLOR_RESET;
+        std::cout << std::endl;
+        
         if (exit_on_tact_mismatch) {
             std::cout << COLOR_RED << COLOR_BOLD
-                      << "АВАРИЙНОЕ ЗАВЕРШЕНИЕ: некорректный инкремент такта 230!"
+                      << "АВАРИЙНОЕ ЗАВЕРШЕНИЕ!"
                       << COLOR_RESET << std::endl;
             exit(1);
         }
     }
+    
+    // Обновляем предыдущие значения
+    if (last_trigger_tact != 0) {
+        prev_trigger_tact = last_trigger_tact;
+        has_prev_trigger = true;
+    }
+    if (last_resp_tact != 0) {
+        prev_resp_tact = last_resp_tact;
+        has_prev_resp = true;
+    }
+    
+    // Сбрасываем для следующей группы
+    last_trigger_tact = 0;
+    last_req_tact = 0;
+    last_resp_tact = 0;
+    resp_received_in_group = false;
 }
 // <<<BLOCK_5_5>>> END
 
@@ -493,14 +498,12 @@ void print_response(const YLSToYVPacket& pkt, int response_size,
 // <<<BLOCK_7_4>>> END
 
 // <<<BLOCK_7_5>>> START
-    // Проверяем совпадение тактов и инкременты
+    // Устанавливаем флаг, что ответ получен
+    resp_received_in_group = true;
+    
+    // Запускаем валидацию (после получения всех трёх пакетов)
     if (current_log_mode == LOG_TSHARK) {
-        // Проверка 3: инкремент такта от 230 хоста
-        check_resp_increment(last_resp_tact, prev_resp_tact, has_prev_resp);
-        
-        // Сохраняем как предыдущий для следующей проверки
-        prev_resp_tact = last_resp_tact;
-        has_prev_resp = true;
+        run_validation();
     } else {
         // VERBOSE режим
         std::cout << "\n";
@@ -698,11 +701,6 @@ void send_request(int udp_sock, const struct sockaddr_in& target_addr, int respo
         print_tshark_log(get_timestamp_us(), local_ip, local_port, target_ip, ntohs(target_addr.sin_port),
                         "YAV_REQ", sizeof(request_pkt), 
                         tact_info.str());
-        
-        // Проверка 1: такт от 240 равен такту в пакете 152 байт
-        if (last_trigger_tact != 0) {
-            check_trigger_vs_req(last_trigger_tact, last_req_tact);
-        }
     } else {
         std::cout << "\n";  // Пустая строка между пакетами
         std::cout << "[" << get_timestamp_ms() << "] Request #" << counter 
@@ -1169,17 +1167,9 @@ int main(int argc, char* argv[])
                                 uint32_t tick_raw = *reinterpret_cast<const uint32_t*>(payload);
                                 uint32_t tick_network = ntohl(tick_raw);  // Преобразуем из сетевого порядка
                                 
-                                // Проверка 2: инкремент такта от 240 (ДО сохранения нового значения)
-                                if (current_log_mode == LOG_TSHARK) {
-                                    check_trigger_increment(tick_network, prev_trigger_tact, has_prev_trigger);
-                                }
-                                
-                                // Сохраняем как предыдущий для следующей проверки
-                                prev_trigger_tact = tick_network;
-                                has_prev_trigger = true;
-                                
                                 last_trigger_number = tick_network;  // Сохраняем в хостовом порядке
                                 last_trigger_tact = tick_network;    // Сохраняем такт триггера для проверки группы
+                                pending_validation = true;           // Устанавливаем флаг ожидания валидации
                                 
                                 // Для отображения: реверсируем байты (слева-направо), биты внутри байтов не трогаем
                                 uint32_t tick_display = reverse_bytes_u32(tick_network);
@@ -1266,17 +1256,9 @@ int main(int argc, char* argv[])
                             uint32_t tick_raw = *reinterpret_cast<const uint32_t*>(trigger_buffer.data());
                             uint32_t tick_network = ntohl(tick_raw);  // Преобразуем из сетевого порядка
                             
-                            // Проверка 2: инкремент такта от 240 (ДО сохранения нового значения)
-                            if (current_log_mode == LOG_TSHARK) {
-                                check_trigger_increment(tick_network, prev_trigger_tact, has_prev_trigger);
-                            }
-                            
-                            // Сохраняем как предыдущий для следующей проверки
-                            prev_trigger_tact = tick_network;
-                            has_prev_trigger = true;
-                            
                             last_trigger_number = tick_network;  // Сохраняем в хостовом порядке
                             last_trigger_tact = tick_network;    // Сохраняем такт триггера для проверки группы
+                            pending_validation = true;           // Устанавливаем флаг ожидания валидации
                             
                             // Для отображения: реверсируем байты (слева-направо), биты внутри байтов не трогаем
                             uint32_t tick_display = reverse_bytes_u32(tick_network);
