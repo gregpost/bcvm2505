@@ -90,21 +90,38 @@ int main(int argc, char* argv[]) {
     int yav_asn_port = YAV_ASN_PORT;
     int telemetry_port = TELEMETRY_PORT;
     int packet_size = ASN_PACKET_SIZE;
+	int period_ms = 10;   // Отправка каждые 10 мс
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
-        if (arg == "--asn_port" && i + 1 < argc) asn_port = std::stoi(argv[++i]);
+        if (arg == "--help" || arg == "-h") {
+            std::cout << "Usage: " << argv[0] << " [OPTIONS]\n"
+                      << "Options:\n"
+                      << "  --asn_ip <ip>          ASN local IP (default: " << ASN_IP << ")\n"
+                      << "  --asn_port <port>      ASN local port (default: " << ASN_PORT << ")\n"
+                      << "  --yav_ip <ip>          YAV target IP (default: " << YAV_IP << ")\n"
+                      << "  --yav_asn_port <port>  YAV target port (default: " << YAV_ASN_PORT << ")\n"
+                      << "  --telemetry_port <port> Telemetry port (default: " << TELEMETRY_PORT << ")\n"
+                      << "  --packet_size <size>   Packet size in bytes (default: " << ASN_PACKET_SIZE << ")\n"
+                      << "  --period_ms <ms>       Tick period in ms (default: 10)\n"
+                      << "  -h, --help             Show this help\n";
+            return 0;
+        }
+        else if (arg == "--asn_ip" && i + 1 < argc) asn_ip = argv[++i];
+        else if (arg == "--asn_port" && i + 1 < argc) asn_port = std::stoi(argv[++i]);
         else if (arg == "--yav_ip" && i + 1 < argc) yav_ip = argv[++i];
         else if (arg == "--yav_asn_port" && i + 1 < argc) yav_asn_port = std::stoi(argv[++i]);
         else if (arg == "--telemetry_port" && i + 1 < argc) telemetry_port = std::stoi(argv[++i]);
         else if (arg == "--packet_size" && i + 1 < argc) packet_size = std::stoi(argv[++i]);
+        else if (arg == "--period_ms" && i + 1 < argc) period_ms = std::stoi(argv[++i]);
     }
 
     std::cout << "ASN simulator VERSION: 1.0.0" << std::endl;
-    std::cout << "ASN simulator running on port " << asn_port << std::endl;
+    std::cout << "ASN IP: " << asn_ip << ", Port: " << asn_port << std::endl;
     std::cout << "Target YAV IP: " << yav_ip << ", Port: " << yav_asn_port << std::endl;
-    std::cout << "Telemetry port: " << telemetry_port << std::endl;
+    std::cout << "Tick period: " << period_ms << " ms" << std::endl;
     std::cout << "Packet size: " << packet_size << " bytes" << std::endl;
+    std::cout << "Telemetry port: " << telemetry_port << std::endl;
 	
 #ifdef _WIN32
     WSADATA wsaData;
@@ -131,11 +148,9 @@ int main(int argc, char* argv[]) {
     }
 
     bool ticking = true;  // Сразу начинаем тактирование
-    int period_ms = 10;   // Отправка каждые 10 мс
     uint32_t ts_counter = 0;
 
     auto last_tick_time = std::chrono::steady_clock::now();
-    auto last_log_time = std::chrono::steady_clock::now();
 
     // Отправляем первый такт сразу при запуске
     std::cout << "АСН: Автоматический старт тактирования (период " << period_ms << " мс)" << std::endl;

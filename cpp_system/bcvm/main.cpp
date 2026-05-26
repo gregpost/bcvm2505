@@ -74,7 +74,7 @@ static_assert(sizeof(YVToYLSPacket) == 152, "YVToYLSPacket size must be 152");
 constexpr int MIN_RESPONSE_SIZE_FOR_ANGLES = 189;
 constexpr std::size_t BUFFER_SIZE = 65536;
 constexpr int DEFAULT_LOCAL_PORT = 100;  // Порт для приёма триггеров
-constexpr int DEFAULT_TARGET_PORT = 100;  // Порт назначения для запросов
+constexpr int DEFAULT_TARGET_PORT = 101;  // Порт назначения для запросов к ЯЛС (230)
 constexpr int DEFAULT_REQUEST_PORT = 200; // Порт для отправки запросов и приёма ответов
 constexpr int DEFAULT_RESPONSE_SIZE = 8192;
 constexpr double DEFAULT_SEND_INTERVAL = 0.0;
@@ -86,6 +86,26 @@ constexpr const char* DEFAULT_TARGET_IP = "192.168.17.230";
 
 static volatile sig_atomic_t running = 1;
 // <<<BLOCK_4>>> END
+
+// ===== MAC-АДРЕСА (для RAW-режима без ARP) =====
+constexpr const char* DEFAULT_ASN_MAC = "20:40:60:80:a0:c0";
+constexpr const char* DEFAULT_YALS_MAC = "20:40:60:80:a0:c0";
+constexpr const char* DEFAULT_BCVM_MAC = "5a:67:96:4b:a9:1d";
+// ================================================
+
+// Функция парсинга MAC-адреса из строки "xx:xx:xx:xx:xx:xx"
+bool parse_mac(const std::string& mac_str, uint8_t* mac_out) {
+    unsigned int bytes[6];
+    if (sscanf(mac_str.c_str(), "%x:%x:%x:%x:%x:%x",
+               &bytes[0], &bytes[1], &bytes[2],
+               &bytes[3], &bytes[4], &bytes[5]) != 6) {
+        return false;
+    }
+    for (int i = 0; i < 6; ++i) {
+        mac_out[i] = static_cast<uint8_t>(bytes[i]);
+    }
+    return true;
+}
 
 // <<<BLOCK_5>>> START
 void signal_handler(int sig)
@@ -378,6 +398,11 @@ int main(int argc, char* argv[])
     std::string trigger_ip = DEFAULT_TRIGGER_IP;
     int trigger_port = DEFAULT_TRIGGER_PORT;
     bool disable_send = false, disable_receive = false, disable_listen_trigger = false;
+    std::string trigger_mac = DEFAULT_ASN_MAC;
+    std::string target_mac = DEFAULT_YALS_MAC;
+    std::string local_mac = DEFAULT_BCVM_MAC;
+    bool use_mac_for_trigger = false;
+    bool use_mac_for_response = false;
     bool use_raw_for_trigger = false, use_raw_for_response = false;
 
     static struct option long_options[] = {
@@ -393,6 +418,10 @@ int main(int argc, char* argv[])
         {"trigger-delay", required_argument, 0, 'D'},
         {"raw-trigger", no_argument, 0, 1000},
         {"raw-response", no_argument, 0, 1001},
+        {"trigger-mac", required_argument, 0, 'M'},
+        {"target-mac", required_argument, 0, 'N'},
+        {"local-mac", required_argument, 0, 'L'},
+        {"use-mac", no_argument, 0, 1004},
 // <<<BLOCK_13>>> END
 
 // <<<BLOCK_14>>> START
@@ -406,7 +435,7 @@ int main(int argc, char* argv[])
     };
 
     int opt;
-    while ((opt = getopt_long(argc, argv, "p:r:t:d:l:s:q:i:w:D:SRTh", long_options, nullptr)) != -1)
+    while ((opt = getopt_long(argc, argv, "p:r:t:d:l:s:q:i:w:D:M:N:L:SRTh", long_options, nullptr)) != -1)
     {
         switch (opt)
         {
@@ -424,6 +453,10 @@ int main(int argc, char* argv[])
             case 1001: use_raw_for_response = true; break;
             case 1002: use_raw_for_trigger = true; use_raw_for_response = true; break;
             case 1003: use_raw_for_trigger = false; use_raw_for_response = false; break;
+            case 1004: use_mac_for_trigger = true; use_mac_for_response = true; break;
+            case 'M': trigger_mac = optarg; break;
+            case 'N': target_mac = optarg; break;
+            case 'L': local_mac = optarg; break;
             case 'S': disable_send = true; break;
 // <<<BLOCK_14>>> END
 
@@ -445,6 +478,10 @@ int main(int argc, char* argv[])
                           << "  -D, --trigger-delay    Delay after trigger in ms (default: " << DEFAULT_TRIGGER_DELAY_MS << ")\n"
                           << "  --raw-trigger          Use RAW socket for trigger\n"
                           << "  --raw-response         Use RAW socket for response\n"
+                          << "  --use-mac              Send directly to MAC (no ARP needed)\n"
+                          << "  -M, --trigger-mac      MAC of trigger source (default: " << DEFAULT_ASN_MAC << ")\n"
+                          << "  -N, --target-mac       MAC of target device (default: " << DEFAULT_YALS_MAC << ")\n"
+                          << "  -L, --local-mac        MAC of local interface (default: " << DEFAULT_BCVM_MAC << ")\n"
                           << "  --raw-both             Use RAW for both\n"
                           << "  --udp-both             Use UDP for both (default)\n"
                           << "  -S, --no-send          Disable sending\n"
@@ -533,6 +570,13 @@ int main(int argc, char* argv[])
     std::cout << "  Receive (" << (use_raw_for_response ? "RAW" : "UDP") << "): " 
               << (!disable_receive ? "YES" : "NO") << " (size: " << response_size 
               << " bytes, timeout: " << timeout << "s)" << std::endl << std::endl;
+
+    if (use_mac_for_trigger || use_mac_for_response) {
+        std::cout << "  MAC mode: ENABLED (no ARP)" << std::endl;
+        std::cout << "    Trigger MAC: " << trigger_mac << std::endl;
+        std::cout << "    Target MAC: " << target_mac << std::endl;
+        std::cout << "    Local MAC: " << local_mac << std::endl;
+    }
 
     std::vector<unsigned char> trigger_buffer(BUFFER_SIZE);
     std::vector<unsigned char> response_buffer(BUFFER_SIZE);

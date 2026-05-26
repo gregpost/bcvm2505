@@ -1,6 +1,100 @@
 #!/bin/bash
 # Build script for ASN Simulator
 
+# ============================================================
+# Проверка и вывод необходимых зависимостей
+# ============================================================
+echo "🔍 Checking required dependencies..."
+echo ""
+
+MISSING_PKGS=()
+FOUND_PKGS=()
+
+check_pkg() {
+    if dpkg -l "$1" &> /dev/null || rpm -q "$1" &> /dev/null 2>&1; then
+        FOUND_PKGS+=("$1")
+    else
+        MISSING_PKGS+=("$1")
+    fi
+}
+
+check_cmd() {
+    if command -v "$1" &> /dev/null; then
+        return 0
+    else
+        return 1
+    fi
+}
+
+# Базовые инструменты
+echo "--- Base build tools ---"
+for cmd in cmake make g++ gcc; do
+    if check_cmd "$cmd"; then
+        echo "  ✅ $cmd found: $(command -v $cmd)"
+    else
+        echo "  ❌ $cmd not found"
+        case "$cmd" in
+            cmake) MISSING_PKGS+=("cmake") ;;
+            make)  MISSING_PKGS+=("make") ;;
+            g++)   MISSING_PKGS+=("g++") ;;
+            gcc)   MISSING_PKGS+=("gcc") ;;
+        esac
+    fi
+done
+
+# Генераторы сборки
+echo ""
+echo "--- Build generators (at least one required) ---"
+if check_cmd ninja; then
+    echo "  ✅ ninja found: $(command -v ninja)"
+elif check_cmd mingw32-make; then
+    echo "  ✅ mingw32-make found"
+else
+    echo "  ⚠️  ninja not found (optional, speeds up build)"
+    MISSING_PKGS+=("ninja-build")
+fi
+
+# ARM кросс-компилятор
+echo ""
+echo "--- ARM cross-compiler (for --arm flag) ---"
+ARM_FOUND=false
+if check_cmd arm-linux-gnueabihf-g++; then
+    echo "  ✅ arm-linux-gnueabihf-g++ found: $(command -v arm-linux-gnueabihf-g++)"
+    ARM_FOUND=true
+elif check_cmd arm-none-linux-gnueabihf-g++; then
+    echo "  ✅ arm-none-linux-gnueabihf-g++ found: $(command -v arm-none-linux-gnueabihf-g++)"
+    ARM_FOUND=true
+else
+    echo "  ⚠️  ARM cross-compiler not found"
+    echo "     Install: g++-arm-linux-gnueabihf (Debian/Ubuntu) or arm-none-linux-gnueabihf toolchain"
+    MISSING_PKGS+=("g++-arm-linux-gnueabihf")
+fi
+
+# Итоги
+echo ""
+echo "============================================"
+if [ ${#MISSING_PKGS[@]} -eq 0 ]; then
+    echo "✅ All required dependencies found!"
+else
+    echo "⚠️  Missing packages detected. Install commands:"
+    echo ""
+    if command -v apt &> /dev/null; then
+        echo "  sudo apt update"
+        echo "  sudo apt install -y ${MISSING_PKGS[*]}"
+    elif command -v dnf &> /dev/null; then
+        echo "  sudo dnf install -y ${MISSING_PKGS[*]}"
+    elif command -v yum &> /dev/null; then
+        echo "  sudo yum install -y ${MISSING_PKGS[*]}"
+    elif command -v pacman &> /dev/null; then
+        echo "  sudo pacman -S --noconfirm ${MISSING_PKGS[*]}"
+    else
+        echo "  Please install: ${MISSING_PKGS[*]}"
+    fi
+    echo ""
+    echo "============================================"
+fi
+echo ""
+
 SRC_DIR=$(pwd)
 BUILD_DIR="../../build/asn"
 
