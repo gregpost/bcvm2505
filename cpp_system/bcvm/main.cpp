@@ -44,7 +44,6 @@ static LogMode current_log_mode = LOG_VERBOSE;
 #define COLOR_BOLD      "\033[1m"
 
 // Глобальные переменные для отслеживания группы и тактов
-static int group_line_counter = 0;
 static uint32_t last_trigger_tact = 0;       // Последний такт от 240 хоста
 static uint32_t last_req_tact = 0;           // Последний такт в пакете 152 байт к 230 хосту
 static uint32_t last_resp_tact = 0;          // Последний такт из пакета 8192 байт от 230 хоста
@@ -55,7 +54,6 @@ static bool has_prev_resp = false;           // Был ли уже предыд�
 
 // Флаги для накопления результатов валидации
 static bool pending_validation = false;      // Есть ли ожидающая валидация
-static bool resp_received_in_group = false;  // Получен ли ответ 230 в текущей группе
 
 // Новые глобальные переменные для опций
 static bool exit_on_tact_mismatch = false;  // Аварийное завершение при ошибке тактов
@@ -311,7 +309,6 @@ void run_validation()
     last_trigger_tact = 0;
     last_req_tact = 0;
     last_resp_tact = 0;
-    resp_received_in_group = false;
 }
 // <<<BLOCK-d0>>> END
 
@@ -579,8 +576,6 @@ void print_response(const YLSToYVPacket& pkt, int response_size,
         print_field_diagnostics(pkt, offsets);
         print_tact_search_diagnostics(pkt, offsets, tacts, raw);
     }
-    
-    resp_received_in_group = true;
     
     if (current_log_mode == LOG_TSHARK) {
         run_validation();
@@ -1066,21 +1061,21 @@ int create_response_socket(const ProgramConfig& cfg, int raw_sock) {
 
 // <<<BLOCK-H0>>> START
 void print_configuration(const ProgramConfig& cfg) {
-    std::cout << "UDP oscilloscope started..." << std::endl;
-    std::cout << "  Trigger (" << (cfg.use_raw_for_trigger ? "RAW" : "UDP") << "): " 
+    std::cout << "УУ запущено..." << std::endl;
+    std::cout << "  Триггер (" << (cfg.use_raw_for_trigger ? "RAW" : "UDP") << "): " 
               << cfg.trigger_ip << ":" << cfg.trigger_port << " -> :" << cfg.local_port 
-              << " (timeout: " << (cfg.trigger_timeout * 1000) << " ms)" << std::endl;
-    std::cout << "  Send: " << (!cfg.disable_send ? "YES" : "NO") << " (:" << cfg.request_port 
+              << " (таймаут: " << (cfg.trigger_timeout * 1000) << " мс)" << std::endl;
+    std::cout << "  Отправка: " << (!cfg.disable_send ? "ДА" : "НЕТ") << " (:" << cfg.request_port 
               << " -> " << cfg.target_ip << ":" << cfg.target_port << ")" << std::endl;
-    std::cout << "  Receive (" << (cfg.use_raw_for_response ? "RAW" : "UDP") << "): " 
-              << (!cfg.disable_receive ? "YES" : "NO") << " (size: " << cfg.response_size 
-              << " bytes, timeout: " << (cfg.yals_timeout * 1000) << " ms)" << std::endl << std::endl;
+    std::cout << "  Приём (" << (cfg.use_raw_for_response ? "RAW" : "UDP") << "): " 
+              << (!cfg.disable_receive ? "ДА" : "НЕТ") << " (размер: " << cfg.response_size 
+              << " байт, таймаут: " << (cfg.yals_timeout * 1000) << " мс)" << std::endl << std::endl;
     
     if (cfg.use_mac_for_trigger || cfg.use_mac_for_response) {
-        std::cout << "  MAC mode: ENABLED (no ARP)" << std::endl;
-        std::cout << "    Trigger MAC: " << cfg.trigger_mac << std::endl;
-        std::cout << "    Target MAC: " << cfg.target_mac << std::endl;
-        std::cout << "    Local MAC: " << cfg.local_mac << std::endl;
+        std::cout << "  MAC режим: ВКЛЮЧЁН (без ARP)" << std::endl;
+        std::cout << "    MAC триггера: " << cfg.trigger_mac << std::endl;
+        std::cout << "    MAC цели: " << cfg.target_mac << std::endl;
+        std::cout << "    Локальный MAC: " << cfg.local_mac << std::endl;
     }
 }
 // <<<BLOCK-H0>>> END
@@ -1104,7 +1099,7 @@ void setup_fd_set(fd_set& readfds, int trigger_sock, int response_sock,
 
 // <<<BLOCK-J0>>> START
 void handle_timeouts(std::vector<PendingRequest>& pending_responses, double yals_timeout,
-                     struct timeval& tv) {
+                     struct timeval* tv) {  // ← передаём указатель
     auto now = std::chrono::steady_clock::now();
     
     for (auto it = pending_responses.begin(); it != pending_responses.end(); ) {
@@ -1115,9 +1110,9 @@ void handle_timeouts(std::vector<PendingRequest>& pending_responses, double yals
             it = pending_responses.erase(it);
         } else {
             double remaining = yals_timeout - elapsed;
-            if (remaining < (tv.tv_sec + tv.tv_usec / 1000000.0)) {
-                tv.tv_sec = static_cast<time_t>(remaining);
-                tv.tv_usec = static_cast<suseconds_t>((remaining - tv.tv_sec) * 1000000);
+            if (remaining < (tv->tv_sec + tv->tv_usec / 1000000.0)) {
+                tv->tv_sec = static_cast<time_t>(remaining);
+                tv->tv_usec = static_cast<suseconds_t>((remaining - tv->tv_sec) * 1000000);
             }
             ++it;
         }
@@ -1301,11 +1296,17 @@ int main(int argc, char* argv[]) {
     int response_sock = create_response_socket(cfg, raw_sock);
     if (response_sock == -1 && (!cfg.disable_send || !cfg.disable_receive)) return 1;
     
+    // Проверка: если отправка включена, но сокет невалидный
+    if (!cfg.disable_send && response_sock < 0) {
+        std::cerr << "ОШИБКА: Невозможно отправить запросы - нет валидного сокета" << std::endl;
+        return 1;
+    }
+    
     struct sockaddr_in target_addr {};
     target_addr.sin_family = AF_INET;
     target_addr.sin_port = htons(cfg.target_port);
     if (inet_pton(AF_INET, cfg.target_ip.c_str(), &target_addr.sin_addr) != 1) {
-        std::cerr << "Invalid target IP: " << cfg.target_ip << std::endl;
+        std::cerr << "Неверный IP-адрес цели: " << cfg.target_ip << std::endl;
         return 1;
     }
     
@@ -1314,9 +1315,6 @@ int main(int argc, char* argv[]) {
     int counter = 0;
     auto last_send_time = std::chrono::steady_clock::now();
     std::vector<PendingRequest> pending_responses;
-    uint32_t last_trigger_number = 0;
-    uint32_t last_trigger_tact = 0;
-    bool pending_validation = false;
     
     while (running) {
         fd_set readfds;
@@ -1328,7 +1326,7 @@ int main(int argc, char* argv[]) {
         tv.tv_sec = 0;
         tv.tv_usec = 1000;
         
-        handle_timeouts(pending_responses, cfg.yals_timeout, tv);
+        handle_timeouts(pending_responses, cfg.yals_timeout, &tv);
         
         int ready = select(maxfd + 1, &readfds, nullptr, nullptr, &tv);
         if (ready < 0) {
@@ -1340,7 +1338,7 @@ int main(int argc, char* argv[]) {
         if (ready > 0 && response_sock >= 0 && FD_ISSET(response_sock, &readfds)) {
             auto now = std::chrono::steady_clock::now();
             if (cfg.use_raw_for_response) {
-                // Обработка RAW ответов (аналогично UDP)
+                // TODO: Обработка RAW ответов
             } else {
                 process_response_udp(response_sock, cfg, pending_responses, now);
             }
@@ -1348,15 +1346,10 @@ int main(int argc, char* argv[]) {
         
         if (ready > 0 && trigger_sock >= 0 && FD_ISSET(trigger_sock, &readfds)) {
             if (cfg.use_raw_for_trigger) {
-                // Обработка RAW триггеров (аналогично UDP)
+                // TODO: Обработка RAW триггеров
             } else {
                 process_trigger_udp(trigger_sock, cfg, response_sock, target_addr, counter,
                                    pending_responses, last_trigger_number, last_trigger_tact, pending_validation);
-                if (!cfg.disable_send && !cfg.disable_receive) {
-                    counter++;
-                } else if (!cfg.disable_send) {
-                    counter++;
-                }
             }
         }
         
@@ -1365,7 +1358,7 @@ int main(int argc, char* argv[]) {
     }
     
     cleanup_sockets(trigger_sock, response_sock, raw_sock);
-    std::cout << "UDP oscilloscope stopped." << std::endl;
+    std::cout << "УУ остановлено." << std::endl;
     return 0;
 }
 // <<<BLOCK-O0>>> END
