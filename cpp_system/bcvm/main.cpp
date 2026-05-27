@@ -27,7 +27,7 @@
 #include <vector>                         // std::vector
 // <<<BLOCK-a0>>> END
 
-// <<<BLOCK-av>>> START
+// <<<BLOCK-aA>>> START
 #define APP_VERSION "1.0.1"
 #define APP_NAME "УУ"
 
@@ -37,7 +37,7 @@ void print_version() {
     std::cout << "Принимает триггеры от 240 хоста, отправляет запросы на 230 хост" << std::endl;
     std::cout << "и валидирует соответствие тактов" << std::endl;
 }
-// <<<BLOCK-av>>> END
+// <<<BLOCK-aA>>> END
 
 // <<<BLOCK-b0>>> START
 // Режимы вывода логов
@@ -74,7 +74,7 @@ static bool show_diagnostics = true;        // Показывать диагно
 // <<<BLOCK-b0>>> END
 
 // ==================== ПАКЕТ ЯВ>ЯЛС (152 байта) ==================================
-// <<<BLOCK-bv>>> START
+// <<<BLOCK-bA>>> START
 struct YVToYLSPacket
 {
     uint8_t  yls_index;
@@ -87,7 +87,7 @@ struct YVToYLSPacket
     uint32_t trigger_number;      // Номер триггера от 240 хоста (4 байта)
     uint8_t  reserv[69];          // Было reserv[71], стало reserv[69] (71 - 2 = 69)
 } __attribute__((packed));
-// <<<BLOCK-bv>>> END
+// <<<BLOCK-bA>>> END
 
 // ==================== ПАКЕТ ЯЛС БКХО-А > ЯВ =====================================
 // <<<BLOCK-c0>>> START
@@ -106,7 +106,7 @@ struct YLSToYVPacket
 } __attribute__((packed));
 // <<<BLOCK-c0>>> END
 
-// <<<BLOCK-cv>>> START
+// <<<BLOCK-cA>>> START
 static_assert(sizeof(YVToYLSPacket) == 152, "YVToYLSPacket size must be 152");
 
 constexpr int MIN_RESPONSE_SIZE_FOR_ANGLES = 189;
@@ -125,7 +125,7 @@ constexpr const char* DEFAULT_TARGET_IP = "192.168.17.230";
 
 static volatile sig_atomic_t running = 1;
 static uint32_t last_trigger_number = 0;  // Последний полученный номер триггера
-// <<<BLOCK-cv>>> END
+// <<<BLOCK-cA>>> END
 
 // <<<BLOCK-d0>>> START
 // ===== MAC-АДРЕСА (для RAW-режима без ARP) =====
@@ -149,13 +149,13 @@ bool parse_mac(const std::string& mac_str, uint8_t* mac_out) {
 }
 // <<<BLOCK-d0>>> END
 
-// <<<BLOCK-dv>>> START
+// <<<BLOCK-dA>>> START
 void signal_handler(int sig)
 {
     (void)sig;
     running = 0;
 }
-// <<<BLOCK-dv>>> END
+// <<<BLOCK-dA>>> END
 
 // <<<BLOCK-e0>>> START
 std::string get_timestamp_ms()
@@ -174,7 +174,7 @@ std::string get_timestamp_ms()
 }
 // <<<BLOCK-e0>>> END
 
-// <<<BLOCK-ev>>> START
+// <<<BLOCK-eA>>> START
 std::string get_timestamp_us()
 {
     auto now = std::chrono::system_clock::now();
@@ -187,7 +187,7 @@ std::string get_timestamp_us()
     oss << secs << "." << std::setw(6) << std::setfill('0') << us;
     return oss.str();
 }
-// <<<BLOCK-ev>>> END
+// <<<BLOCK-eA>>> END
 
 // <<<BLOCK-f0>>> START
 void print_tshark_log(const std::string& timestamp, const std::string& src_ip, int src_port,
@@ -219,13 +219,13 @@ void print_tshark_log(const std::string& timestamp, const std::string& src_ip, i
 }
 // <<<BLOCK-f0>>> END
 
-// <<<BLOCK-fv>>> START
+// <<<BLOCK-fA>>> START
 std::string to_hex_string(uint32_t value) {
     std::ostringstream oss;
     oss << std::hex << std::setw(8) << std::setfill('0') << value;
     return oss.str();
 }
-// <<<BLOCK-fv>>> END
+// <<<BLOCK-fA>>> END
 
 // <<<BLOCK-g0>>> START
 std::string to_bin_string(uint32_t value) {
@@ -238,14 +238,14 @@ std::string to_bin_string(uint32_t value) {
 }
 // <<<BLOCK-g0>>> END
 
-// <<<BLOCK-gv>>> START
+// <<<BLOCK-gA>>> START
 uint32_t reverse_bytes_u32(uint32_t value) {
     return ((value & 0xFF) << 24) |
            ((value & 0xFF00) << 8) |
            ((value & 0xFF0000) >> 8) |
            ((value & 0xFF000000) >> 24);
 }
-// <<<BLOCK-gv>>> END
+// <<<BLOCK-gA>>> END
 
 // <<<BLOCK-h0>>> START
 void run_validation()
@@ -324,14 +324,14 @@ void run_validation()
 }
 // <<<BLOCK-h0>>> END
 
-// <<<BLOCK-hv>>> START
+// <<<BLOCK-hA>>> START
 std::string format_addr(const std::string& ip, unsigned short port)
 {
     std::ostringstream oss;
     oss << ip << ":" << port;
     return oss.str();
 }
-// <<<BLOCK-hv>>> END
+// <<<BLOCK-hA>>> END
 
 // <<<BLOCK-i0>>> START
 void fill_angles(YVToYLSPacket& pkt, int tick)
@@ -345,7 +345,7 @@ void fill_angles(YVToYLSPacket& pkt, int tick)
 }
 // <<<BLOCK-i0>>> END
 
-// <<<BLOCK-iv>>> START
+// <<<BLOCK-iA>>> START
 // Вспомогательная структура для хранения смещений и размеров полей
 struct ResponseFieldOffsets {
     size_t offset_yls_index;
@@ -397,7 +397,7 @@ ResponseFieldOffsets calculate_response_offsets(const YLSToYVPacket& pkt) {
     
     return offsets;
 }
-// <<<BLOCK-iv>>> END
+// <<<BLOCK-iA>>> END
 
 // <<<BLOCK-j0>>> START
 struct ExtractedTacts {
@@ -452,7 +452,7 @@ ExtractedTacts extract_tacts_from_packet(const YLSToYVPacket& pkt, const uint8_t
 }
 // <<<BLOCK-j0>>> END
 
-// <<<BLOCK-jv>>> START
+// <<<BLOCK-jA>>> START
 void print_tshark_response(const std::string& src_ip, int src_port,
                            const std::string& dst_ip, int dst_port,
                            int response_size, uint32_t actual_tact) {
@@ -465,7 +465,7 @@ void print_tshark_response(const std::string& src_ip, int src_port,
     print_tshark_log(get_timestamp_us(), src_ip, src_port, dst_ip, dst_port,
                      "YAV_RESP", response_size, tact_info.str());
 }
-// <<<BLOCK-jv>>> END
+// <<<BLOCK-jA>>> END
 
 // <<<BLOCK-k0>>> START
 void print_field_diagnostics(const YLSToYVPacket& pkt, const ResponseFieldOffsets& offsets) {
@@ -507,7 +507,7 @@ void print_field_diagnostics(const YLSToYVPacket& pkt, const ResponseFieldOffset
 }
 // <<<BLOCK-k0>>> END
 
-// <<<BLOCK-kv>>> START
+// <<<BLOCK-kA>>> START
 void print_tact_search_diagnostics(const YLSToYVPacket& pkt, const ResponseFieldOffsets& offsets,
                                    const ExtractedTacts& tacts, const uint8_t* raw) {
     std::cout << "\nПоиск такта в разных местах пакета:" << std::endl;
@@ -546,7 +546,7 @@ void print_tact_search_diagnostics(const YLSToYVPacket& pkt, const ResponseField
     std::cout << "=========================================" << std::endl;
     std::cout << COLOR_RESET;
 }
-// <<<BLOCK-kv>>> END
+// <<<BLOCK-kA>>> END
 
 // <<<BLOCK-l0>>> START
 void print_verbose_response(const YLSToYVPacket& pkt, int response_size,
@@ -569,7 +569,7 @@ void print_verbose_response(const YLSToYVPacket& pkt, int response_size,
 }
 // <<<BLOCK-l0>>> END
 
-// <<<BLOCK-lv>>> START
+// <<<BLOCK-lA>>> START
 void print_response(const YLSToYVPacket& pkt, int response_size,
                     const std::string& src_ip, int src_port, 
                     const std::string& dst_ip, int dst_port) {
@@ -595,7 +595,7 @@ void print_response(const YLSToYVPacket& pkt, int response_size,
         print_verbose_response(pkt, response_size, tact_display, tacts.actual_tact);
     }
 }
-// <<<BLOCK-lv>>> END
+// <<<BLOCK-lA>>> END
 
 // <<<BLOCK-m0>>> START
 std::string get_local_ip(const std::string& interface)
@@ -625,7 +625,7 @@ std::string get_local_ip(const std::string& interface)
 }
 // <<<BLOCK-m0>>> END
 
-// <<<BLOCK-mv>>> START
+// <<<BLOCK-mA>>> START
 std::string get_any_local_ip()
 {
     std::string eth0_ip = get_local_ip("eth0");
@@ -658,7 +658,7 @@ std::string get_any_local_ip()
     freeifaddrs(ifaddr);
     return found_ip;
 }
-// <<<BLOCK-mv>>> END
+// <<<BLOCK-mA>>> END
 
 // <<<BLOCK-n0>>> START
 ssize_t receive_udp_with_pktinfo(int sock, void* buf, size_t len, int flags,
@@ -702,7 +702,7 @@ ssize_t receive_udp_with_pktinfo(int sock, void* buf, size_t len, int flags,
 }
 // <<<BLOCK-n0>>> END
 
-// <<<BLOCK-nv>>> START
+// <<<BLOCK-nA>>> START
 // Инициализация пакета запроса
 void init_request_packet(YVToYLSPacket& pkt, int& counter) {
     std::memset(&pkt, 0, sizeof(pkt));
@@ -713,7 +713,7 @@ void init_request_packet(YVToYLSPacket& pkt, int& counter) {
     std::memset(pkt.yps_mask, 0xFF, sizeof(pkt.yps_mask));
     fill_angles(pkt, counter);
 }
-// <<<BLOCK-nv>>> END
+// <<<BLOCK-nA>>> END
 
 // <<<BLOCK-o0>>> START
 // Расчет такта для отправки с учетом тестового режима
@@ -733,7 +733,7 @@ uint32_t calculate_tact_to_send(uint32_t trigger_number, bool& is_test_error) {
 }
 // <<<BLOCK-o0>>> END
 
-// <<<BLOCK-ov>>> START
+// <<<BLOCK-oA>>> START
 // Установка такта и размера ответа в пакет
 void set_tact_and_response_size(YVToYLSPacket& pkt, uint32_t tact_to_send, int response_size) {
     pkt.trigger_number = htonl(tact_to_send);
@@ -741,7 +741,7 @@ void set_tact_and_response_size(YVToYLSPacket& pkt, uint32_t tact_to_send, int r
     int32_t resp_size_net = htonl(response_size);
     std::memcpy(&pkt.reserv[21], &resp_size_net, sizeof(resp_size_net));
 }
-// <<<BLOCK-ov>>> END
+// <<<BLOCK-oA>>> END
 
 // <<<BLOCK-p0>>> START
 // Получение локального IP и порта сокета
@@ -764,7 +764,7 @@ LocalEndpointInfo get_local_endpoint_info(int sock) {
 }
 // <<<BLOCK-p0>>> END
 
-// <<<BLOCK-pv>>> START
+// <<<BLOCK-pA>>> START
 // Отправка пакета через сокет
 bool send_packet(int sock, const YVToYLSPacket& pkt, const struct sockaddr_in& target_addr) {
     ssize_t sent = sendto(sock, &pkt, sizeof(pkt), 0,
@@ -775,7 +775,7 @@ bool send_packet(int sock, const YVToYLSPacket& pkt, const struct sockaddr_in& t
     }
     return true;
 }
-// <<<BLOCK-pv>>> END
+// <<<BLOCK-pA>>> END
 
 // <<<BLOCK-q0>>> START
 // Получение информации о цели
@@ -794,7 +794,7 @@ TargetInfo get_target_info(const struct sockaddr_in& target_addr) {
 }
 // <<<BLOCK-q0>>> END
 
-// <<<BLOCK-qv>>> START
+// <<<BLOCK-qA>>> START
 // Форматирование такта для отображения
 struct FormattedTact {
     uint32_t sent;
@@ -815,7 +815,7 @@ FormattedTact format_tact_for_log(uint32_t tact_sent) {
     
     return result;
 }
-// <<<BLOCK-qv>>> END
+// <<<BLOCK-qA>>> END
 
 // <<<BLOCK-r0>>> START
 // Логирование в TSHARK формате
@@ -827,7 +827,7 @@ void log_request_tshark(const LocalEndpointInfo& local, const TargetInfo& target
 }
 // <<<BLOCK-r0>>> END
 
-// <<<BLOCK-rv>>> START
+// <<<BLOCK-rA>>> START
 // Логирование в VERBOSE формате
 void log_request_verbose(int counter, const LocalEndpointInfo& local, 
                          const TargetInfo& target, int packet_size,
@@ -839,7 +839,7 @@ void log_request_verbose(int counter, const LocalEndpointInfo& local,
               << " -> " << format_addr(target.ip, target.port)
               << " (" << packet_size << " bytes)" << std::endl;
 }
-// <<<BLOCK-rv>>> END
+// <<<BLOCK-rA>>> END
 
 // <<<BLOCK-s0>>> START
 // Основной метод send_request
@@ -872,7 +872,7 @@ void send_request(int udp_sock, const struct sockaddr_in& target_addr,
 }
 // <<<BLOCK-s0>>> END
 
-// <<<BLOCK-sv>>> START
+// <<<BLOCK-sA>>> START
 // Модифицированная структура для хранения информации об ожидающем ответе
 struct PendingRequest {
     int counter;
@@ -881,7 +881,7 @@ struct PendingRequest {
     std::string target_ip;   // добавлено: IP адрес, от которого ожидается ответ
     int target_port;         // добавлено: порт, от которого ожидается ответ
 };
-// <<<BLOCK-sv>>> END
+// <<<BLOCK-sA>>> END
 
 // <<<BLOCK-t0>>> START
 struct ProgramConfig {
@@ -909,7 +909,7 @@ struct ProgramConfig {
 };
 // <<<BLOCK-t0>>> END
 
-// <<<BLOCK-tv>>> START
+// <<<BLOCK-tA>>> START
 void print_help(const char* prog_name) {
     std::cout << "Usage: " << prog_name << " [OPTIONS]\n"
               << "Options:\n"
@@ -942,7 +942,7 @@ void print_help(const char* prog_name) {
               << "  -T, --no-listen-trigger Disable trigger listening\n"
               << "  -h, --help             Show this help\n";
 }
-// <<<BLOCK-tv>>> END
+// <<<BLOCK-tA>>> END
 
 // <<<BLOCK-u0>>> START
 bool parse_arguments(int argc, char* argv[], ProgramConfig& cfg) {
@@ -1018,7 +1018,7 @@ bool parse_arguments(int argc, char* argv[], ProgramConfig& cfg) {
 }
 // <<<BLOCK-u0>>> END
 
-// <<<BLOCK-uv>>> START
+// <<<BLOCK-uA>>> START
 int create_trigger_socket(const ProgramConfig& cfg, int& raw_sock) {
     if (cfg.disable_listen_trigger) return -1;
     
@@ -1046,7 +1046,7 @@ int create_trigger_socket(const ProgramConfig& cfg, int& raw_sock) {
     }
     return sock;
 }
-// <<<BLOCK-uv>>> END
+// <<<BLOCK-uA>>> END
 
 // <<<BLOCK-v0>>> START
 int create_response_socket(const ProgramConfig& cfg, int raw_sock) {
@@ -1079,7 +1079,7 @@ int create_response_socket(const ProgramConfig& cfg, int raw_sock) {
 }
 // <<<BLOCK-v0>>> END
 
-// <<<BLOCK-vv>>> START
+// <<<BLOCK-vA>>> START
 void print_configuration(const ProgramConfig& cfg) {
     print_version();
     std::cout << std::endl;
@@ -1100,7 +1100,7 @@ void print_configuration(const ProgramConfig& cfg) {
         std::cout << "    Локальный MAC: " << cfg.local_mac << std::endl;
     }
 }
-// <<<BLOCK-vv>>> END
+// <<<BLOCK-vA>>> END
 
 // <<<BLOCK-w0>>> START
 void setup_fd_set(fd_set& readfds, int trigger_sock, int response_sock, 
@@ -1119,7 +1119,7 @@ void setup_fd_set(fd_set& readfds, int trigger_sock, int response_sock,
 }
 // <<<BLOCK-w0>>> END
 
-// <<<BLOCK-wv>>> START
+// <<<BLOCK-wA>>> START
 // Проверка таймаутов ожидающих ответов (вызывается после select)
 void check_pending_timeouts(std::vector<PendingRequest>& pending_responses, 
                             const ProgramConfig& cfg) {
@@ -1138,7 +1138,7 @@ void check_pending_timeouts(std::vector<PendingRequest>& pending_responses,
         }
     }
 }
-// <<<BLOCK-wv>>> END
+// <<<BLOCK-wA>>> END
 
 // <<<BLOCK-x0>>> START
 void process_response_udp(int response_sock, const ProgramConfig& cfg, 
@@ -1197,7 +1197,7 @@ void process_response_udp(int response_sock, const ProgramConfig& cfg,
 }
 // <<<BLOCK-x0>>> END
 
-// <<<BLOCK-xv>>> START
+// <<<BLOCK-xA>>> START
 void process_trigger_udp(int trigger_sock, const ProgramConfig& cfg, int response_sock,
                          struct sockaddr_in& target_addr, int& counter,
                          std::vector<PendingRequest>& pending_responses,
@@ -1272,7 +1272,7 @@ void process_trigger_udp(int trigger_sock, const ProgramConfig& cfg, int respons
         }
     }
 }
-// <<<BLOCK-xv>>> END
+// <<<BLOCK-xA>>> END
 
 // <<<BLOCK-y0>>> START
 void handle_autosend(int response_sock, struct sockaddr_in& target_addr,
@@ -1299,7 +1299,7 @@ void handle_autosend(int response_sock, struct sockaddr_in& target_addr,
 }
 // <<<BLOCK-y0>>> END
 
-// <<<BLOCK-yv>>> START
+// <<<BLOCK-yA>>> START
 void cleanup_sockets(int trigger_sock, int response_sock, int raw_sock) {
     if (trigger_sock >= 0 && trigger_sock != raw_sock && trigger_sock != response_sock) {
         close(trigger_sock);
@@ -1311,7 +1311,7 @@ void cleanup_sockets(int trigger_sock, int response_sock, int raw_sock) {
         close(raw_sock);
     }
 }
-// <<<BLOCK-yv>>> END
+// <<<BLOCK-yA>>> END
 
 // <<<BLOCK-z0>>> START
 void limit_timeouts(ProgramConfig& cfg) {
@@ -1329,7 +1329,7 @@ void limit_timeouts(ProgramConfig& cfg) {
 }
 // <<<BLOCK-z0>>> END
 
-// <<<BLOCK-zv>>> START
+// <<<BLOCK-zA>>> START
 struct sockaddr_in create_target_addr(const ProgramConfig& cfg) {
     struct sockaddr_in target_addr {};
     target_addr.sin_family = AF_INET;
@@ -1340,7 +1340,7 @@ struct sockaddr_in create_target_addr(const ProgramConfig& cfg) {
     }
     return target_addr;
 }
-// <<<BLOCK-zv>>> END
+// <<<BLOCK-zA>>> END
 
 // <<<BLOCK-A0>>> START
 void run_main_loop(const ProgramConfig& cfg, int trigger_sock, int response_sock,
@@ -1395,7 +1395,7 @@ void run_main_loop(const ProgramConfig& cfg, int trigger_sock, int response_sock
 }
 // <<<BLOCK-A0>>> END
 
-// <<<BLOCK-Av>>> START
+// <<<BLOCK-AA>>> START
 int main(int argc, char* argv[]) {
     ProgramConfig cfg;
     if (!parse_arguments(argc, argv, cfg)) {
@@ -1432,4 +1432,4 @@ int main(int argc, char* argv[]) {
     std::cout << "УУ остановлено." << std::endl;
     return 0;
 }
-// <<<BLOCK-Av>>> END
+// <<<BLOCK-AA>>> END
