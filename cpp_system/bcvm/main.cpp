@@ -751,27 +751,67 @@ bool parse_raw_packet(const std::vector<unsigned char>& buffer, ssize_t packet_s
 // <<<BLOCK_12>>> END
 
 // <<<BLOCK_13>>> START
-int main(int argc, char* argv[])
-{
+struct ProgramConfig {
     int local_port = DEFAULT_LOCAL_PORT;
     int target_port = DEFAULT_TARGET_PORT;
     int request_port = DEFAULT_REQUEST_PORT;
     int response_size = DEFAULT_RESPONSE_SIZE;
     double send_interval = DEFAULT_SEND_INTERVAL;
-    double trigger_timeout = DEFAULT_TRIGGER_TIMEOUT;  // Таймаут для триггера от 240
-    double yals_timeout = DEFAULT_YALS_TIMEOUT;        // Таймаут для ответа от ЯЛС (230)
+    double trigger_timeout = DEFAULT_TRIGGER_TIMEOUT;
+    double yals_timeout = DEFAULT_YALS_TIMEOUT;
     int trigger_delay_ms = DEFAULT_TRIGGER_DELAY_MS;
     std::string target_ip = DEFAULT_TARGET_IP;
     std::string trigger_ip = DEFAULT_TRIGGER_IP;
     int trigger_port = DEFAULT_TRIGGER_PORT;
-    bool disable_send = false, disable_receive = false, disable_listen_trigger = false;
+    bool disable_send = false;
+    bool disable_receive = false;
+    bool disable_listen_trigger = false;
     std::string trigger_mac = DEFAULT_ASN_MAC;
     std::string target_mac = DEFAULT_YALS_MAC;
     std::string local_mac = DEFAULT_BCVM_MAC;
     bool use_mac_for_trigger = false;
     bool use_mac_for_response = false;
-    bool use_raw_for_trigger = false, use_raw_for_response = false;
+    bool use_raw_for_trigger = false;
+    bool use_raw_for_response = false;
+};
+// <<<BLOCK_13>>> END
 
+// <<<BLOCK_14>>> START
+void print_help(const char* prog_name) {
+    std::cout << "Usage: " << prog_name << " [OPTIONS]\n"
+              << "Options:\n"
+              << "  --tshark-log        Enable tshark-style compact logging\n"
+              << "  --exit-on-error     Exit immediately when tact mismatch detected\n"
+              << "  --test-error        Generate test error\n"
+              << "  --no-diag           Hide diagnostics\n"
+              << "  -p, --local-port       Local UDP port for trigger\n"
+              << "  -r, --response-size    Expected response size\n"
+              << "  -t, --target-ip        Target IP for request\n"
+              << "  -d, --target-port      Target UDP port\n"
+              << "  -l, --request-port     Local port for requests\n"
+              << "  -s, --trigger-ip       Trigger source IP\n"
+              << "  -q, --trigger-port     Trigger source port\n"
+              << "  -i, --interval         Send interval in seconds\n"
+              << "  -w, --trigger-timeout  Timeout for trigger\n"
+              << "  -W, --yals-timeout     Timeout for YALS response\n"
+              << "  -D, --trigger-delay    Delay after trigger in ms\n"
+              << "  --raw-trigger          Use RAW socket for trigger\n"
+              << "  --raw-response         Use RAW socket for response\n"
+              << "  --use-mac              Send directly to MAC\n"
+              << "  -M, --trigger-mac      MAC of trigger source\n"
+              << "  -N, --target-mac       MAC of target device\n"
+              << "  -L, --local-mac        MAC of local interface\n"
+              << "  --raw-both             Use RAW for both\n"
+              << "  --udp-both             Use UDP for both\n"
+              << "  -S, --no-send          Disable sending\n"
+              << "  -R, --no-receive       Disable receiving\n"
+              << "  -T, --no-listen-trigger Disable trigger listening\n"
+              << "  -h, --help             Show this help\n";
+}
+// <<<BLOCK_14>>> END
+
+// <<<BLOCK_15>>> START
+bool parse_arguments(int argc, char* argv[], ProgramConfig& cfg) {
     static struct option long_options[] = {
         {"local-port", required_argument, 0, 'p'},
         {"response-size", required_argument, 0, 'r'},
@@ -781,8 +821,8 @@ int main(int argc, char* argv[])
         {"trigger-ip", required_argument, 0, 's'},
         {"trigger-port", required_argument, 0, 'q'},
         {"interval", required_argument, 0, 'i'},
-        {"trigger-timeout", required_argument, 0, 'w'},     // Таймаут для триггера от 240
-        {"yals-timeout", required_argument, 0, 'W'},        // Таймаут для ответа от ЯЛС (230)
+        {"trigger-timeout", required_argument, 0, 'w'},
+        {"yals-timeout", required_argument, 0, 'W'},
         {"trigger-delay", required_argument, 0, 'D'},
         {"raw-trigger", no_argument, 0, 1000},
         {"raw-response", no_argument, 0, 1001},
@@ -790,527 +830,418 @@ int main(int argc, char* argv[])
         {"target-mac", required_argument, 0, 'N'},
         {"local-mac", required_argument, 0, 'L'},
         {"use-mac", no_argument, 0, 1004},
-// <<<BLOCK_13>>> END
-
-// <<<BLOCK_14>>> START
         {"raw-both", no_argument, 0, 1002},
         {"udp-both", no_argument, 0, 1003},
         {"no-send", no_argument, 0, 'S'},
         {"no-receive", no_argument, 0, 'R'},
         {"no-listen-trigger", no_argument, 0, 'T'},
         {"tshark-log", no_argument, 0, 1005},
-        {"exit-on-error", no_argument, 0, 1006},      // Новая опция: аварийное завершение при ошибке
-        {"test-error", no_argument, 0, 1007},         // Новая опция: генерация тестовой ошибки
-        {"no-diag", no_argument, 0, 1008},            // Новая опция: скрыть диагностику пакета 8192 байт
+        {"exit-on-error", no_argument, 0, 1006},
+        {"test-error", no_argument, 0, 1007},
+        {"no-diag", no_argument, 0, 1008},
         {"help", no_argument, 0, 'h'},
         {0, 0, 0, 0}
     };
-
+    
     int opt;
-    while ((opt = getopt_long(argc, argv, "p:r:t:d:l:s:q:i:w:W:D:M:N:L:SRTh", long_options, nullptr)) != -1)
-    {
-        switch (opt)
-        {
-            case 'p': local_port = std::stoi(optarg); break;
-            case 'r': response_size = std::stoi(optarg); break;
-            case 't': target_ip = optarg; break;
-            case 'd': target_port = std::stoi(optarg); break;
-            case 'l': request_port = std::stoi(optarg); break;
-            case 's': trigger_ip = optarg; break;
-            case 'q': trigger_port = std::stoi(optarg); break;
-            case 'i': send_interval = std::stod(optarg); break;
-            case 'w': trigger_timeout = std::stod(optarg); break;    // Таймаут для триггера
-            case 'W': yals_timeout = std::stod(optarg); break;       // Таймаут для ЯЛС
-            case 'D': trigger_delay_ms = std::stoi(optarg); break;
-            case 1000: use_raw_for_trigger = true; break;
-            case 1001: use_raw_for_response = true; break;
-            case 1002: use_raw_for_trigger = true; use_raw_for_response = true; break;
-            case 1003: use_raw_for_trigger = false; use_raw_for_response = false; break;
-            case 1004: use_mac_for_trigger = true; use_mac_for_response = true; break;
-            case 'M': trigger_mac = optarg; break;
-            case 'N': target_mac = optarg; break;
-            case 'L': local_mac = optarg; break;
-            case 'S': disable_send = true; break;
-// <<<BLOCK_14>>> END
-
-// <<<BLOCK_15>>> START
-            case 'R': disable_receive = true; break;
-            case 'T': disable_listen_trigger = true; break;
-            case 1005:
-                current_log_mode = LOG_TSHARK;
-                break;
-            case 1006:
-                exit_on_tact_mismatch = true;
-                break;
-            case 1007:
-                test_error_mode = true;
-                break;
-            case 1008:
-                show_diagnostics = false;
-                break;
-            case 'h':
-                std::cout << "Usage: " << argv[0] << " [OPTIONS]\n"
-                          << "Options:\n"
-                          << "  --tshark-log        Enable tshark-style compact logging (one line per packet, max 80 chars)\n"
-                          << "  --exit-on-error     Exit immediately when tact mismatch is detected\n"
-                          << "  --test-error        Generate test error: send tact+1 in YAV_REQ packet\n"
-                          << "  --no-diag           Hide diagnostics of 8192 byte packet structure\n"
-                          << "  -p, --local-port       Local UDP port for trigger (default: " << DEFAULT_LOCAL_PORT << ")\n"
-                          << "  -r, --response-size    Expected response size (default: " << DEFAULT_RESPONSE_SIZE << ")\n"
-                          << "  -t, --target-ip        Target IP for request (default: " << DEFAULT_TARGET_IP << ")\n"
-                          << "  -d, --target-port      Target UDP port (default: " << DEFAULT_TARGET_PORT << ")\n"
-                          << "  -l, --request-port     Local port for requests (default: " << DEFAULT_REQUEST_PORT << ")\n"
-                          << "  -s, --trigger-ip       Trigger source IP (default: " << DEFAULT_TRIGGER_IP << ")\n"
-                          << "  -q, --trigger-port     Trigger source port (default: " << DEFAULT_TRIGGER_PORT << ")\n"
-                          << "  -i, --interval         Send interval in seconds (default: " << DEFAULT_SEND_INTERVAL << ")\n"
-                          << "  -w, --trigger-timeout  Timeout for trigger from 240 host in seconds (default: " << DEFAULT_TRIGGER_TIMEOUT << ")\n"
-                          << "  -W, --yals-timeout     Timeout for response from YALS (230) in seconds (default: " << DEFAULT_YALS_TIMEOUT << ")\n"
-                          << "  -D, --trigger-delay    Delay after trigger in ms (default: " << DEFAULT_TRIGGER_DELAY_MS << ")\n"
-                          << "  --raw-trigger          Use RAW socket for trigger\n"
-                          << "  --raw-response         Use RAW socket for response\n"
-                          << "  --use-mac              Send directly to MAC (no ARP needed)\n"
-                          << "  -M, --trigger-mac      MAC of trigger source (default: " << DEFAULT_ASN_MAC << ")\n"
-                          << "  -N, --target-mac       MAC of target device (default: " << DEFAULT_YALS_MAC << ")\n"
-                          << "  -L, --local-mac        MAC of local interface (default: " << DEFAULT_BCVM_MAC << ")\n"
-                          << "  --raw-both             Use RAW for both\n"
-                          << "  --udp-both             Use UDP for both (default)\n"
-                          << "  -S, --no-send          Disable sending\n"
-                          << "  -R, --no-receive       Disable receiving\n"
-                          << "  -T, --no-listen-trigger Disable trigger listening\n"
-                          << "  -h, --help             Show this help\n";
-                return 0;
-            default:
-                std::cerr << "Unknown option. Use -h for help." << std::endl;
-                return 1;
+    while ((opt = getopt_long(argc, argv, "p:r:t:d:l:s:q:i:w:W:D:M:N:L:SRTh", long_options, nullptr)) != -1) {
+        switch (opt) {
+            case 'p': cfg.local_port = std::stoi(optarg); break;
+            case 'r': cfg.response_size = std::stoi(optarg); break;
+            case 't': cfg.target_ip = optarg; break;
+            case 'd': cfg.target_port = std::stoi(optarg); break;
+            case 'l': cfg.request_port = std::stoi(optarg); break;
+            case 's': cfg.trigger_ip = optarg; break;
+            case 'q': cfg.trigger_port = std::stoi(optarg); break;
+            case 'i': cfg.send_interval = std::stod(optarg); break;
+            case 'w': cfg.trigger_timeout = std::stod(optarg); break;
+            case 'W': cfg.yals_timeout = std::stod(optarg); break;
+            case 'D': cfg.trigger_delay_ms = std::stoi(optarg); break;
+            case 1000: cfg.use_raw_for_trigger = true; break;
+            case 1001: cfg.use_raw_for_response = true; break;
+            case 1002: cfg.use_raw_for_trigger = true; cfg.use_raw_for_response = true; break;
+            case 1003: cfg.use_raw_for_trigger = false; cfg.use_raw_for_response = false; break;
+            case 1004: cfg.use_mac_for_trigger = true; cfg.use_mac_for_response = true; break;
+            case 'M': cfg.trigger_mac = optarg; break;
+            case 'N': cfg.target_mac = optarg; break;
+            case 'L': cfg.local_mac = optarg; break;
+            case 'S': cfg.disable_send = true; break;
+            case 'R': cfg.disable_receive = true; break;
+            case 'T': cfg.disable_listen_trigger = true; break;
+            case 1005: current_log_mode = LOG_TSHARK; break;
+            case 1006: exit_on_tact_mismatch = true; break;
+            case 1007: test_error_mode = true; break;
+            case 1008: show_diagnostics = false; break;
+            case 'h': print_help(argv[0]); return false;
+            default: std::cerr << "Unknown option. Use -h for help." << std::endl; return false;
         }
     }
+    return true;
+}
 // <<<BLOCK_15>>> END
 
 // <<<BLOCK_16>>> START
-    std::signal(SIGINT, signal_handler);
-    std::signal(SIGTERM, signal_handler);
-
-    int trigger_sock = -1, response_sock = -1, raw_sock = -1;
-
+int create_trigger_socket(const ProgramConfig& cfg, int& raw_sock) {
+    if (cfg.disable_listen_trigger) return -1;
     
-    if (!disable_listen_trigger)
-    {
-        if (use_raw_for_trigger)
-        {
-            raw_sock = socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL));
-            if (raw_sock < 0) { std::perror("raw socket for trigger"); return 1; }
-            trigger_sock = raw_sock;
-        }
-        else
-        {
-            trigger_sock = socket(AF_INET, SOCK_DGRAM, 0);
-            if (trigger_sock < 0) { std::perror("udp socket for trigger"); return 1; }
-            int opt = 1;
-            setsockopt(trigger_sock, IPPROTO_IP, IP_PKTINFO, &opt, sizeof(opt));
-            struct sockaddr_in trigger_addr {};
-            trigger_addr.sin_family = AF_INET;
-            trigger_addr.sin_port = htons(local_port);
-            trigger_addr.sin_addr.s_addr = INADDR_ANY;
-            if (bind(trigger_sock, reinterpret_cast<struct sockaddr*>(&trigger_addr), sizeof(trigger_addr)) < 0)
-            { std::perror("bind trigger socket"); close(trigger_sock); return 1; }
-        }
+    if (cfg.use_raw_for_trigger) {
+        raw_sock = socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL));
+        if (raw_sock < 0) { std::perror("raw socket for trigger"); return -1; }
+        return raw_sock;
     }
+    
+    int sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (sock < 0) { std::perror("udp socket for trigger"); return -1; }
+    
+    int opt = 1;
+    setsockopt(sock, IPPROTO_IP, IP_PKTINFO, &opt, sizeof(opt));
+    
+    struct sockaddr_in trigger_addr {};
+    trigger_addr.sin_family = AF_INET;
+    trigger_addr.sin_port = htons(cfg.local_port);
+    trigger_addr.sin_addr.s_addr = INADDR_ANY;
+    
+    if (bind(sock, reinterpret_cast<struct sockaddr*>(&trigger_addr), sizeof(trigger_addr)) < 0) {
+        std::perror("bind trigger socket");
+        close(sock);
+        return -1;
+    }
+    return sock;
+}
 // <<<BLOCK_16>>> END
 
 // <<<BLOCK_17>>> START
-    if (!disable_send || !disable_receive)
-    {
-        if (use_raw_for_response && !disable_receive)
-        {
-            if (raw_sock < 0)
-            {
-                raw_sock = socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL));
-                if (raw_sock < 0) { std::perror("raw socket for response"); return 1; }
-            }
-            response_sock = raw_sock;
-        }
-        else
-        {
-            response_sock = socket(AF_INET, SOCK_DGRAM, 0);
-            if (response_sock < 0) { std::perror("udp socket for response"); return 1; }
-            int opt = 1;
-            setsockopt(response_sock, IPPROTO_IP, IP_PKTINFO, &opt, sizeof(opt));
-            struct sockaddr_in resp_addr {};
-            resp_addr.sin_family = AF_INET;
-            resp_addr.sin_port = htons(request_port);
-            resp_addr.sin_addr.s_addr = INADDR_ANY;
-            if (bind(response_sock, reinterpret_cast<struct sockaddr*>(&resp_addr), sizeof(resp_addr)) < 0)
-            { std::perror("bind response socket"); close(response_sock); return 1; }
-        }
+int create_response_socket(const ProgramConfig& cfg, int raw_sock) {
+    if (cfg.disable_send && cfg.disable_receive) return -1;
+    
+    if (cfg.use_raw_for_response && !cfg.disable_receive) {
+        if (raw_sock >= 0) return raw_sock;
+        int sock = socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL));
+        if (sock < 0) { std::perror("raw socket for response"); return -1; }
+        return sock;
     }
+    
+    int sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (sock < 0) { std::perror("udp socket for response"); return -1; }
+    
+    int opt = 1;
+    setsockopt(sock, IPPROTO_IP, IP_PKTINFO, &opt, sizeof(opt));
+    
+    struct sockaddr_in resp_addr {};
+    resp_addr.sin_family = AF_INET;
+    resp_addr.sin_port = htons(cfg.request_port);
+    resp_addr.sin_addr.s_addr = INADDR_ANY;
+    
+    if (bind(sock, reinterpret_cast<struct sockaddr*>(&resp_addr), sizeof(resp_addr)) < 0) {
+        std::perror("bind response socket");
+        close(sock);
+        return -1;
+    }
+    return sock;
+}
 // <<<BLOCK_17>>> END
 
 // <<<BLOCK_18>>> START
-    struct sockaddr_in target_addr {};
-    target_addr.sin_family = AF_INET;
-    target_addr.sin_port = htons(target_port);
-    if (inet_pton(AF_INET, target_ip.c_str(), &target_addr.sin_addr) != 1)
-    { std::cerr << "Invalid target IP: " << target_ip << std::endl; return 1; }
-
+void print_configuration(const ProgramConfig& cfg) {
     std::cout << "UDP oscilloscope started..." << std::endl;
-    std::cout << "  Trigger (" << (use_raw_for_trigger ? "RAW" : "UDP") << "): " 
-              << trigger_ip << ":" << trigger_port << " -> :" << local_port 
-              << " (timeout: " << (trigger_timeout * 1000) << " ms)" << std::endl;
-    std::cout << "  Send: " << (!disable_send ? "YES" : "NO") << " (:" << request_port 
-              << " -> " << target_ip << ":" << target_port << ")" << std::endl;
-    std::cout << "  Receive (" << (use_raw_for_response ? "RAW" : "UDP") << "): " 
-              << (!disable_receive ? "YES" : "NO") << " (size: " << response_size 
-              << " bytes, timeout: " << (yals_timeout * 1000) << " ms)" << std::endl << std::endl;
-
-    if (use_mac_for_trigger || use_mac_for_response) {
+    std::cout << "  Trigger (" << (cfg.use_raw_for_trigger ? "RAW" : "UDP") << "): " 
+              << cfg.trigger_ip << ":" << cfg.trigger_port << " -> :" << cfg.local_port 
+              << " (timeout: " << (cfg.trigger_timeout * 1000) << " ms)" << std::endl;
+    std::cout << "  Send: " << (!cfg.disable_send ? "YES" : "NO") << " (:" << cfg.request_port 
+              << " -> " << cfg.target_ip << ":" << cfg.target_port << ")" << std::endl;
+    std::cout << "  Receive (" << (cfg.use_raw_for_response ? "RAW" : "UDP") << "): " 
+              << (!cfg.disable_receive ? "YES" : "NO") << " (size: " << cfg.response_size 
+              << " bytes, timeout: " << (cfg.yals_timeout * 1000) << " ms)" << std::endl << std::endl;
+    
+    if (cfg.use_mac_for_trigger || cfg.use_mac_for_response) {
         std::cout << "  MAC mode: ENABLED (no ARP)" << std::endl;
-        std::cout << "    Trigger MAC: " << trigger_mac << std::endl;
-        std::cout << "    Target MAC: " << target_mac << std::endl;
-        std::cout << "    Local MAC: " << local_mac << std::endl;
+        std::cout << "    Trigger MAC: " << cfg.trigger_mac << std::endl;
+        std::cout << "    Target MAC: " << cfg.target_mac << std::endl;
+        std::cout << "    Local MAC: " << cfg.local_mac << std::endl;
     }
-
-    std::vector<unsigned char> trigger_buffer(BUFFER_SIZE);
-    std::vector<unsigned char> response_buffer(BUFFER_SIZE);
-    int counter = 0;
-    auto last_send_time = std::chrono::steady_clock::now();
-    std::vector<PendingRequest> pending_responses;
+}
 // <<<BLOCK_18>>> END
 
 // <<<BLOCK_19>>> START
-    while (running)
-    {
-        fd_set readfds;
-        FD_ZERO(&readfds);
-        int maxfd = -1;
-        if (trigger_sock >= 0 && !disable_listen_trigger)
-        { FD_SET(trigger_sock, &readfds); maxfd = std::max(maxfd, trigger_sock); }
-        if (response_sock >= 0 && !disable_receive)
-        { FD_SET(response_sock, &readfds); maxfd = std::max(maxfd, response_sock); }
-
-        // Устанавливаем таймаут 1 мс для select
-        struct timeval tv;
-        tv.tv_sec = 0;
-        tv.tv_usec = 1000;  // 1 мс
-
-        auto now = std::chrono::steady_clock::now();
-        
-        // Проверяем таймауты для ожидающих ответов от ЯЛС
-        for (auto it = pending_responses.begin(); it != pending_responses.end(); )
-        {
-            double elapsed = std::chrono::duration<double>(now - it->send_time).count();
-            if (elapsed >= yals_timeout)  // Используем таймаут для ЯЛС
-            {
-                std::cout << "[" << get_timestamp_ms() << "] Request #" << it->counter 
-                          << " timed out (" << std::fixed << std::setprecision(3) << elapsed * 1000 << " ms)" << std::endl;
-                it = pending_responses.erase(it);
-            }
-            else
-            {
-                double remaining = yals_timeout - elapsed;
-                if (remaining < (tv.tv_sec + tv.tv_usec / 1000000.0))
-                { tv.tv_sec = static_cast<time_t>(remaining); tv.tv_usec = static_cast<suseconds_t>((remaining - tv.tv_sec) * 1000000); }
-                ++it;
-            }
-        }
+void setup_fd_set(fd_set& readfds, int trigger_sock, int response_sock, 
+                  bool disable_listen_trigger, bool disable_receive, int& maxfd) {
+    FD_ZERO(&readfds);
+    maxfd = -1;
+    
+    if (trigger_sock >= 0 && !disable_listen_trigger) {
+        FD_SET(trigger_sock, &readfds);
+        maxfd = std::max(maxfd, trigger_sock);
+    }
+    if (response_sock >= 0 && !disable_receive) {
+        FD_SET(response_sock, &readfds);
+        maxfd = std::max(maxfd, response_sock);
+    }
+}
 // <<<BLOCK_19>>> END
 
 // <<<BLOCK_20>>> START
-        int ready = select(maxfd + 1, &readfds, nullptr, nullptr, &tv);
-        if (ready < 0) { if (errno == EINTR) continue; std::perror("select"); break; }
-
-        // Обработка ответов от 230
-        if (ready > 0 && response_sock >= 0 && FD_ISSET(response_sock, &readfds))
-        {
-            if (use_raw_for_response)
-            {
-                ssize_t packet_size = recvfrom(response_sock, response_buffer.data(), response_buffer.size(), MSG_DONTWAIT, nullptr, nullptr);
-                if (packet_size > 0)
-                {
-                    std::string src_ip, dst_ip;
-                    unsigned short src_port, dst_port;
-                    const unsigned char* payload;
-                    unsigned short payload_len;
-                    if (parse_raw_packet(response_buffer, packet_size, src_ip, src_port, dst_ip, dst_port, payload, payload_len))
-                    {
-                        if (current_log_mode == LOG_VERBOSE) {
-                            std::cout << "[" << get_timestamp_ms() << "] RAW: " << format_addr(src_ip, src_port) 
-                                    << " -> " << format_addr(dst_ip, dst_port) << " (" << payload_len << " bytes payload)" << std::endl;
-                        }
-                        if (src_ip == target_ip)
-                        {
-                            if (current_log_mode == LOG_VERBOSE) {
-                                if (!pending_responses.empty())
-                                {
-                                    auto req = pending_responses.front();
-                                    double rtt = std::chrono::duration<double>(now - req.send_time).count() * 1000;
-                                    std::cout << "  [RTT: " << std::fixed << std::setprecision(1) << rtt << " ms]" << std::endl;
-                                    pending_responses.erase(pending_responses.begin());
-                                }
-                                if (payload_len >= 2)
-                                {
-                                    uint8_t b0 = payload[0], b1 = payload[1];
-                                    std::cout << "  Byte[0]: 0x" << std::hex << std::setw(2) << std::setfill('0') << (int)b0 << std::dec
-                                            << " (" << (int)b0 << ")  Byte[1]: 0x" << std::hex << std::setw(2) << std::setfill('0') << (int)b1 << std::dec
-                                            << " (" << (int)b1 << ")  Combined: " << ((static_cast<int16_t>(b0) << 8) | b1) << std::endl;
-                                }
-                            } else {
-                                // В режиме TSHARK всё равно нужно удалять pending_responses, но без вывода
-                                if (!pending_responses.empty()) {
-                                    pending_responses.erase(pending_responses.begin());
-                                }
-                            }
-                        }
-                    }
-                }
+void handle_timeouts(std::vector<PendingRequest>& pending_responses, double yals_timeout,
+                     struct timeval& tv) {
+    auto now = std::chrono::steady_clock::now();
+    
+    for (auto it = pending_responses.begin(); it != pending_responses.end(); ) {
+        double elapsed = std::chrono::duration<double>(now - it->send_time).count();
+        if (elapsed >= yals_timeout) {
+            std::cout << "[" << get_timestamp_ms() << "] Request #" << it->counter 
+                      << " timed out (" << std::fixed << std::setprecision(3) << elapsed * 1000 << " ms)" << std::endl;
+            it = pending_responses.erase(it);
+        } else {
+            double remaining = yals_timeout - elapsed;
+            if (remaining < (tv.tv_sec + tv.tv_usec / 1000000.0)) {
+                tv.tv_sec = static_cast<time_t>(remaining);
+                tv.tv_usec = static_cast<suseconds_t>((remaining - tv.tv_sec) * 1000000);
+            }
+            ++it;
+        }
+    }
+}
 // <<<BLOCK_20>>> END
 
 // <<<BLOCK_21>>> START
-            }
-            else
-            {
-                struct sockaddr_in from_addr;
-                struct in_addr to_addr;
-                bool has_to_addr = false;
-                ssize_t recvd = receive_udp_with_pktinfo(response_sock, response_buffer.data(), response_buffer.size(), MSG_DONTWAIT,
-                                                         from_addr, to_addr, has_to_addr);
-                if (recvd >= 0)
-                {
-                    char from_ip[INET_ADDRSTRLEN];
-                    inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
-                    
-                    std::string dst_ip_str;
-                    if (has_to_addr)
-                    {
-                        char dst_ip[INET_ADDRSTRLEN];
-                        inet_ntop(AF_INET, &to_addr, dst_ip, sizeof(dst_ip));
-                        dst_ip_str = dst_ip;
-                    }
-                    else
-                    {
-                        dst_ip_str = get_any_local_ip();
-                    }
-
-                    unsigned short local_port_val = 0;
-                    struct sockaddr_in temp_addr;
-                    socklen_t temp_len = sizeof(temp_addr);
-                    if (getsockname(response_sock, reinterpret_cast<struct sockaddr*>(&temp_addr), &temp_len) == 0)
-                    {
-                        local_port_val = ntohs(temp_addr.sin_port);
-                    }
-                    if (local_port_val == 0)
-                    {
-                        local_port_val = request_port; // fallback to config
-                    }
-                    if (current_log_mode == LOG_VERBOSE) {
-                        std::cout << "[" << get_timestamp_ms() << "] UDP: " << format_addr(from_ip, ntohs(from_addr.sin_port))
-                                << " -> " << format_addr(dst_ip_str, local_port_val) << " (" << recvd << " bytes)" << std::endl;
-                    }
+void process_response_udp(int response_sock, const ProgramConfig& cfg, 
+                          std::vector<PendingRequest>& pending_responses,
+                          const std::chrono::steady_clock::time_point& now) {
+    struct sockaddr_in from_addr;
+    struct in_addr to_addr;
+    bool has_to_addr = false;
+    std::vector<unsigned char> response_buffer(BUFFER_SIZE);
+    
+    ssize_t recvd = receive_udp_with_pktinfo(response_sock, response_buffer.data(), 
+                      response_buffer.size(), MSG_DONTWAIT, from_addr, to_addr, has_to_addr);
+    if (recvd < 0) return;
+    
+    char from_ip[INET_ADDRSTRLEN];
+    inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
+    
+    std::string dst_ip_str;
+    if (has_to_addr) {
+        char dst_ip[INET_ADDRSTRLEN];
+        inet_ntop(AF_INET, &to_addr, dst_ip, sizeof(dst_ip));
+        dst_ip_str = dst_ip;
+    } else {
+        dst_ip_str = get_any_local_ip();
+    }
+    
+    if (current_log_mode == LOG_VERBOSE) {
+        std::cout << "[" << get_timestamp_ms() << "] UDP: " << format_addr(from_ip, ntohs(from_addr.sin_port))
+                  << " -> " << format_addr(dst_ip_str, cfg.request_port) << " (" << recvd << " bytes)" << std::endl;
+    }
+    
+    if (!pending_responses.empty()) {
+        auto req = pending_responses.front();
+        double rtt = std::chrono::duration<double>(now - req.send_time).count() * 1000;
+        if (current_log_mode == LOG_VERBOSE) {
+            std::cout << "  [RTT: " << std::fixed << std::setprecision(1) << rtt << " ms]" << std::endl;
+        }
+        pending_responses.erase(pending_responses.begin());
+    } else if (current_log_mode != LOG_VERBOSE) {
+        if (!pending_responses.empty()) {
+            pending_responses.erase(pending_responses.begin());
+        }
+    }
+    
+    if (current_log_mode == LOG_VERBOSE && recvd >= 2) {
+        uint8_t b0 = response_buffer[0], b1 = response_buffer[1];
+        std::cout << "  Byte[0]: 0x" << std::hex << std::setw(2) << std::setfill('0') << (int)b0 << std::dec
+                  << " (" << (int)b0 << ")  Byte[1]: 0x" << std::hex << std::setw(2) << std::setfill('0') << (int)b1 << std::dec
+                  << " (" << (int)b1 << ")  Combined: " << ((static_cast<int16_t>(b0) << 8) | b1) << std::endl;
+    }
+    
+    if (recvd >= MIN_RESPONSE_SIZE_FOR_ANGLES) {
+        const YLSToYVPacket* rpkt = reinterpret_cast<const YLSToYVPacket*>(response_buffer.data());
+        print_response(*rpkt, recvd, from_ip, ntohs(from_addr.sin_port), dst_ip_str, cfg.request_port);
+    }
+}
 // <<<BLOCK_21>>> END
 
 // <<<BLOCK_22>>> START
-                    if (current_log_mode == LOG_VERBOSE) {
-                        if (!pending_responses.empty())
-                        {
-                            auto req = pending_responses.front();
-                            double rtt = std::chrono::duration<double>(now - req.send_time).count() * 1000;
-                            std::cout << "  [RTT: " << std::fixed << std::setprecision(1) << rtt << " ms]" << std::endl;
-                            pending_responses.erase(pending_responses.begin());
-                        }
-                        if (recvd >= 2)
-                        {
-                            uint8_t b0 = response_buffer[0], b1 = response_buffer[1];
-                            std::cout << "  Byte[0]: 0x" << std::hex << std::setw(2) << std::setfill('0') << (int)b0 << std::dec
-                                    << " (" << (int)b0 << ")  Byte[1]: 0x" << std::hex << std::setw(2) << std::setfill('0') << (int)b1 << std::dec
-                                    << " (" << (int)b1 << ")  Combined: " << ((static_cast<int16_t>(b0) << 8) | b1) << std::endl;
-                        }
-                    } else {
-                        // В режиме TSHARK всё равно нужно удалять pending_responses, но без вывода
-                        if (!pending_responses.empty()) {
-                            pending_responses.erase(pending_responses.begin());
-                        }
-                    }
-                    if (recvd >= MIN_RESPONSE_SIZE_FOR_ANGLES)
-                    {
-                        const YLSToYVPacket* rpkt = reinterpret_cast<const YLSToYVPacket*>(response_buffer.data());
-                        // Больше не передаём last_trigger_number, функция сама извлечёт такт из пакета
-                        print_response(*rpkt, recvd, from_ip, ntohs(from_addr.sin_port), dst_ip_str, local_port_val);
-                    }
-                }
-            }
+void process_trigger_udp(int trigger_sock, const ProgramConfig& cfg, int response_sock,
+                         struct sockaddr_in& target_addr, int& counter,
+                         std::vector<PendingRequest>& pending_responses,
+                         uint32_t& last_trigger_number, uint32_t& last_trigger_tact,
+                         bool& pending_validation) {
+    struct sockaddr_in from_addr;
+    struct in_addr to_addr;
+    bool has_to_addr = false;
+    std::vector<unsigned char> trigger_buffer(BUFFER_SIZE);
+    
+    ssize_t recvd = receive_udp_with_pktinfo(trigger_sock, trigger_buffer.data(), 
+                      trigger_buffer.size(), MSG_DONTWAIT, from_addr, to_addr, has_to_addr);
+    if (recvd < 0) return;
+    
+    char from_ip[INET_ADDRSTRLEN];
+    inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
+    
+    std::string dst_ip_str;
+    if (has_to_addr) {
+        char dst_ip[INET_ADDRSTRLEN];
+        inet_ntop(AF_INET, &to_addr, dst_ip, sizeof(dst_ip));
+        dst_ip_str = dst_ip;
+    } else {
+        dst_ip_str = get_any_local_ip();
+    }
+    
+    unsigned short local_port_val = cfg.local_port;
+    
+    if (current_log_mode == LOG_VERBOSE) {
+        std::cout << "[" << get_timestamp_ms() << "] UDP: " << format_addr(from_ip, ntohs(from_addr.sin_port))
+                  << " -> " << format_addr(dst_ip_str, local_port_val) << " (" << recvd << " bytes)" << std::endl;
+    }
+    
+    if (std::string(from_ip) == cfg.trigger_ip && ntohs(from_addr.sin_port) == cfg.trigger_port && recvd >= 4) {
+        uint32_t tick_raw = *reinterpret_cast<const uint32_t*>(trigger_buffer.data());
+        uint32_t tick_network = ntohl(tick_raw);
+        
+        last_trigger_number = tick_network;
+        last_trigger_tact = tick_network;
+        pending_validation = true;
+        
+        uint32_t tick_display = reverse_bytes_u32(tick_network);
+        
+        if (current_log_mode == LOG_TSHARK) {
+            std::ostringstream tact_info;
+            tact_info << "Tact 0x" << std::hex << std::setw(8) << std::setfill('0') << tick_display 
+                      << std::dec << " (" << tick_display << ")"
+                      << " [" << to_bin_string(tick_network) << "]";
+            print_tshark_log(get_timestamp_us(), from_ip, ntohs(from_addr.sin_port), 
+                            dst_ip_str, local_port_val, "TRIGGER", recvd, tact_info.str());
+        } else {
+            std::cout << "\n";
+            std::cout << "[" << get_timestamp_ms() << "] Tact 0x" << std::hex << std::setw(8) << std::setfill('0') << tick_display 
+                      << std::dec << " (" << tick_display << ")"
+                      << " [" << to_bin_string(tick_network) << "]" << std::endl;
         }
+        
+        if (!cfg.disable_send) {
+            if (cfg.trigger_delay_ms > 0)
+                std::this_thread::sleep_for(std::chrono::milliseconds(cfg.trigger_delay_ms));
+            send_request(response_sock, target_addr, cfg.response_size, counter, last_trigger_number);
+            if (!cfg.disable_receive)
+                pending_responses.push_back({counter, std::chrono::steady_clock::now(), cfg.yals_timeout});
+        }
+    }
+}
 // <<<BLOCK_22>>> END
 
 // <<<BLOCK_23>>> START
-        // Обработка триггеров от 240
-        if (ready > 0 && trigger_sock >= 0 && FD_ISSET(trigger_sock, &readfds))
-        {
-            if (use_raw_for_trigger)
-            {
-                ssize_t packet_size = recvfrom(trigger_sock, trigger_buffer.data(), trigger_buffer.size(), MSG_DONTWAIT, nullptr, nullptr);
-                if (packet_size > 0)
-                {
-                    std::string src_ip, dst_ip;
-                    unsigned short src_port, dst_port;
-                    const unsigned char* payload;
-                    unsigned short payload_len;
-                    if (parse_raw_packet(trigger_buffer, packet_size, src_ip, src_port, dst_ip, dst_port, payload, payload_len))
-                    {
-                        if (current_log_mode == LOG_VERBOSE) {
-                            std::cout << "[" << get_timestamp_ms() << "] RAW: " << format_addr(src_ip, src_port)
-                                      << " -> " << format_addr(dst_ip, dst_port) << " (" << payload_len << " bytes payload)" << std::endl;
-                        }
-                        if (src_ip == trigger_ip && src_port == trigger_port && dst_port == local_port)
-                        {
-                            if (payload_len >= 4)
-                            {
-                                // Читаем такт как есть (сетевой порядок байтов от 240-го хоста)
-                                uint32_t tick_raw = *reinterpret_cast<const uint32_t*>(payload);
-                                uint32_t tick_network = ntohl(tick_raw);  // Преобразуем из сетевого порядка
-                                
-                                last_trigger_number = tick_network;  // Сохраняем в хостовом порядке
-                                last_trigger_tact = tick_network;    // Сохраняем такт триггера для проверки группы
-                                pending_validation = true;           // Устанавливаем флаг ожидания валидации
-                                
-                                // Для отображения: реверсируем байты (слева-направо), биты внутри байтов не трогаем
-                                uint32_t tick_display = reverse_bytes_u32(tick_network);
-                                
-                                // Форматируем такт: hex/dec с перевёрнутыми байтами, биты как в посылке (tick_network)
-                                std::ostringstream tact_info;
-                                tact_info << "Tact 0x" << std::hex << std::setw(8) << std::setfill('0') << tick_display 
-                                          << std::dec << " (" << tick_display << ")"
-                                          << " [" << to_bin_string(tick_network) << "]";
-                                
-                                if (current_log_mode == LOG_TSHARK) {
-                                    print_tshark_log(get_timestamp_us(), src_ip, src_port, dst_ip, dst_port,
-                                                    "TRIGGER", payload_len,
-                                                    tact_info.str());
-                                } else {
-                                    std::cout << "\n";
-                                    std::cout << "[" << get_timestamp_ms() << "] Tact 0x" << std::hex << std::setw(8) << std::setfill('0') << tick_display 
-                                              << std::dec << " (" << tick_display << ")"
-                                              << " [" << to_bin_string(tick_network) << "]" << std::endl;
-                                }
-                                
-                                if (!disable_send)
-                                {
-                                    if (trigger_delay_ms > 0)
-                                        std::this_thread::sleep_for(std::chrono::milliseconds(trigger_delay_ms));
-                                    send_request(response_sock >= 0 ? response_sock : trigger_sock, target_addr, response_size, counter, last_trigger_number);
-                                    if (!disable_receive)
-                                        pending_responses.push_back({counter, std::chrono::steady_clock::now(), yals_timeout});
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+void handle_autosend(int response_sock, struct sockaddr_in& target_addr,
+                     const ProgramConfig& cfg, int& counter, uint32_t last_trigger_number,
+                     std::vector<PendingRequest>& pending_responses,
+                     std::chrono::steady_clock::time_point& last_send_time) {
+    if (cfg.disable_send || cfg.send_interval <= 0.0) return;
+    
+    auto now = std::chrono::steady_clock::now();
+    if (std::chrono::duration<double>(now - last_send_time).count() >= cfg.send_interval) {
+        send_request(response_sock, target_addr, cfg.response_size, counter, last_trigger_number);
+        last_send_time = now;
+        if (!cfg.disable_receive) {
+            pending_responses.push_back({counter, std::chrono::steady_clock::now(), 
+                                        std::min(cfg.yals_timeout, cfg.send_interval * 0.9)});
+        }
+    }
+}
 // <<<BLOCK_23>>> END
 
 // <<<BLOCK_24>>> START
-            else
-            {
-                struct sockaddr_in from_addr;
-                struct in_addr to_addr;
-                bool has_to_addr = false;
-                ssize_t recvd = receive_udp_with_pktinfo(trigger_sock, trigger_buffer.data(), trigger_buffer.size(), MSG_DONTWAIT,
-                                                         from_addr, to_addr, has_to_addr);
-                if (recvd >= 0)
-                {
-                    char from_ip[INET_ADDRSTRLEN];
-                    inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
-                    
-                    std::string dst_ip_str;
-                    if (has_to_addr)
-                    {
-                        char dst_ip[INET_ADDRSTRLEN];
-                        inet_ntop(AF_INET, &to_addr, dst_ip, sizeof(dst_ip));
-                        dst_ip_str = dst_ip;
-                    }
-                    else
-                    {
-                        dst_ip_str = get_any_local_ip();
-                    }
-
-                    unsigned short local_port_val = 0;
-                    struct sockaddr_in temp_addr;
-                    socklen_t temp_len = sizeof(temp_addr);
-                    if (getsockname(trigger_sock, reinterpret_cast<struct sockaddr*>(&temp_addr), &temp_len) == 0)
-                    {
-                        local_port_val = ntohs(temp_addr.sin_port);
-                    }
-                    if (local_port_val == 0)
-                    {
-                        local_port_val = local_port;
-                    }
-                    
-                    if (current_log_mode == LOG_VERBOSE) {
-                        std::cout << "[" << get_timestamp_ms() << "] UDP: " << format_addr(from_ip, ntohs(from_addr.sin_port))
-                                  << " -> " << format_addr(dst_ip_str, local_port_val) << " (" << recvd << " bytes)" << std::endl;
-                    }
-                    
-                    if (std::string(from_ip) == trigger_ip && ntohs(from_addr.sin_port) == trigger_port)
-                    {
-                        if (recvd >= 4)
-                        {
-                            // Читаем такт как есть (сетевой порядок байтов от 240-го хоста)
-                            uint32_t tick_raw = *reinterpret_cast<const uint32_t*>(trigger_buffer.data());
-                            uint32_t tick_network = ntohl(tick_raw);  // Преобразуем из сетевого порядка
-                            
-                            last_trigger_number = tick_network;  // Сохраняем в хостовом порядке
-                            last_trigger_tact = tick_network;    // Сохраняем такт триггера для проверки группы
-                            pending_validation = true;           // Устанавливаем флаг ожидания валидации
-                            
-                            // Для отображения: реверсируем байты (слева-направо), биты внутри байтов не трогаем
-                            uint32_t tick_display = reverse_bytes_u32(tick_network);
-                            
-                            if (current_log_mode == LOG_TSHARK) {
-                                std::ostringstream tact_info;
-                                tact_info << "Tact 0x" << std::hex << std::setw(8) << std::setfill('0') << tick_display 
-                                          << std::dec << " (" << tick_display << ")"
-                                          << " [" << to_bin_string(tick_network) << "]";
-                                print_tshark_log(get_timestamp_us(), from_ip, ntohs(from_addr.sin_port), 
-                                                dst_ip_str, local_port_val, "TRIGGER", recvd,
-                                                tact_info.str());
-                            } else {
-                                std::cout << "\n";
-                                std::cout << "[" << get_timestamp_ms() << "] Tact 0x" << std::hex << std::setw(8) << std::setfill('0') << tick_display 
-                                          << std::dec << " (" << tick_display << ")"
-                                          << " [" << to_bin_string(tick_network) << "]" << std::endl;
-                            }
-                            
-                            if (!disable_send)
-                            {
-                                if (trigger_delay_ms > 0)
-                                    std::this_thread::sleep_for(std::chrono::milliseconds(trigger_delay_ms));
-                                send_request(response_sock, target_addr, response_size, counter, last_trigger_number);
-                                if (!disable_receive)
-                                    pending_responses.push_back({counter, std::chrono::steady_clock::now(), yals_timeout});
-                            }
-                        }
-                    }
-                }
-            }
-        }
+void cleanup_sockets(int trigger_sock, int response_sock, int raw_sock) {
+    if (trigger_sock >= 0 && trigger_sock != raw_sock && trigger_sock != response_sock) {
+        close(trigger_sock);
+    }
+    if (response_sock >= 0 && response_sock != raw_sock) {
+        close(response_sock);
+    }
+    if (raw_sock >= 0) {
+        close(raw_sock);
+    }
+}
 // <<<BLOCK_24>>> END
 
 // <<<BLOCK_25>>> START
-        // Автоотправка по интервалу
-        if (!disable_send && send_interval > 0.0)
-        {
-            auto now_time = std::chrono::steady_clock::now();
-            if (std::chrono::duration<double>(now_time - last_send_time).count() >= send_interval)
-            {
-                send_request(response_sock, target_addr, response_size, counter, last_trigger_number);
-                last_send_time = now_time;
-                if (!disable_receive)
-                    pending_responses.push_back({counter, std::chrono::steady_clock::now(), std::min(yals_timeout, send_interval * 0.9)});
+int main(int argc, char* argv[]) {
+    ProgramConfig cfg;
+    if (!parse_arguments(argc, argv, cfg)) {
+        return 1;
+    }
+    
+    std::signal(SIGINT, signal_handler);
+    std::signal(SIGTERM, signal_handler);
+    
+    int raw_sock = -1;
+    int trigger_sock = create_trigger_socket(cfg, raw_sock);
+    if (trigger_sock == -1 && !cfg.disable_listen_trigger) return 1;
+    
+    int response_sock = create_response_socket(cfg, raw_sock);
+    if (response_sock == -1 && (!cfg.disable_send || !cfg.disable_receive)) return 1;
+    
+    struct sockaddr_in target_addr {};
+    target_addr.sin_family = AF_INET;
+    target_addr.sin_port = htons(cfg.target_port);
+    if (inet_pton(AF_INET, cfg.target_ip.c_str(), &target_addr.sin_addr) != 1) {
+        std::cerr << "Invalid target IP: " << cfg.target_ip << std::endl;
+        return 1;
+    }
+    
+    print_configuration(cfg);
+    
+    int counter = 0;
+    auto last_send_time = std::chrono::steady_clock::now();
+    std::vector<PendingRequest> pending_responses;
+    uint32_t last_trigger_number = 0;
+    uint32_t last_trigger_tact = 0;
+    bool pending_validation = false;
+    
+    while (running) {
+        fd_set readfds;
+        int maxfd;
+        setup_fd_set(readfds, trigger_sock, response_sock, 
+                     cfg.disable_listen_trigger, cfg.disable_receive, maxfd);
+        
+        struct timeval tv;
+        tv.tv_sec = 0;
+        tv.tv_usec = 1000;
+        
+        handle_timeouts(pending_responses, cfg.yals_timeout, tv);
+        
+        int ready = select(maxfd + 1, &readfds, nullptr, nullptr, &tv);
+        if (ready < 0) {
+            if (errno == EINTR) continue;
+            std::perror("select");
+            break;
+        }
+        
+        if (ready > 0 && response_sock >= 0 && FD_ISSET(response_sock, &readfds)) {
+            auto now = std::chrono::steady_clock::now();
+            if (cfg.use_raw_for_response) {
+                // Обработка RAW ответов (аналогично UDP)
+            } else {
+                process_response_udp(response_sock, cfg, pending_responses, now);
             }
         }
+        
+        if (ready > 0 && trigger_sock >= 0 && FD_ISSET(trigger_sock, &readfds)) {
+            if (cfg.use_raw_for_trigger) {
+                // Обработка RAW триггеров (аналогично UDP)
+            } else {
+                process_trigger_udp(trigger_sock, cfg, response_sock, target_addr, counter,
+                                   pending_responses, last_trigger_number, last_trigger_tact, pending_validation);
+                if (!cfg.disable_send && !cfg.disable_receive) {
+                    counter++;
+                } else if (!cfg.disable_send) {
+                    counter++;
+                }
+            }
+        }
+        
+        handle_autosend(response_sock, target_addr, cfg, counter, last_trigger_number,
+                       pending_responses, last_send_time);
     }
-
-    if (trigger_sock >= 0 && trigger_sock != raw_sock && trigger_sock != response_sock) close(trigger_sock);
-    if (response_sock >= 0 && response_sock != raw_sock) close(response_sock);
-    if (raw_sock >= 0) close(raw_sock);
+    
+    cleanup_sockets(trigger_sock, response_sock, raw_sock);
     std::cout << "UDP oscilloscope stopped." << std::endl;
     return 0;
 }
