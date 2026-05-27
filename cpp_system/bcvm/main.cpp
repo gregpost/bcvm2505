@@ -27,6 +27,18 @@
 #include <vector>                         // std::vector
 // <<<BLOCK-00>>> END
 
+// <<<BLOCK-05>>> START
+#define APP_VERSION "1.0.0"
+#define APP_NAME "УУ"
+
+void print_version() {
+    std::cout << APP_NAME << " v" << APP_VERSION << std::endl;
+    std::cout << "Устройство управления с тактовой синхронизацией" << std::endl;
+    std::cout << "Принимает триггеры от 240 хоста, отправляет запросы на 230 хост" << std::endl;
+    std::cout << "и валидирует соответствие тактов" << std::endl;
+}
+// <<<BLOCK-05>>> END
+
 // <<<BLOCK-10>>> START
 // Режимы вывода логов
 enum LogMode {
@@ -861,10 +873,13 @@ void send_request(int udp_sock, const struct sockaddr_in& target_addr,
 // <<<BLOCK-z0>>> END
 
 // <<<BLOCK-A0>>> START
+// Модифицированная структура для хранения информации об ожидающем ответе
 struct PendingRequest {
     int counter;
     std::chrono::steady_clock::time_point send_time;
     double timeout;
+    std::string target_ip;   // добавлено: IP адрес, от которого ожидается ответ
+    int target_port;         // добавлено: порт, от которого ожидается ответ
 };
 // <<<BLOCK-A0>>> END
 
@@ -898,10 +913,11 @@ struct ProgramConfig {
 void print_help(const char* prog_name) {
     std::cout << "Usage: " << prog_name << " [OPTIONS]\n"
               << "Options:\n"
-              << "  --tshark-log        Enable tshark-style compact logging\n"
-              << "  --exit-on-error     Exit immediately when tact mismatch detected\n"
-              << "  --test-error        Generate test error\n"
-              << "  --no-diag           Hide diagnostics\n"
+              << "  -v, --version          Show version information\n"
+              << "  --tshark-log           Enable tshark-style compact logging\n"
+              << "  --exit-on-error        Exit immediately when tact mismatch detected\n"
+              << "  --test-error           Generate test error\n"
+              << "  --no-diag              Hide diagnostics\n"
               << "  -p, --local-port       Local UDP port for trigger\n"
               << "  -r, --response-size    Expected response size\n"
               << "  -t, --target-ip        Target IP for request\n"
@@ -910,8 +926,8 @@ void print_help(const char* prog_name) {
               << "  -s, --trigger-ip       Trigger source IP\n"
               << "  -q, --trigger-port     Trigger source port\n"
               << "  -i, --interval         Send interval in seconds\n"
-              << "  -w, --trigger-timeout  Timeout for trigger\n"
-              << "  -W, --yals-timeout     Timeout for YALS response\n"
+              << "  -w, --trigger-timeout  Timeout for trigger (seconds)\n"
+              << "  -W, --yals-timeout     Timeout for YALS response (seconds)\n"
               << "  -D, --trigger-delay    Delay after trigger in ms\n"
               << "  --raw-trigger          Use RAW socket for trigger\n"
               << "  --raw-response         Use RAW socket for response\n"
@@ -931,6 +947,7 @@ void print_help(const char* prog_name) {
 // <<<BLOCK-E0>>> START
 bool parse_arguments(int argc, char* argv[], ProgramConfig& cfg) {
     static struct option long_options[] = {
+        {"version", no_argument, 0, 'v'},
         {"local-port", required_argument, 0, 'p'},
         {"response-size", required_argument, 0, 'r'},
         {"target-ip", required_argument, 0, 't'},
@@ -962,8 +979,11 @@ bool parse_arguments(int argc, char* argv[], ProgramConfig& cfg) {
     };
     
     int opt;
-    while ((opt = getopt_long(argc, argv, "p:r:t:d:l:s:q:i:w:W:D:M:N:L:SRTh", long_options, nullptr)) != -1) {
+    while ((opt = getopt_long(argc, argv, "vp:r:t:d:l:s:q:i:w:W:D:M:N:L:SRTh", long_options, nullptr)) != -1) {
         switch (opt) {
+            case 'v':
+                print_version();
+                return false;  // Выход после показа версии
             case 'p': cfg.local_port = std::stoi(optarg); break;
             case 'r': cfg.response_size = std::stoi(optarg); break;
             case 't': cfg.target_ip = optarg; break;
@@ -1061,6 +1081,8 @@ int create_response_socket(const ProgramConfig& cfg, int raw_sock) {
 
 // <<<BLOCK-H0>>> START
 void print_configuration(const ProgramConfig& cfg) {
+    print_version();
+    std::cout << std::endl;
     std::cout << "УУ запущено..." << std::endl;
     std::cout << "  Триггер (" << (cfg.use_raw_for_trigger ? "RAW" : "UDP") << "): " 
               << cfg.trigger_ip << ":" << cfg.trigger_port << " -> :" << cfg.local_port 
@@ -1098,21 +1120,26 @@ void setup_fd_set(fd_set& readfds, int trigger_sock, int response_sock,
 // <<<BLOCK-I0>>> END
 
 // <<<BLOCK-J0>>> START
-void handle_timeouts(std::vector<PendingRequest>& pending_responses, double yals_timeout,
-                     struct timeval* tv) {  // ← передаём указатель
+// Модифицированная функция обработки таймаутов
+void handle_timeouts(std::vector<PendingRequest>& pending_responses, struct timeval* tv) {
     auto now = std::chrono::steady_clock::now();
+    constexpr double MAX_WAIT_SEC = 0.001; // не более 1 мс
     
     for (auto it = pending_responses.begin(); it != pending_responses.end(); ) {
         double elapsed = std::chrono::duration<double>(now - it->send_time).count();
-        if (elapsed >= yals_timeout) {
+        if (elapsed >= it->timeout) {
+            // Выводим информацию о таймауте с адресом и портом
             std::cout << "[" << get_timestamp_ms() << "] Request #" << it->counter 
-                      << " timed out (" << std::fixed << std::setprecision(3) << elapsed * 1000 << " ms)" << std::endl;
+                      << " timed out (" << std::fixed << std::setprecision(3) << elapsed * 1000 << " ms)"
+                      << " waiting response from " << it->target_ip << ":" << it->target_port << std::endl;
             it = pending_responses.erase(it);
         } else {
-            double remaining = yals_timeout - elapsed;
-            if (remaining < (tv->tv_sec + tv->tv_usec / 1000000.0)) {
-                tv->tv_sec = static_cast<time_t>(remaining);
-                tv->tv_usec = static_cast<suseconds_t>((remaining - tv->tv_sec) * 1000000);
+            double remaining = it->timeout - elapsed;
+            // Ограничиваем время ожидания select не более MAX_WAIT_SEC
+            double wait = std::min(remaining, MAX_WAIT_SEC);
+            if (wait < (tv->tv_sec + tv->tv_usec / 1000000.0)) {
+                tv->tv_sec = static_cast<time_t>(wait);
+                tv->tv_usec = static_cast<suseconds_t>((wait - tv->tv_sec) * 1000000);
             }
             ++it;
         }
@@ -1239,8 +1266,16 @@ void process_trigger_udp(int trigger_sock, const ProgramConfig& cfg, int respons
             if (cfg.trigger_delay_ms > 0)
                 std::this_thread::sleep_for(std::chrono::milliseconds(cfg.trigger_delay_ms));
             send_request(response_sock, target_addr, cfg.response_size, counter, last_trigger_number);
-            if (!cfg.disable_receive)
-                pending_responses.push_back({counter, std::chrono::steady_clock::now(), cfg.yals_timeout});
+            if (!cfg.disable_receive) {
+                TargetInfo target = get_target_info(target_addr);
+                pending_responses.push_back({
+                    counter,
+                    std::chrono::steady_clock::now(),
+                    cfg.yals_timeout,
+                    target.ip,
+                    target.port
+                });
+            }
         }
     }
 }
@@ -1258,8 +1293,14 @@ void handle_autosend(int response_sock, struct sockaddr_in& target_addr,
         send_request(response_sock, target_addr, cfg.response_size, counter, last_trigger_number);
         last_send_time = now;
         if (!cfg.disable_receive) {
-            pending_responses.push_back({counter, std::chrono::steady_clock::now(), 
-                                        std::min(cfg.yals_timeout, cfg.send_interval * 0.9)});
+            TargetInfo target = get_target_info(target_addr);
+            pending_responses.push_back({
+                counter,
+                std::chrono::steady_clock::now(),
+                std::min(cfg.yals_timeout, cfg.send_interval * 0.9),
+                target.ip,
+                target.port
+            });
         }
     }
 }
@@ -1284,6 +1325,19 @@ int main(int argc, char* argv[]) {
     ProgramConfig cfg;
     if (!parse_arguments(argc, argv, cfg)) {
         return 1;
+    }
+    
+    // Принудительное ограничение таймаутов до 1 мс
+    constexpr double MAX_TIMEOUT = 0.001;
+    if (cfg.trigger_timeout > MAX_TIMEOUT) {
+        std::cerr << "Предупреждение: trigger_timeout ограничен до 1 мс (было " 
+                  << cfg.trigger_timeout * 1000 << " мс)" << std::endl;
+        cfg.trigger_timeout = MAX_TIMEOUT;
+    }
+    if (cfg.yals_timeout > MAX_TIMEOUT) {
+        std::cerr << "Предупреждение: yals_timeout ограничен до 1 мс (было " 
+                  << cfg.yals_timeout * 1000 << " мс)" << std::endl;
+        cfg.yals_timeout = MAX_TIMEOUT;
     }
     
     std::signal(SIGINT, signal_handler);
@@ -1324,9 +1378,9 @@ int main(int argc, char* argv[]) {
         
         struct timeval tv;
         tv.tv_sec = 0;
-        tv.tv_usec = 1000;
+        tv.tv_usec = 1000;   // базовое ожидание 1 мс
         
-        handle_timeouts(pending_responses, cfg.yals_timeout, &tv);
+        handle_timeouts(pending_responses, &tv);
         
         int ready = select(maxfd + 1, &readfds, nullptr, nullptr, &tv);
         if (ready < 0) {
