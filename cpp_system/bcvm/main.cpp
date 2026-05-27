@@ -7,7 +7,7 @@
 #include <csignal>                        // std::signal, SIGINT, SIGTERM
 #include <cstdint>                        // uint8_t, uint32_t, uint16_t, int16_t
 #include <cstdlib>                        // std::exit
-#include <cstring>                        // std::memcpy, std::memset, std::strncpy
+#include <cstring>                        // std::memcpy, std::memset, std::strncpy, strerror
 #include <ctime>                          // std::localtime_r, std::strftime
 #include <getopt.h>                       // getopt_long, option, required_argument, no_argument
 #include <iomanip>                        // std::setw, std::setfill, std::hex, std::dec
@@ -28,7 +28,7 @@
 // <<<BLOCK-a0>>> END
 
 // <<<BLOCK-a9>>> START
-#define APP_VERSION "1.0.3"
+#define APP_VERSION "1.0.4"
 #define APP_NAME "УУ"
 
 void print_version() {
@@ -191,7 +191,7 @@ std::string get_timestamp_us()
 // Проверка свежести пакета по времени от ядра
 bool is_packet_fresh_from_kernel(const struct timeval& kernel_timestamp, double max_age_ms = 1.0) {
     if (kernel_timestamp.tv_sec == 0 && kernel_timestamp.tv_usec == 0) {
-        return true; // Нет временной метки, пропускаем
+        return true;
     }
     
     struct timeval now;
@@ -1186,6 +1186,166 @@ void check_pending_timeouts(std::vector<PendingRequest>& pending_responses,
 }
 // <<<BLOCK-w9>>> END
 
+
+// <<<BLOCK-x1>>> START
+double calculate_packet_age(const struct timeval& kernel_timestamp) {
+    if (kernel_timestamp.tv_sec == 0 && kernel_timestamp.tv_usec == 0) {
+        return 0.0;
+    }
+    struct timeval now_tv;
+    gettimeofday(&now_tv, nullptr);
+    return (now_tv.tv_sec - kernel_timestamp.tv_sec) * 1000.0 + 
+           (now_tv.tv_usec - kernel_timestamp.tv_usec) / 1000.0;
+}
+
+void log_received_packet(const char* from_ip, int from_port, ssize_t size, double age) {
+    std::cout << COLOR_CYAN << "[RECV] от " << from_ip << ":" << from_port
+              << " размер=" << size << " байт, возраст=" << std::fixed << std::setprecision(3) 
+              << age << " мс" << COLOR_RESET << std::endl;
+}
+
+void log_dropped_packet(double age) {
+    std::cout << COLOR_YELLOW << "[DROPPED] Response packet too old (" 
+              << std::fixed << std::setprecision(2) << age << " ms), ignoring..." 
+              << COLOR_RESET << std::endl;
+}
+
+std::string get_destination_ip(bool has_to_addr, const struct in_addr& to_addr) {
+    if (has_to_addr) {
+        char dst_ip[INET_ADDRSTRLEN];
+        inet_ntop(AF_INET, &to_addr, dst_ip, sizeof(dst_ip));
+        return std::string(dst_ip);
+    }
+    return get_any_local_ip();
+}
+
+void log_udp_packet(const char* from_ip, int from_port, const std::string& dst_ip, 
+                    int dst_port, ssize_t size) {
+    if (current_log_mode == LOG_VERBOSE) {
+        std::cout << "[" << get_timestamp_ms() << "] UDP: " 
+                  << format_addr(from_ip, from_port)
+                  << " -> " << format_addr(dst_ip, dst_port) 
+                  << " (" << size << " bytes)" << std::endl;
+    }
+}
+// <<<BLOCK-x1>>> END
+
+// <<<BLOCK-x2>>> START
+void handle_pending_response(std::vector<PendingRequest>& pending_responses,
+                             const std::chrono::steady_clock::time_point& now) {
+    if (!pending_responses.empty()) {
+        auto req = pending_responses.front();
+        double rtt = std::chrono::duration<double>(now - req.send_time).count() * 1000;
+        if (current_log_mode == LOG_VERBOSE) {
+            std::cout << "  [RTT: " << std::fixed << std::setprecision(1) << rtt << " ms]" << std::endl;
+        }
+        pending_responses.erase(pending_responses.begin());
+    } else if (current_log_mode != LOG_VERBOSE) {
+        if (!pending_responses.empty()) {
+            pending_responses.erase(pending_responses.begin());
+        }
+    }
+}
+
+void log_packet_bytes(const std::vector<unsigned char>& buffer, ssize_t size) {
+    if (current_log_mode == LOG_VERBOSE && size >= 2) {
+        uint8_t b0 = buffer[0], b1 = buffer[1];
+        std::cout << "  Byte[0]: 0x" << std::hex << std::setw(2) << std::setfill('0') << (int)b0 << std::dec
+                  << " (" << (int)b0 << ")  Byte[1]: 0x" << std::hex << std::setw(2) << std::setfill('0') << (int)b1 << std::dec
+                  << " (" << (int)b1 << ")  Combined: " << ((static_cast<int16_t>(b0) << 8) | b1) << std::endl;
+    }
+}
+// <<<BLOCK-x2>>> END
+
+
+// <<<BLOCK-x4>>> START
+void log_received_trigger(const char* from_ip, int from_port, ssize_t size, double age) {
+    std::cout << COLOR_CYAN << "[RECV TRIGGER] от " << from_ip << ":" << from_port
+              << " размер=" << size << " байт, возраст=" << std::fixed << std::setprecision(3) 
+              << age << " мс" << COLOR_RESET << std::endl;
+}
+
+void log_dropped_trigger(double age) {
+    std::cout << COLOR_YELLOW << "[DROPPED] Trigger packet too old (" 
+              << std::fixed << std::setprecision(2) << age << " ms), ignoring..." 
+              << COLOR_RESET << std::endl;
+}
+
+void log_udp_trigger(const char* from_ip, int from_port, const std::string& dst_ip,
+                     int dst_port, ssize_t size) {
+    if (current_log_mode == LOG_VERBOSE) {
+        std::cout << "[" << get_timestamp_ms() << "] UDP: " 
+                  << format_addr(from_ip, from_port)
+                  << " -> " << format_addr(dst_ip, dst_port) 
+                  << " (" << size << " bytes)" << std::endl;
+    }
+}
+
+bool is_valid_trigger(const char* from_ip, int from_port, const ProgramConfig& cfg, ssize_t size) {
+    return (std::string(from_ip) == cfg.trigger_ip && 
+            from_port == cfg.trigger_port && 
+            size >= 4);
+}
+// <<<BLOCK-x4>>> END
+
+// <<<BLOCK-x6>>> START
+void log_trigger_tact(uint32_t tick_display, uint32_t tick_network,
+                      const char* from_ip, int from_port,
+                      const std::string& dst_ip_str, int local_port, ssize_t size) {
+    if (current_log_mode == LOG_TSHARK) {
+        std::ostringstream tact_info;
+        tact_info << "Tact 0x" << std::hex << std::setw(8) << std::setfill('0') << tick_display 
+                  << std::dec << " (" << tick_display << ")"
+                  << " [" << to_bin_string(tick_network) << "]";
+        print_tshark_log(get_timestamp_us(), from_ip, from_port, 
+                        dst_ip_str, local_port, "TRIGGER", size, tact_info.str());
+    } else {
+        std::cout << "\n";
+        std::cout << "[" << get_timestamp_ms() << "] Tact 0x" << std::hex << std::setw(8) << std::setfill('0') << tick_display 
+                  << std::dec << " (" << tick_display << ")"
+                  << " [" << to_bin_string(tick_network) << "]" << std::endl;
+    }
+}
+// <<<BLOCK-x6>>> END
+
+// <<<BLOCK-x5>>> START
+void process_valid_trigger(const std::vector<unsigned char>& trigger_buffer,
+                           const ProgramConfig& cfg, int response_sock,
+                           struct sockaddr_in& target_addr, int& counter,
+                           std::vector<PendingRequest>& pending_responses,
+                           uint32_t& last_trigger_number, uint32_t& last_trigger_tact,
+                           bool& pending_validation, const char* from_ip, int from_port,
+                           const std::string& dst_ip_str, int local_port) {
+    uint32_t tick_raw = *reinterpret_cast<const uint32_t*>(trigger_buffer.data());
+    uint32_t tick_network = ntohl(tick_raw);
+    
+    last_trigger_number = tick_network;
+    last_trigger_tact = tick_network;
+    pending_validation = true;
+    
+    uint32_t tick_display = reverse_bytes_u32(tick_network);
+    
+    log_trigger_tact(tick_display, tick_network, from_ip, from_port, 
+                     dst_ip_str, local_port, trigger_buffer.size());
+    
+    if (!cfg.disable_send) {
+        if (cfg.trigger_delay_ms > 0)
+            std::this_thread::sleep_for(std::chrono::milliseconds(cfg.trigger_delay_ms));
+        send_request(response_sock, target_addr, cfg.response_size, counter, last_trigger_number);
+        if (!cfg.disable_receive) {
+            TargetInfo target = get_target_info(target_addr);
+            pending_responses.push_back({
+                counter,
+                std::chrono::steady_clock::now(),
+                cfg.yals_timeout,
+                target.ip,
+                target.port
+            });
+        }
+    }
+}
+// <<<BLOCK-x5>>> END
+
 // <<<BLOCK-x0>>> START
 void process_response_udp(int response_sock, const ProgramConfig& cfg, 
                           std::vector<PendingRequest>& pending_responses,
@@ -1199,21 +1359,9 @@ void process_response_udp(int response_sock, const ProgramConfig& cfg,
     ssize_t recvd = receive_udp_with_pktinfo(response_sock, response_buffer.data(), 
                       response_buffer.size(), MSG_DONTWAIT, from_addr, to_addr, 
                       has_to_addr, kernel_timestamp);
-    if (recvd < 0) return;
-    
-    // Проверяем свежесть пакета по времени от ядра
-    if (!is_packet_fresh_from_kernel(kernel_timestamp, 1.0)) {
-        if (current_log_mode == LOG_VERBOSE) {
-            double age = 0;
-            if (kernel_timestamp.tv_sec != 0 || kernel_timestamp.tv_usec != 0) {
-                struct timeval now_tv;
-                gettimeofday(&now_tv, nullptr);
-                age = (now_tv.tv_sec - kernel_timestamp.tv_sec) * 1000.0 + 
-                      (now_tv.tv_usec - kernel_timestamp.tv_usec) / 1000.0;
-            }
-            std::cout << COLOR_YELLOW << "[DROPPED] Response packet too old (" 
-                      << std::fixed << std::setprecision(2) << age << " ms), ignoring..." 
-                      << COLOR_RESET << std::endl;
+    if (recvd < 0) {
+        if (errno != EAGAIN && errno != EWOULDBLOCK) {
+            std::cerr << "recvmsg error: " << strerror(errno) << std::endl;
         }
         return;
     }
@@ -1221,39 +1369,19 @@ void process_response_udp(int response_sock, const ProgramConfig& cfg,
     char from_ip[INET_ADDRSTRLEN];
     inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
     
-    std::string dst_ip_str;
-    if (has_to_addr) {
-        char dst_ip[INET_ADDRSTRLEN];
-        inet_ntop(AF_INET, &to_addr, dst_ip, sizeof(dst_ip));
-        dst_ip_str = dst_ip;
-    } else {
-        dst_ip_str = get_any_local_ip();
+    double age = calculate_packet_age(kernel_timestamp);
+    log_received_packet(from_ip, ntohs(from_addr.sin_port), recvd, age);
+    
+    if (!is_packet_fresh_from_kernel(kernel_timestamp, 1.0)) {
+        log_dropped_packet(age);
+        return;
     }
     
-    if (current_log_mode == LOG_VERBOSE) {
-        std::cout << "[" << get_timestamp_ms() << "] UDP: " << format_addr(from_ip, ntohs(from_addr.sin_port))
-                  << " -> " << format_addr(dst_ip_str, cfg.request_port) << " (" << recvd << " bytes)" << std::endl;
-    }
+    std::string dst_ip_str = get_destination_ip(has_to_addr, to_addr);
+    log_udp_packet(from_ip, ntohs(from_addr.sin_port), dst_ip_str, cfg.request_port, recvd);
     
-    if (!pending_responses.empty()) {
-        auto req = pending_responses.front();
-        double rtt = std::chrono::duration<double>(now - req.send_time).count() * 1000;
-        if (current_log_mode == LOG_VERBOSE) {
-            std::cout << "  [RTT: " << std::fixed << std::setprecision(1) << rtt << " ms]" << std::endl;
-        }
-        pending_responses.erase(pending_responses.begin());
-    } else if (current_log_mode != LOG_VERBOSE) {
-        if (!pending_responses.empty()) {
-            pending_responses.erase(pending_responses.begin());
-        }
-    }
-    
-    if (current_log_mode == LOG_VERBOSE && recvd >= 2) {
-        uint8_t b0 = response_buffer[0], b1 = response_buffer[1];
-        std::cout << "  Byte[0]: 0x" << std::hex << std::setw(2) << std::setfill('0') << (int)b0 << std::dec
-                  << " (" << (int)b0 << ")  Byte[1]: 0x" << std::hex << std::setw(2) << std::setfill('0') << (int)b1 << std::dec
-                  << " (" << (int)b1 << ")  Combined: " << ((static_cast<int16_t>(b0) << 8) | b1) << std::endl;
-    }
+    handle_pending_response(pending_responses, now);
+    log_packet_bytes(response_buffer, recvd);
     
     if (recvd >= MIN_RESPONSE_SIZE_FOR_ANGLES) {
         const YLSToYVPacket* rpkt = reinterpret_cast<const YLSToYVPacket*>(response_buffer.data());
@@ -1262,7 +1390,7 @@ void process_response_udp(int response_sock, const ProgramConfig& cfg,
 }
 // <<<BLOCK-x0>>> END
 
-// <<<BLOCK-x9>>> START
+// <<<BLOCK-x3>>> START
 void process_trigger_udp(int trigger_sock, const ProgramConfig& cfg, int response_sock,
                          struct sockaddr_in& target_addr, int& counter,
                          std::vector<PendingRequest>& pending_responses,
@@ -1277,21 +1405,9 @@ void process_trigger_udp(int trigger_sock, const ProgramConfig& cfg, int respons
     ssize_t recvd = receive_udp_with_pktinfo(trigger_sock, trigger_buffer.data(), 
                       trigger_buffer.size(), MSG_DONTWAIT, from_addr, to_addr, 
                       has_to_addr, kernel_timestamp);
-    if (recvd < 0) return;
-    
-    // Проверяем свежесть пакета по времени от ядра
-    if (!is_packet_fresh_from_kernel(kernel_timestamp, 1.0)) {
-        if (current_log_mode == LOG_VERBOSE) {
-            double age = 0;
-            if (kernel_timestamp.tv_sec != 0 || kernel_timestamp.tv_usec != 0) {
-                struct timeval now_tv;
-                gettimeofday(&now_tv, nullptr);
-                age = (now_tv.tv_sec - kernel_timestamp.tv_sec) * 1000.0 + 
-                      (now_tv.tv_usec - kernel_timestamp.tv_usec) / 1000.0;
-            }
-            std::cout << COLOR_YELLOW << "[DROPPED] Trigger packet too old (" 
-                      << std::fixed << std::setprecision(2) << age << " ms), ignoring..." 
-                      << COLOR_RESET << std::endl;
+    if (recvd < 0) {
+        if (errno != EAGAIN && errno != EWOULDBLOCK) {
+            std::cerr << "recvmsg trigger error: " << strerror(errno) << std::endl;
         }
         return;
     }
@@ -1299,64 +1415,25 @@ void process_trigger_udp(int trigger_sock, const ProgramConfig& cfg, int respons
     char from_ip[INET_ADDRSTRLEN];
     inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
     
-    std::string dst_ip_str;
-    if (has_to_addr) {
-        char dst_ip[INET_ADDRSTRLEN];
-        inet_ntop(AF_INET, &to_addr, dst_ip, sizeof(dst_ip));
-        dst_ip_str = dst_ip;
-    } else {
-        dst_ip_str = get_any_local_ip();
+    double age = calculate_packet_age(kernel_timestamp);
+    log_received_trigger(from_ip, ntohs(from_addr.sin_port), recvd, age);
+    
+    if (!is_packet_fresh_from_kernel(kernel_timestamp, 1.0)) {
+        log_dropped_trigger(age);
+        return;
     }
     
-    unsigned short local_port_val = cfg.local_port;
+    std::string dst_ip_str = get_destination_ip(has_to_addr, to_addr);
+    log_udp_trigger(from_ip, ntohs(from_addr.sin_port), dst_ip_str, cfg.local_port, recvd);
     
-    if (current_log_mode == LOG_VERBOSE) {
-        std::cout << "[" << get_timestamp_ms() << "] UDP: " << format_addr(from_ip, ntohs(from_addr.sin_port))
-                  << " -> " << format_addr(dst_ip_str, local_port_val) << " (" << recvd << " bytes)" << std::endl;
-    }
-    
-    if (std::string(from_ip) == cfg.trigger_ip && ntohs(from_addr.sin_port) == cfg.trigger_port && recvd >= 4) {
-        uint32_t tick_raw = *reinterpret_cast<const uint32_t*>(trigger_buffer.data());
-        uint32_t tick_network = ntohl(tick_raw);
-        
-        last_trigger_number = tick_network;
-        last_trigger_tact = tick_network;
-        pending_validation = true;
-        
-        uint32_t tick_display = reverse_bytes_u32(tick_network);
-        
-        if (current_log_mode == LOG_TSHARK) {
-            std::ostringstream tact_info;
-            tact_info << "Tact 0x" << std::hex << std::setw(8) << std::setfill('0') << tick_display 
-                      << std::dec << " (" << tick_display << ")"
-                      << " [" << to_bin_string(tick_network) << "]";
-            print_tshark_log(get_timestamp_us(), from_ip, ntohs(from_addr.sin_port), 
-                            dst_ip_str, local_port_val, "TRIGGER", recvd, tact_info.str());
-        } else {
-            std::cout << "\n";
-            std::cout << "[" << get_timestamp_ms() << "] Tact 0x" << std::hex << std::setw(8) << std::setfill('0') << tick_display 
-                      << std::dec << " (" << tick_display << ")"
-                      << " [" << to_bin_string(tick_network) << "]" << std::endl;
-        }
-        
-        if (!cfg.disable_send) {
-            if (cfg.trigger_delay_ms > 0)
-                std::this_thread::sleep_for(std::chrono::milliseconds(cfg.trigger_delay_ms));
-            send_request(response_sock, target_addr, cfg.response_size, counter, last_trigger_number);
-            if (!cfg.disable_receive) {
-                TargetInfo target = get_target_info(target_addr);
-                pending_responses.push_back({
-                    counter,
-                    std::chrono::steady_clock::now(),
-                    cfg.yals_timeout,
-                    target.ip,
-                    target.port
-                });
-            }
-        }
+    if (is_valid_trigger(from_ip, ntohs(from_addr.sin_port), cfg, recvd)) {
+        process_valid_trigger(trigger_buffer, cfg, response_sock, target_addr, counter,
+                              pending_responses, last_trigger_number, last_trigger_tact,
+                              pending_validation, from_ip, ntohs(from_addr.sin_port), 
+                              dst_ip_str, cfg.local_port);
     }
 }
-// <<<BLOCK-x9>>> END
+// <<<BLOCK-x3>>> END
 
 // <<<BLOCK-y0>>> START
 void handle_autosend(int response_sock, struct sockaddr_in& target_addr,
