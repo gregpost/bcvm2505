@@ -28,7 +28,7 @@
 // <<<BLOCK-00>>> END
 
 // <<<BLOCK-05>>> START
-#define APP_VERSION "1.0.0"
+#define APP_VERSION "1.0.1"
 #define APP_NAME "УУ"
 
 void print_version() {
@@ -1119,33 +1119,26 @@ void setup_fd_set(fd_set& readfds, int trigger_sock, int response_sock,
 }
 // <<<BLOCK-I0>>> END
 
-// <<<BLOCK-J0>>> START
-// Модифицированная функция обработки таймаутов
-void handle_timeouts(std::vector<PendingRequest>& pending_responses, struct timeval* tv) {
+// <<<BLOCK-J2>>> START
+// Проверка таймаутов ожидающих ответов (вызывается после select)
+void check_pending_timeouts(std::vector<PendingRequest>& pending_responses, 
+                            const ProgramConfig& cfg) {
     auto now = std::chrono::steady_clock::now();
-    constexpr double MAX_WAIT_SEC = 0.001; // не более 1 мс
     
     for (auto it = pending_responses.begin(); it != pending_responses.end(); ) {
         double elapsed = std::chrono::duration<double>(now - it->send_time).count();
         if (elapsed >= it->timeout) {
-            // Выводим информацию о таймауте с адресом и портом
-            std::cout << "[" << get_timestamp_ms() << "] Request #" << it->counter 
-                      << " timed out (" << std::fixed << std::setprecision(3) << elapsed * 1000 << " ms)"
-                      << " waiting response from " << it->target_ip << ":" << it->target_port << std::endl;
+            std::cout << "[" << get_timestamp_ms() << "] ТАЙМАУТ: ожидание ответа от "
+                      << it->target_ip << ":" << it->target_port
+                      << " (запрос #" << it->counter << ") - "
+                      << std::fixed << std::setprecision(3) << elapsed * 1000 << " мс" << std::endl;
             it = pending_responses.erase(it);
         } else {
-            double remaining = it->timeout - elapsed;
-            // Ограничиваем время ожидания select не более MAX_WAIT_SEC
-            double wait = std::min(remaining, MAX_WAIT_SEC);
-            if (wait < (tv->tv_sec + tv->tv_usec / 1000000.0)) {
-                tv->tv_sec = static_cast<time_t>(wait);
-                tv->tv_usec = static_cast<suseconds_t>((wait - tv->tv_sec) * 1000000);
-            }
             ++it;
         }
     }
 }
-// <<<BLOCK-J0>>> END
+// <<<BLOCK-J2>>> END
 
 // <<<BLOCK-K0>>> START
 void process_response_udp(int response_sock, const ProgramConfig& cfg, 
@@ -1319,15 +1312,8 @@ void cleanup_sockets(int trigger_sock, int response_sock, int raw_sock) {
     }
 }
 // <<<BLOCK-N0>>> END
-
-// <<<BLOCK-O0>>> START
-int main(int argc, char* argv[]) {
-    ProgramConfig cfg;
-    if (!parse_arguments(argc, argv, cfg)) {
-        return 1;
-    }
-    
-    // Принудительное ограничение таймаутов до 1 мс
+// <<<BLOCK-P0>>> START
+void limit_timeouts(ProgramConfig& cfg) {
     constexpr double MAX_TIMEOUT = 0.001;
     if (cfg.trigger_timeout > MAX_TIMEOUT) {
         std::cerr << "Предупреждение: trigger_timeout ограничен до 1 мс (было " 
@@ -1339,33 +1325,25 @@ int main(int argc, char* argv[]) {
                   << cfg.yals_timeout * 1000 << " мс)" << std::endl;
         cfg.yals_timeout = MAX_TIMEOUT;
     }
-    
-    std::signal(SIGINT, signal_handler);
-    std::signal(SIGTERM, signal_handler);
-    
-    int raw_sock = -1;
-    int trigger_sock = create_trigger_socket(cfg, raw_sock);
-    if (trigger_sock == -1 && !cfg.disable_listen_trigger) return 1;
-    
-    int response_sock = create_response_socket(cfg, raw_sock);
-    if (response_sock == -1 && (!cfg.disable_send || !cfg.disable_receive)) return 1;
-    
-    // Проверка: если отправка включена, но сокет невалидный
-    if (!cfg.disable_send && response_sock < 0) {
-        std::cerr << "ОШИБКА: Невозможно отправить запросы - нет валидного сокета" << std::endl;
-        return 1;
-    }
-    
+}
+// <<<BLOCK-P0>>> END
+
+// <<<BLOCK-Q0>>> START
+struct sockaddr_in create_target_addr(const ProgramConfig& cfg) {
     struct sockaddr_in target_addr {};
     target_addr.sin_family = AF_INET;
     target_addr.sin_port = htons(cfg.target_port);
     if (inet_pton(AF_INET, cfg.target_ip.c_str(), &target_addr.sin_addr) != 1) {
         std::cerr << "Неверный IP-адрес цели: " << cfg.target_ip << std::endl;
-        return 1;
+        return target_addr;  // sin_addr.s_addr будет INADDR_NONE
     }
-    
-    print_configuration(cfg);
-    
+    return target_addr;
+}
+// <<<BLOCK-Q0>>> END
+
+// <<<BLOCK-R0>>> START
+void run_main_loop(const ProgramConfig& cfg, int trigger_sock, int response_sock,
+                   const struct sockaddr_in& target_addr) {
     int counter = 0;
     auto last_send_time = std::chrono::steady_clock::now();
     std::vector<PendingRequest> pending_responses;
@@ -1378,9 +1356,7 @@ int main(int argc, char* argv[]) {
         
         struct timeval tv;
         tv.tv_sec = 0;
-        tv.tv_usec = 1000;   // базовое ожидание 1 мс
-        
-        handle_timeouts(pending_responses, &tv);
+        tv.tv_usec = 100;   // 100 микросекунд (0.1 мс)
         
         int ready = select(maxfd + 1, &readfds, nullptr, nullptr, &tv);
         if (ready < 0) {
@@ -1388,6 +1364,8 @@ int main(int argc, char* argv[]) {
             std::perror("select");
             break;
         }
+        
+        check_pending_timeouts(pending_responses, cfg);
         
         if (ready > 0 && response_sock >= 0 && FD_ISSET(response_sock, &readfds)) {
             auto now = std::chrono::steady_clock::now();
@@ -1402,14 +1380,52 @@ int main(int argc, char* argv[]) {
             if (cfg.use_raw_for_trigger) {
                 // TODO: Обработка RAW триггеров
             } else {
-                process_trigger_udp(trigger_sock, cfg, response_sock, target_addr, counter,
-                                   pending_responses, last_trigger_number, last_trigger_tact, pending_validation);
+                process_trigger_udp(trigger_sock, cfg, response_sock, 
+                    const_cast<struct sockaddr_in&>(target_addr), counter,
+                    pending_responses, last_trigger_number, last_trigger_tact, 
+                    pending_validation);
             }
         }
         
-        handle_autosend(response_sock, target_addr, cfg, counter, last_trigger_number,
+        handle_autosend(response_sock, const_cast<struct sockaddr_in&>(target_addr), 
+                       cfg, counter, last_trigger_number,
                        pending_responses, last_send_time);
     }
+}
+// <<<BLOCK-R0>>> END
+
+// <<<BLOCK-O0>>> START
+int main(int argc, char* argv[]) {
+    ProgramConfig cfg;
+    if (!parse_arguments(argc, argv, cfg)) {
+        return 1;
+    }
+    
+    limit_timeouts(cfg);
+    
+    std::signal(SIGINT, signal_handler);
+    std::signal(SIGTERM, signal_handler);
+    
+    int raw_sock = -1;
+    int trigger_sock = create_trigger_socket(cfg, raw_sock);
+    if (trigger_sock == -1 && !cfg.disable_listen_trigger) return 1;
+    
+    int response_sock = create_response_socket(cfg, raw_sock);
+    if (response_sock == -1 && (!cfg.disable_send || !cfg.disable_receive)) return 1;
+    
+    if (!cfg.disable_send && response_sock < 0) {
+        std::cerr << "ОШИБКА: Невозможно отправить запросы - нет валидного сокета" << std::endl;
+        return 1;
+    }
+    
+    struct sockaddr_in target_addr = create_target_addr(cfg);
+    if (target_addr.sin_addr.s_addr == INADDR_NONE) {
+        return 1;
+    }
+    
+    print_configuration(cfg);
+    
+    run_main_loop(cfg, trigger_sock, response_sock, target_addr);
     
     cleanup_sockets(trigger_sock, response_sock, raw_sock);
     std::cout << "УУ остановлено." << std::endl;
