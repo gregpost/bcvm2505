@@ -28,7 +28,7 @@
 // <<<BLOCK-a0>>> END
 
 // <<<BLOCK-a9>>> START
-#define APP_VERSION "1.0.2"
+#define APP_VERSION "1.0.3"
 #define APP_NAME "УУ"
 
 void print_version() {
@@ -186,6 +186,22 @@ std::string get_timestamp_us()
     std::ostringstream oss;
     oss << secs << "." << std::setw(6) << std::setfill('0') << us;
     return oss.str();
+}
+
+// Проверка свежести пакета по времени от ядра
+bool is_packet_fresh_from_kernel(const struct timeval& kernel_timestamp, double max_age_ms = 1.0) {
+    if (kernel_timestamp.tv_sec == 0 && kernel_timestamp.tv_usec == 0) {
+        return true; // Нет временной метки, пропускаем
+    }
+    
+    struct timeval now;
+    gettimeofday(&now, nullptr);
+    
+    long long kernel_us = (long long)kernel_timestamp.tv_sec * 1000000 + kernel_timestamp.tv_usec;
+    long long now_us = (long long)now.tv_sec * 1000000 + now.tv_usec;
+    double age_ms = (now_us - kernel_us) / 1000.0;
+    
+    return age_ms <= max_age_ms;
 }
 // <<<BLOCK-e9>>> END
 
@@ -663,9 +679,12 @@ std::string get_any_local_ip()
 // <<<BLOCK-n0>>> START
 ssize_t receive_udp_with_pktinfo(int sock, void* buf, size_t len, int flags,
                                  struct sockaddr_in& from_addr, struct in_addr& to_addr,
-                                 bool& has_to_addr)
+                                 bool& has_to_addr, struct timeval& timestamp)
 {
     has_to_addr = false;
+    timestamp.tv_sec = 0;
+    timestamp.tv_usec = 0;
+    
     struct msghdr msg;
     struct iovec iov[1];
     char control_buf[512];
@@ -694,7 +713,10 @@ ssize_t receive_udp_with_pktinfo(int sock, void* buf, size_t len, int flags,
                 struct in_pktinfo* pktinfo = reinterpret_cast<struct in_pktinfo*>(CMSG_DATA(cmsg));
                 to_addr = pktinfo->ipi_addr;
                 has_to_addr = true;
-                break;
+            }
+            else if (cmsg->cmsg_level == SOL_SOCKET && cmsg->cmsg_type == SO_TIMESTAMP)
+            {
+                timestamp = *(struct timeval*)CMSG_DATA(cmsg);
             }
         }
     }
@@ -1031,6 +1053,18 @@ int create_trigger_socket(const ProgramConfig& cfg, int& raw_sock) {
     int sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (sock < 0) { std::perror("udp socket for trigger"); return -1; }
     
+    // Включаем получение временных меток от ядра
+    int timestamp_enable = 1;
+    if (setsockopt(sock, SOL_SOCKET, SO_TIMESTAMP, &timestamp_enable, sizeof(timestamp_enable)) < 0) {
+        std::perror("setsockopt SO_TIMESTAMP");
+    }
+    
+    // Минимизируем буфер сокета
+    int recv_buf_size = 1024;
+    if (setsockopt(sock, SOL_SOCKET, SO_RCVBUF, &recv_buf_size, sizeof(recv_buf_size)) < 0) {
+        std::perror("setsockopt SO_RCVBUF");
+    }
+    
     int opt = 1;
     setsockopt(sock, IPPROTO_IP, IP_PKTINFO, &opt, sizeof(opt));
     
@@ -1062,6 +1096,18 @@ int create_response_socket(const ProgramConfig& cfg, int raw_sock) {
     int sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (sock < 0) { std::perror("udp socket for response"); return -1; }
     
+    // Включаем получение временных меток от ядра
+    int timestamp_enable = 1;
+    if (setsockopt(sock, SOL_SOCKET, SO_TIMESTAMP, &timestamp_enable, sizeof(timestamp_enable)) < 0) {
+        std::perror("setsockopt SO_TIMESTAMP");
+    }
+    
+    // Минимизируем буфер сокета
+    int recv_buf_size = 1024;
+    if (setsockopt(sock, SOL_SOCKET, SO_RCVBUF, &recv_buf_size, sizeof(recv_buf_size)) < 0) {
+        std::perror("setsockopt SO_RCVBUF");
+    }
+    
     int opt = 1;
     setsockopt(sock, IPPROTO_IP, IP_PKTINFO, &opt, sizeof(opt));
     
@@ -1083,7 +1129,7 @@ int create_response_socket(const ProgramConfig& cfg, int raw_sock) {
 void print_configuration(const ProgramConfig& cfg) {
     print_version();
     std::cout << std::endl;
-    std::cout << "УУ запущено..." << std::endl;
+    std::cout << APP_NAME << " запущено..." << std::endl;
     std::cout << "  Триггер (" << (cfg.use_raw_for_trigger ? "RAW" : "UDP") << "): " 
               << cfg.trigger_ip << ":" << cfg.trigger_port << " -> :" << cfg.local_port 
               << " (таймаут: " << (cfg.trigger_timeout * 1000) << " мс)" << std::endl;
@@ -1147,11 +1193,30 @@ void process_response_udp(int response_sock, const ProgramConfig& cfg,
     struct sockaddr_in from_addr;
     struct in_addr to_addr;
     bool has_to_addr = false;
+    struct timeval kernel_timestamp;
     std::vector<unsigned char> response_buffer(BUFFER_SIZE);
     
     ssize_t recvd = receive_udp_with_pktinfo(response_sock, response_buffer.data(), 
-                      response_buffer.size(), MSG_DONTWAIT, from_addr, to_addr, has_to_addr);
+                      response_buffer.size(), MSG_DONTWAIT, from_addr, to_addr, 
+                      has_to_addr, kernel_timestamp);
     if (recvd < 0) return;
+    
+    // Проверяем свежесть пакета по времени от ядра
+    if (!is_packet_fresh_from_kernel(kernel_timestamp, 1.0)) {
+        if (current_log_mode == LOG_VERBOSE) {
+            double age = 0;
+            if (kernel_timestamp.tv_sec != 0 || kernel_timestamp.tv_usec != 0) {
+                struct timeval now_tv;
+                gettimeofday(&now_tv, nullptr);
+                age = (now_tv.tv_sec - kernel_timestamp.tv_sec) * 1000.0 + 
+                      (now_tv.tv_usec - kernel_timestamp.tv_usec) / 1000.0;
+            }
+            std::cout << COLOR_YELLOW << "[DROPPED] Response packet too old (" 
+                      << std::fixed << std::setprecision(2) << age << " ms), ignoring..." 
+                      << COLOR_RESET << std::endl;
+        }
+        return;
+    }
     
     char from_ip[INET_ADDRSTRLEN];
     inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
@@ -1206,11 +1271,30 @@ void process_trigger_udp(int trigger_sock, const ProgramConfig& cfg, int respons
     struct sockaddr_in from_addr;
     struct in_addr to_addr;
     bool has_to_addr = false;
+    struct timeval kernel_timestamp;
     std::vector<unsigned char> trigger_buffer(BUFFER_SIZE);
     
     ssize_t recvd = receive_udp_with_pktinfo(trigger_sock, trigger_buffer.data(), 
-                      trigger_buffer.size(), MSG_DONTWAIT, from_addr, to_addr, has_to_addr);
+                      trigger_buffer.size(), MSG_DONTWAIT, from_addr, to_addr, 
+                      has_to_addr, kernel_timestamp);
     if (recvd < 0) return;
+    
+    // Проверяем свежесть пакета по времени от ядра
+    if (!is_packet_fresh_from_kernel(kernel_timestamp, 1.0)) {
+        if (current_log_mode == LOG_VERBOSE) {
+            double age = 0;
+            if (kernel_timestamp.tv_sec != 0 || kernel_timestamp.tv_usec != 0) {
+                struct timeval now_tv;
+                gettimeofday(&now_tv, nullptr);
+                age = (now_tv.tv_sec - kernel_timestamp.tv_sec) * 1000.0 + 
+                      (now_tv.tv_usec - kernel_timestamp.tv_usec) / 1000.0;
+            }
+            std::cout << COLOR_YELLOW << "[DROPPED] Trigger packet too old (" 
+                      << std::fixed << std::setprecision(2) << age << " ms), ignoring..." 
+                      << COLOR_RESET << std::endl;
+        }
+        return;
+    }
     
     char from_ip[INET_ADDRSTRLEN];
     inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
@@ -1429,7 +1513,7 @@ int main(int argc, char* argv[]) {
     run_main_loop(cfg, trigger_sock, response_sock, target_addr);
     
     cleanup_sockets(trigger_sock, response_sock, raw_sock);
-    std::cout << "УУ остановлено." << std::endl;
+    std::cout << APP_NAME << " остановлено." << std::endl;
     return 0;
 }
 // <<<BLOCK-A9>>> END
