@@ -28,7 +28,7 @@
 // <<<BLOCK-a0>>> END
 
 // <<<BLOCK-a9>>> START
-#define APP_VERSION "1.1.1"
+#define APP_VERSION "1.2.0"
 #define APP_NAME "УУ"
 
 void print_version() {
@@ -78,7 +78,8 @@ static bool show_diagnostics = true;        // Показывать диагно
 enum TimestampMode {
     TIMESTAMP_KERNEL,    // Использовать SO_TIMESTAMP от ядра (наиболее точно)
     TIMESTAMP_USER,      // Замерять время в userspace после recvmsg
-    TIMESTAMP_NONE       // Не проверять возраст пакетов (все пропускать)
+    TIMESTAMP_NONE,      // Не проверять возраст пакетов (все пропускать)
+    TIMESTAMP_HW         // Аппаратные временные метки (PTP/PHC)
 };
 
 // Режимы работы приёмника
@@ -88,8 +89,16 @@ enum ReceiverMode {
     RECEIVER_MMAP        // memory-mapped сокет (PACKET_MMAP) - минимальные задержки
 };
 
+// Режим отбрасывания старых пакетов
+enum DropPolicy {
+    DROP_BY_AGE,         // Отбрасывать пакеты старше max_age
+    DROP_BY_SEQUENCE,    // Отбрасывать пакеты с нарушением порядка
+    DROP_NONE            // Не отбрасывать пакеты
+};
+
 static TimestampMode current_timestamp_mode = TIMESTAMP_KERNEL;
 static ReceiverMode current_receiver_mode = RECEIVER_UDP;
+static DropPolicy current_drop_policy = DROP_BY_AGE;
 
 // Настраиваемые параметры задержек (в миллисекундах)
 static double g_max_packet_age_ms = 1.0;      // Максимальный возраст пакета (по умолчанию 1 мс)
@@ -97,6 +106,8 @@ static double g_select_timeout_ms = 10.0;     // Таймаут select() (по �
 static double g_socket_timeout_us = 100.0;    // Таймаут сокета (по умолчанию 100 мкс)
 static int g_socket_recv_buffer = 1024;       // Размер буфера приёма (байт)
 static bool g_use_busy_loop = false;          // Режим busy-loop вместо select()
+static bool g_use_ring_buffer = false;        // Использовать кольцевой буфер
+static int g_ring_buffer_size = 2048;         // Размер кольцевого буфера (пакетов)
 // <<<BLOCK-b1>>> END
 
 // ==================== ПАКЕТ ЯВ>ЯЛС (152 байта) ==================================
@@ -237,16 +248,41 @@ bool is_packet_fresh_from_user(const std::chrono::steady_clock::time_point& rece
     return age <= max_age_ms;
 }
 
+// Проверка последовательности пакетов (для DROP_BY_SEQUENCE)
+static uint32_t last_expected_sequence = 0;
+static bool has_last_sequence = false;
+
+bool is_packet_sequence_valid(uint32_t current_sequence) {
+    if (!has_last_sequence) {
+        last_expected_sequence = current_sequence + 1;
+        has_last_sequence = true;
+        return true;
+    }
+    
+    bool valid = (current_sequence == last_expected_sequence);
+    last_expected_sequence = current_sequence + 1;
+    return valid;
+}
+
 // Обёртка для проверки свежести в зависимости от режима
 bool is_packet_fresh(const struct timeval& kernel_timestamp, 
                      const std::chrono::steady_clock::time_point& user_time,
-                     double max_age_ms) {
-    switch (current_timestamp_mode) {
-        case TIMESTAMP_KERNEL:
-            return is_packet_fresh_from_kernel(kernel_timestamp, max_age_ms);
-        case TIMESTAMP_USER:
-            return is_packet_fresh_from_user(user_time, max_age_ms);
-        case TIMESTAMP_NONE:
+                     double max_age_ms, uint32_t sequence = 0) {
+    
+    switch (current_drop_policy) {
+        case DROP_BY_AGE:
+            switch (current_timestamp_mode) {
+                case TIMESTAMP_KERNEL:
+                    return is_packet_fresh_from_kernel(kernel_timestamp, max_age_ms);
+                case TIMESTAMP_USER:
+                    return is_packet_fresh_from_user(user_time, max_age_ms);
+                case TIMESTAMP_NONE:
+                default:
+                    return true;
+            }
+        case DROP_BY_SEQUENCE:
+            return is_packet_sequence_valid(sequence);
+        case DROP_NONE:
         default:
             return true;
     }
@@ -793,6 +829,86 @@ ssize_t receive_udp_with_pktinfo(int sock, void* buf, size_t len, int flags,
 // <<<BLOCK-n0>>> END
 
 // <<<BLOCK-n1>>> START
+// Кольцевой буфер для zero-copy приёма пакетов
+template<typename T, size_t Size>
+class RingBuffer {
+private:
+    std::array<T, Size> buffer;
+    std::atomic<size_t> head{0};
+    std::atomic<size_t> tail{0};
+    std::atomic<bool> full{false};
+    
+public:
+    bool push(const T& item) {
+        size_t current_head = head.load(std::memory_order_relaxed);
+        size_t next_head = (current_head + 1) % Size;
+        
+        if (next_head == tail.load(std::memory_order_acquire)) {
+            full.store(true, std::memory_order_relaxed);
+            return false;  // Буфер полон
+        }
+        
+        buffer[current_head] = item;
+        head.store(next_head, std::memory_order_release);
+        return true;
+    }
+    
+    bool pop(T& item) {
+        size_t current_tail = tail.load(std::memory_order_relaxed);
+        
+        if (current_tail == head.load(std::memory_order_acquire)) {
+            full.store(false, std::memory_order_relaxed);
+            return false;  // Буфер пуст
+        }
+        
+        item = buffer[current_tail];
+        tail.store((current_tail + 1) % Size, std::memory_order_release);
+        return true;
+    }
+    
+    size_t size() const {
+        size_t current_head = head.load(std::memory_order_acquire);
+        size_t current_tail = tail.load(std::memory_order_acquire);
+        if (current_head >= current_tail) {
+            return current_head - current_tail;
+        }
+        return Size - current_tail + current_head;
+    }
+    
+    bool is_full() const {
+        return full.load(std::memory_order_acquire);
+    }
+    
+    bool is_empty() const {
+        return head.load(std::memory_order_acquire) == tail.load(std::memory_order_acquire);
+    }
+};
+
+// Структура пакета с временной меткой для кольцевого буфера
+struct TimestampedPacket {
+    std::vector<uint8_t> data;
+    struct timeval kernel_timestamp;
+    std::chrono::steady_clock::time_point user_timestamp;
+    uint32_t sequence_number;
+    size_t size;
+};
+
+static RingBuffer<TimestampedPacket, 2048> g_packet_ring_buffer;
+static std::atomic<uint32_t> g_packet_counter{0};
+
+// Функция для добавления временной метки в UDP-пакет перед отправкой
+void add_timestamp_to_packet(uint8_t* packet_data, size_t packet_size, 
+                              uint32_t sequence_num, uint64_t timestamp_ns) {
+    // Сохраняем временную метку в конец пакета (если есть место)
+    if (packet_size >= 12) {
+        uint64_t* ts_ptr = reinterpret_cast<uint64_t*>(packet_data + packet_size - 8);
+        *ts_ptr = timestamp_ns;
+        
+        uint32_t* seq_ptr = reinterpret_cast<uint32_t*>(packet_data + packet_size - 12);
+        *seq_ptr = sequence_num;
+    }
+}
+
 // Структура для PACKET_MMAP (zero-copy приём)
 struct MMapRing {
     void* ring_buffer;
@@ -819,6 +935,19 @@ int create_mmap_socket(int port) {
     // Установка минимального буфера
     int recv_buf_size = g_socket_recv_buffer;
     setsockopt(sock, SOL_SOCKET, SO_RCVBUF, &recv_buf_size, sizeof(recv_buf_size));
+    
+    // Настройка PACKET_RX_RING для кольцевого буфера в ядре
+    struct tpacket_req3 req;
+    memset(&req, 0, sizeof(req));
+    req.tp_block_size = getpagesize() * 64;  // 256KB блоки
+    req.tp_block_nr = 8;                      // 8 блоков = 2MB
+    req.tp_frame_size = 2048;                 // 2KB на фрейм
+    req.tp_frame_nr = req.tp_block_size * req.tp_block_nr / req.tp_frame_size;
+    req.tp_retire_blk_tov = 1;                // 1 мс таймаут блока
+    
+    if (setsockopt(sock, SOL_PACKET, PACKET_RX_RING, &req, sizeof(req)) < 0) {
+        std::perror("PACKET_RX_RING");
+    }
     
     // Включаем временные метки
     int timestamp_enable = 1;
@@ -854,6 +983,17 @@ ssize_t receive_mmap(int sock, void* buf, size_t len, struct sockaddr_ll& from_a
         }
     }
     return recvd;
+}
+
+// Функция для сброса кольцевого буфера при переполнении
+void reset_ring_buffer_if_full() {
+    if (g_packet_ring_buffer.is_full()) {
+        TimestampedPacket dummy;
+        while (g_packet_ring_buffer.pop(dummy)) {
+            // Просто очищаем буфер
+        }
+        std::cout << COLOR_YELLOW << "[RING] Буфер был переполнен, сброшен" << COLOR_RESET << std::endl;
+    }
 }
 // <<<BLOCK-n1>>> END
 
@@ -1153,6 +1293,7 @@ bool parse_arguments(int argc, char* argv[], ProgramConfig& cfg) {
         {"timestamp-kernel", no_argument, 0, 1010},
         {"timestamp-user", no_argument, 0, 1011},
         {"timestamp-none", no_argument, 0, 1012},
+        {"timestamp-hw", no_argument, 0, 1021},
         {"max-packet-age", required_argument, 0, 1013},
         {"select-timeout", required_argument, 0, 1014},
         {"socket-timeout-us", required_argument, 0, 1015},
@@ -1161,14 +1302,11 @@ bool parse_arguments(int argc, char* argv[], ProgramConfig& cfg) {
         {"receiver-udp", no_argument, 0, 1018},
         {"receiver-raw", no_argument, 0, 1019},
         {"receiver-mmap", no_argument, 0, 1020},
-        {"timestamp-hw", no_argument, 0, 1021},
-        {"timestamp-rx", no_argument, 0, 1022},
-        {"timestamp-tx", no_argument, 0, 1023},
-        {"timestamp-rxtx", no_argument, 0, 1024},
-        {"show-timestamps", no_argument, 0, 1025},
-        {"no-kernel-ts-opt", no_argument, 0, 1026},
-        {"cmsg-debug", no_argument, 0, 1027},
-        {"ts-stats", no_argument, 0, 1028},
+        {"drop-by-age", no_argument, 0, 1030},
+        {"drop-by-seq", no_argument, 0, 1031},
+        {"drop-none", no_argument, 0, 1032},
+        {"ring-buffer", required_argument, 0, 1033},
+        {"use-ring-buffer", no_argument, 0, 1034},
         {0, 0, 0, 0}
     };
     
@@ -1211,6 +1349,7 @@ bool parse_arguments(int argc, char* argv[], ProgramConfig& cfg) {
             case 1010: current_timestamp_mode = TIMESTAMP_KERNEL; break;
             case 1011: current_timestamp_mode = TIMESTAMP_USER; break;
             case 1012: current_timestamp_mode = TIMESTAMP_NONE; break;
+            case 1021: current_timestamp_mode = TIMESTAMP_HW; break;
             case 1013: g_max_packet_age_ms = std::stod(optarg); break;
             case 1014: g_select_timeout_ms = std::stod(optarg); break;
             case 1015: g_socket_timeout_us = std::stod(optarg); break;
@@ -1220,15 +1359,14 @@ bool parse_arguments(int argc, char* argv[], ProgramConfig& cfg) {
             case 1019: current_receiver_mode = RECEIVER_RAW; break;
             case 1020: current_receiver_mode = RECEIVER_MMAP; break;
             
-            // Новые опции отладки временных меток
-            case 1021: /* --timestamp-hw: аппаратные метки (флаг для будущего использования) */ break;
-            case 1022: /* --timestamp-rx: метки только на приёме */ break;
-            case 1023: /* --timestamp-tx: метки только на передаче */ break;
-            case 1024: /* --timestamp-rxtx: метки на приёме и передаче */ break;
-            case 1025: /* --show-timestamps: показывать детальную информацию о метках */ break;
-            case 1026: /* --no-kernel-ts-opt: отключить SO_TIMESTAMP */ break;
-            case 1027: /* --cmsg-debug: отладка парсинга CMSG */ break;
-            case 1028: /* --ts-stats: статистика временных меток */ break;
+            // Режимы отбрасывания пакетов
+            case 1030: current_drop_policy = DROP_BY_AGE; break;
+            case 1031: current_drop_policy = DROP_BY_SEQUENCE; break;
+            case 1032: current_drop_policy = DROP_NONE; break;
+            
+            // Кольцевой буфер
+            case 1033: g_ring_buffer_size = std::stoi(optarg); break;
+            case 1034: g_use_ring_buffer = true; break;
             
             default: 
                 std::cerr << "Unknown option. Use -h for help." << std::endl; 
@@ -1248,6 +1386,7 @@ void print_extended_configuration() {
         case TIMESTAMP_KERNEL: timestamp_mode_str = "KERNEL (SO_TIMESTAMP)"; break;
         case TIMESTAMP_USER: timestamp_mode_str = "USER (userspace)"; break;
         case TIMESTAMP_NONE: timestamp_mode_str = "NONE (отключена)"; break;
+        case TIMESTAMP_HW: timestamp_mode_str = "HARDWARE (PTP/PHC)"; break;
     }
     std::cout << "  Режим временных меток: " << timestamp_mode_str << std::endl;
     
@@ -1259,11 +1398,21 @@ void print_extended_configuration() {
     }
     std::cout << "  Режим приёмника: " << receiver_mode_str << std::endl;
     
+    std::string drop_policy_str;
+    switch (current_drop_policy) {
+        case DROP_BY_AGE: drop_policy_str = "BY_AGE (старые пакеты)"; break;
+        case DROP_BY_SEQUENCE: drop_policy_str = "BY_SEQUENCE (нарушение порядка)"; break;
+        case DROP_NONE: drop_policy_str = "NONE (не отбрасывать)"; break;
+    }
+    std::cout << "  Политика отбрасывания: " << drop_policy_str << std::endl;
+    
     std::cout << "  Макс. возраст пакета: " << g_max_packet_age_ms << " мс" << std::endl;
     std::cout << "  Таймаут select(): " << g_select_timeout_ms << " мс" << std::endl;
     std::cout << "  Таймаут сокета: " << g_socket_timeout_us << " мкс" << std::endl;
     std::cout << "  Буфер приёма: " << g_socket_recv_buffer << " байт" << std::endl;
     std::cout << "  Busy-loop режим: " << (g_use_busy_loop ? "ВКЛ" : "ВЫКЛ") << std::endl;
+    std::cout << "  Кольцевой буфер: " << (g_use_ring_buffer ? "ВКЛ" : "ВЫКЛ") 
+              << " (размер: " << g_ring_buffer_size << " пакетов)" << std::endl;
     std::cout << "===========================" << std::endl;
 }
 // <<<BLOCK-u4>>> END
@@ -1613,12 +1762,60 @@ void process_response_udp(int response_sock, const ProgramConfig& cfg,
     char from_ip[INET_ADDRSTRLEN];
     inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
     
+    // Извлекаем номер последовательности из пакета (если есть)
+    uint32_t sequence_num = 0;
+    if (recvd >= 12) {
+        const uint32_t* seq_ptr = reinterpret_cast<const uint32_t*>(response_buffer.data() + recvd - 12);
+        sequence_num = ntohl(*seq_ptr);
+        
+        // Извлекаем временную метку из пакета
+        const uint64_t* ts_ptr = reinterpret_cast<const uint64_t*>(response_buffer.data() + recvd - 8);
+        uint64_t packet_timestamp_ns = *ts_ptr;
+        
+        if (current_log_mode == LOG_VERBOSE && packet_timestamp_ns > 0) {
+            auto now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+            double latency_ns = static_cast<double>(now_ns - packet_timestamp_ns);
+            std::cout << COLOR_CYAN << "  [TIMESTAMP] Packet seq=" << sequence_num 
+                      << " wire_time=" << packet_timestamp_ns << " ns"
+                      << " latency=" << std::fixed << std::setprecision(2) 
+                      << latency_ns / 1000.0 << " us" << COLOR_RESET << std::endl;
+        }
+    }
+    
     double age = get_packet_age(kernel_timestamp, user_receive_time);
     log_received_packet(from_ip, ntohs(from_addr.sin_port), recvd, age);
     
-    if (!is_packet_fresh(kernel_timestamp, user_receive_time, g_max_packet_age_ms)) {
-        log_dropped_packet(age);
+    // Проверяем свежесть пакета с учётом последовательности
+    if (!is_packet_fresh(kernel_timestamp, user_receive_time, g_max_packet_age_ms, sequence_num)) {
+        if (current_drop_policy == DROP_BY_AGE) {
+            log_dropped_packet(age);
+        } else if (current_drop_policy == DROP_BY_SEQUENCE) {
+            std::cout << COLOR_YELLOW << "[DROPPED] Packet out of sequence (expected " 
+                      << (last_expected_sequence - 1) << ", got " << sequence_num << ")" 
+                      << COLOR_RESET << std::endl;
+        }
         return;
+    }
+    
+    // Если используем кольцевой буфер, сохраняем пакет
+    if (g_use_ring_buffer) {
+        TimestampedPacket ts_packet;
+        ts_packet.data.assign(response_buffer.begin(), response_buffer.begin() + recvd);
+        ts_packet.kernel_timestamp = kernel_timestamp;
+        ts_packet.user_timestamp = user_receive_time;
+        ts_packet.sequence_number = sequence_num;
+        ts_packet.size = recvd;
+        
+        if (!g_packet_ring_buffer.push(ts_packet)) {
+            reset_ring_buffer_if_full();
+            g_packet_ring_buffer.push(ts_packet);
+        }
+        
+        if (current_log_mode == LOG_VERBOSE) {
+            std::cout << COLOR_CYAN << "  [RING] Буфер: " << g_packet_ring_buffer.size() 
+                      << "/" << g_ring_buffer_size << " пакетов" << COLOR_RESET << std::endl;
+        }
     }
     
     std::string dst_ip_str = get_destination_ip(has_to_addr, to_addr);
@@ -1731,6 +1928,18 @@ void limit_timeouts(ProgramConfig& cfg) {
         std::cerr << "Предупреждение: yals_timeout ограничен до 1 мс (было " 
                   << cfg.yals_timeout * 1000 << " мс)" << std::endl;
         cfg.yals_timeout = MAX_TIMEOUT;
+    }
+    
+    // Принудительно уменьшаем select timeout для busy-loop режима
+    if (g_use_busy_loop && g_select_timeout_ms > 0.1) {
+        std::cerr << "Предупреждение: для busy-loop режима select_timeout уменьшен до 0.1 мс" << std::endl;
+        g_select_timeout_ms = 0.1;
+    }
+    
+    // Для PACKET_MMAP минимальный буфер
+    if (current_receiver_mode == RECEIVER_MMAP && g_socket_recv_buffer < 4096) {
+        std::cerr << "Предупреждение: для MMAP режима recv_buffer увеличен до 4096 байт" << std::endl;
+        g_socket_recv_buffer = 4096;
     }
 }
 // <<<BLOCK-z0>>> END
