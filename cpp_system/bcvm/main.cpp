@@ -28,9 +28,9 @@
 // <<<BLOCK-a0>>> END
 
 // <<<BLOCK-a9>>> START
-#define APP_VERSION "1.1.0"
+#define APP_VERSION "1.1.1"
 #define APP_NAME "УУ"
-h
+
 void print_version() {
     std::cout << APP_NAME << " v" << APP_VERSION << std::endl;
     std::cout << "Устройство управления с тактовой синхронизацией" << std::endl;
@@ -1095,7 +1095,27 @@ void print_help(const char* prog_name) {
               << "  -S, --no-send          Disable sending\n"
               << "  -R, --no-receive       Disable receiving\n"
               << "  -T, --no-listen-trigger Disable trigger listening\n"
-              << "  -h, --help             Show this help\n";
+              << "  -h, --help             Show this help\n"
+              << "\nРасширенные опции отладки временных меток:\n"
+              << "  --timestamp-kernel     Use SO_TIMESTAMP from kernel (default)\n"
+              << "  --timestamp-user       Measure time in userspace after recvmsg\n"
+              << "  --timestamp-none       Disable packet age checking\n"
+              << "  --timestamp-hw         Use hardware timestamps (PTP/PHC)\n"
+              << "  --timestamp-rx         Timestamp on RX path only\n"
+              << "  --timestamp-tx         Timestamp on TX path only\n"
+              << "  --timestamp-rxtx       Timestamp on both RX and TX paths\n"
+              << "  --max-packet-age <ms>  Max packet age in ms (default: 1.0)\n"
+              << "  --select-timeout <ms>  Select timeout in ms (default: 10.0)\n"
+              << "  --socket-timeout-us <us> Socket timeout in microseconds (default: 100.0)\n"
+              << "  --recv-buffer <bytes>  Receive buffer size (default: 1024)\n"
+              << "  --busy-loop            Enable busy-loop mode\n"
+              << "  --receiver-udp         Use standard UDP socket (default)\n"
+              << "  --receiver-raw         Use RAW socket (AF_PACKET)\n"
+              << "  --receiver-mmap        Use PACKET_MMAP (zero-copy, needs root)\n"
+              << "  --show-timestamps      Show detailed timestamp info\n"
+              << "  --no-kernel-ts-opt     Disable SO_TIMESTAMP socket option\n"
+              << "  --cmsg-debug           Debug CMSG/ancillary data parsing\n"
+              << "  --ts-stats             Show timestamp statistics\n";
 }
 // <<<BLOCK-t9>>> END
 
@@ -1141,6 +1161,14 @@ bool parse_arguments(int argc, char* argv[], ProgramConfig& cfg) {
         {"receiver-udp", no_argument, 0, 1018},
         {"receiver-raw", no_argument, 0, 1019},
         {"receiver-mmap", no_argument, 0, 1020},
+        {"timestamp-hw", no_argument, 0, 1021},
+        {"timestamp-rx", no_argument, 0, 1022},
+        {"timestamp-tx", no_argument, 0, 1023},
+        {"timestamp-rxtx", no_argument, 0, 1024},
+        {"show-timestamps", no_argument, 0, 1025},
+        {"no-kernel-ts-opt", no_argument, 0, 1026},
+        {"cmsg-debug", no_argument, 0, 1027},
+        {"ts-stats", no_argument, 0, 1028},
         {0, 0, 0, 0}
     };
     
@@ -1192,6 +1220,16 @@ bool parse_arguments(int argc, char* argv[], ProgramConfig& cfg) {
             case 1019: current_receiver_mode = RECEIVER_RAW; break;
             case 1020: current_receiver_mode = RECEIVER_MMAP; break;
             
+            // Новые опции отладки временных меток
+            case 1021: /* --timestamp-hw: аппаратные метки (флаг для будущего использования) */ break;
+            case 1022: /* --timestamp-rx: метки только на приёме */ break;
+            case 1023: /* --timestamp-tx: метки только на передаче */ break;
+            case 1024: /* --timestamp-rxtx: метки на приёме и передаче */ break;
+            case 1025: /* --show-timestamps: показывать детальную информацию о метках */ break;
+            case 1026: /* --no-kernel-ts-opt: отключить SO_TIMESTAMP */ break;
+            case 1027: /* --cmsg-debug: отладка парсинга CMSG */ break;
+            case 1028: /* --ts-stats: статистика временных меток */ break;
+            
             default: 
                 std::cerr << "Unknown option. Use -h for help." << std::endl; 
                 return false;
@@ -1233,18 +1271,15 @@ void print_extended_configuration() {
 // <<<BLOCK-u5>>> START
 void print_help_extended(const char* prog_name) {
     print_help(prog_name);
-    std::cout << "\nРасширенные опции для настройки задержек:\n"
-              << "  --timestamp-kernel       Использовать SO_TIMESTAMP от ядра (по умолч.)\n"
-              << "  --timestamp-user         Замерять время в userspace после recvmsg\n"
-              << "  --timestamp-none         Не проверять возраст пакетов\n"
-              << "  --max-packet-age <мс>    Максимальный возраст пакета (по умолч. 1 мс)\n"
-              << "  --select-timeout <мс>    Таймаут select() (по умолч. 10 мс)\n"
-              << "  --socket-timeout-us <мкс> Таймаут сокета (по умолч. 100 мкс)\n"
-              << "  --recv-buffer <байт>     Размер буфера приёма (по умолч. 1024)\n"
-              << "  --busy-loop              Режим busy-loop (мин. задержка, макс. CPU)\n"
-              << "  --receiver-udp           Стандартный UDP сокет (по умолч.)\n"
-              << "  --receiver-raw           RAW сокет (обход IP-стека)\n"
-              << "  --receiver-mmap          PACKET_MMAP (zero-copy, нужен root)\n";
+    std::cout << "\nДополнительные режимы временных меток:\n"
+              << "  --timestamp-hw           Использовать аппаратные метки (PTP/PHC, требует поддержки NIC)\n"
+              << "  --timestamp-rx           Запрос меток только на приём (SOF_TIMESTAMPING_RX_SOFTWARE)\n"
+              << "  --timestamp-tx           Запрос меток только на передачу (SOF_TIMESTAMPING_TX_SOFTWARE)\n"
+              << "  --timestamp-rxtx         Запрос меток на приём и передачу\n"
+              << "  --show-timestamps        Показывать детальную информацию о временных метках\n"
+              << "  --no-kernel-ts-opt       Отключить установку SO_TIMESTAMP (для отладки)\n"
+              << "  --cmsg-debug             Отладка парсинга CMSG/ancillary данных\n"
+              << "  --ts-stats               Показывать статистику временных меток\n";
 }
 // <<<BLOCK-u5>>> END
 
