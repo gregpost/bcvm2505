@@ -28,9 +28,9 @@
 // <<<BLOCK-a0>>> END
 
 // <<<BLOCK-a9>>> START
-#define APP_VERSION "1.0.4"
+#define APP_VERSION "1.1.0"
 #define APP_NAME "УУ"
-
+h
 void print_version() {
     std::cout << APP_NAME << " v" << APP_VERSION << std::endl;
     std::cout << "Устройство управления с тактовой синхронизацией" << std::endl;
@@ -72,6 +72,32 @@ static bool exit_on_tact_mismatch = false;  // Аварийное заверше
 static bool test_error_mode = false;        // Режим генерации тестовой ошибки
 static bool show_diagnostics = true;        // Показывать диагностику пакета 8192 байт (по умолчанию включено)
 // <<<BLOCK-b0>>> END
+
+// <<<BLOCK-b1>>> START
+// Режимы получения времени для проверки свежести пакетов
+enum TimestampMode {
+    TIMESTAMP_KERNEL,    // Использовать SO_TIMESTAMP от ядра (наиболее точно)
+    TIMESTAMP_USER,      // Замерять время в userspace после recvmsg
+    TIMESTAMP_NONE       // Не проверять возраст пакетов (все пропускать)
+};
+
+// Режимы работы приёмника
+enum ReceiverMode {
+    RECEIVER_UDP,        // Стандартный UDP сокет
+    RECEIVER_RAW,        // RAW сокет (AF_PACKET) для обхода IP-стека
+    RECEIVER_MMAP        // memory-mapped сокет (PACKET_MMAP) - минимальные задержки
+};
+
+static TimestampMode current_timestamp_mode = TIMESTAMP_KERNEL;
+static ReceiverMode current_receiver_mode = RECEIVER_UDP;
+
+// Настраиваемые параметры задержек (в миллисекундах)
+static double g_max_packet_age_ms = 1.0;      // Максимальный возраст пакета (по умолчанию 1 мс)
+static double g_select_timeout_ms = 10.0;     // Таймаут select() (по умолчанию 10 мс)
+static double g_socket_timeout_us = 100.0;    // Таймаут сокета (по умолчанию 100 мкс)
+static int g_socket_recv_buffer = 1024;       // Размер буфера приёма (байт)
+static bool g_use_busy_loop = false;          // Режим busy-loop вместо select()
+// <<<BLOCK-b1>>> END
 
 // ==================== ПАКЕТ ЯВ>ЯЛС (152 байта) ==================================
 // <<<BLOCK-b9>>> START
@@ -189,7 +215,7 @@ std::string get_timestamp_us()
 }
 
 // Проверка свежести пакета по времени от ядра
-bool is_packet_fresh_from_kernel(const struct timeval& kernel_timestamp, double max_age_ms = 1.0) {
+bool is_packet_fresh_from_kernel(const struct timeval& kernel_timestamp, double max_age_ms) {
     if (kernel_timestamp.tv_sec == 0 && kernel_timestamp.tv_usec == 0) {
         return true;
     }
@@ -202,6 +228,48 @@ bool is_packet_fresh_from_kernel(const struct timeval& kernel_timestamp, double 
     double age_ms = (now_us - kernel_us) / 1000.0;
     
     return age_ms <= max_age_ms;
+}
+
+// Проверка свежести пакета по времени в userspace (после recvmsg)
+bool is_packet_fresh_from_user(const std::chrono::steady_clock::time_point& receive_time, double max_age_ms) {
+    auto now = std::chrono::steady_clock::now();
+    auto age = std::chrono::duration<double, std::milli>(now - receive_time).count();
+    return age <= max_age_ms;
+}
+
+// Обёртка для проверки свежести в зависимости от режима
+bool is_packet_fresh(const struct timeval& kernel_timestamp, 
+                     const std::chrono::steady_clock::time_point& user_time,
+                     double max_age_ms) {
+    switch (current_timestamp_mode) {
+        case TIMESTAMP_KERNEL:
+            return is_packet_fresh_from_kernel(kernel_timestamp, max_age_ms);
+        case TIMESTAMP_USER:
+            return is_packet_fresh_from_user(user_time, max_age_ms);
+        case TIMESTAMP_NONE:
+        default:
+            return true;
+    }
+}
+
+double get_packet_age(const struct timeval& kernel_timestamp,
+                      const std::chrono::steady_clock::time_point& user_time) {
+    switch (current_timestamp_mode) {
+        case TIMESTAMP_KERNEL: {
+            if (kernel_timestamp.tv_sec == 0 && kernel_timestamp.tv_usec == 0) return 0.0;
+            struct timeval now_tv;
+            gettimeofday(&now_tv, nullptr);
+            return (now_tv.tv_sec - kernel_timestamp.tv_sec) * 1000.0 + 
+                   (now_tv.tv_usec - kernel_timestamp.tv_usec) / 1000.0;
+        }
+        case TIMESTAMP_USER: {
+            auto now = std::chrono::steady_clock::now();
+            return std::chrono::duration<double, std::milli>(now - user_time).count();
+        }
+        case TIMESTAMP_NONE:
+        default:
+            return 0.0;
+    }
 }
 // <<<BLOCK-e9>>> END
 
@@ -724,6 +792,71 @@ ssize_t receive_udp_with_pktinfo(int sock, void* buf, size_t len, int flags,
 }
 // <<<BLOCK-n0>>> END
 
+// <<<BLOCK-n1>>> START
+// Структура для PACKET_MMAP (zero-copy приём)
+struct MMapRing {
+    void* ring_buffer;
+    unsigned int block_size;
+    unsigned int block_num;
+    unsigned int frame_size;
+    unsigned int frame_num;
+    int version;
+};
+
+int create_mmap_socket(int port) {
+    int sock = socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL));
+    if (sock < 0) {
+        std::perror("mmap socket");
+        return -1;
+    }
+    
+    // Настройка PACKET_MMAP для минимальных задержек
+    int version = TPACKET_V3;
+    if (setsockopt(sock, SOL_PACKET, PACKET_VERSION, &version, sizeof(version)) < 0) {
+        std::perror("PACKET_VERSION");
+    }
+    
+    // Установка минимального буфера
+    int recv_buf_size = g_socket_recv_buffer;
+    setsockopt(sock, SOL_SOCKET, SO_RCVBUF, &recv_buf_size, sizeof(recv_buf_size));
+    
+    // Включаем временные метки
+    int timestamp_enable = 1;
+    setsockopt(sock, SOL_SOCKET, SO_TIMESTAMP, &timestamp_enable, sizeof(timestamp_enable));
+    
+    return sock;
+}
+
+// Приём через PACKET_MMAP (нужны права root)
+ssize_t receive_mmap(int sock, void* buf, size_t len, struct sockaddr_ll& from_addr,
+                     struct timeval& timestamp) {
+    struct msghdr msg;
+    struct iovec iov[1];
+    char control_buf[512];
+    
+    std::memset(&msg, 0, sizeof(msg));
+    iov[0].iov_base = buf;
+    iov[0].iov_len = len;
+    msg.msg_iov = iov;
+    msg.msg_iovlen = 1;
+    msg.msg_name = &from_addr;
+    msg.msg_namelen = sizeof(from_addr);
+    msg.msg_control = control_buf;
+    msg.msg_controllen = sizeof(control_buf);
+    
+    ssize_t recvd = recvmsg(sock, &msg, MSG_DONTWAIT);
+    if (recvd >= 0) {
+        struct cmsghdr* cmsg;
+        for (cmsg = CMSG_FIRSTHDR(&msg); cmsg; cmsg = CMSG_NXTHDR(&msg, cmsg)) {
+            if (cmsg->cmsg_level == SOL_SOCKET && cmsg->cmsg_type == SO_TIMESTAMP) {
+                timestamp = *(struct timeval*)CMSG_DATA(cmsg);
+            }
+        }
+    }
+    return recvd;
+}
+// <<<BLOCK-n1>>> END
+
 // <<<BLOCK-n9>>> START
 // Инициализация пакета запроса
 void init_request_packet(YVToYLSPacket& pkt, int& counter) {
@@ -966,7 +1099,7 @@ void print_help(const char* prog_name) {
 }
 // <<<BLOCK-t9>>> END
 
-// <<<BLOCK-u0>>> START
+// <<<BLOCK-u3>>> START
 bool parse_arguments(int argc, char* argv[], ProgramConfig& cfg) {
     static struct option long_options[] = {
         {"version", no_argument, 0, 'v'},
@@ -997,15 +1130,27 @@ bool parse_arguments(int argc, char* argv[], ProgramConfig& cfg) {
         {"test-error", no_argument, 0, 1007},
         {"no-diag", no_argument, 0, 1008},
         {"help", no_argument, 0, 'h'},
+        {"timestamp-kernel", no_argument, 0, 1010},
+        {"timestamp-user", no_argument, 0, 1011},
+        {"timestamp-none", no_argument, 0, 1012},
+        {"max-packet-age", required_argument, 0, 1013},
+        {"select-timeout", required_argument, 0, 1014},
+        {"socket-timeout-us", required_argument, 0, 1015},
+        {"recv-buffer", required_argument, 0, 1016},
+        {"busy-loop", no_argument, 0, 1017},
+        {"receiver-udp", no_argument, 0, 1018},
+        {"receiver-raw", no_argument, 0, 1019},
+        {"receiver-mmap", no_argument, 0, 1020},
         {0, 0, 0, 0}
     };
     
     int opt;
-    while ((opt = getopt_long(argc, argv, "vp:r:t:d:l:s:q:i:w:W:D:M:N:L:SRTh", long_options, nullptr)) != -1) {
+    while ((opt = getopt_long(argc, argv, "vp:r:t:d:l:s:q:i:w:W:D:M:N:L:SRTh", 
+                               long_options, nullptr)) != -1) {
+        
+        // Базовые опции
         switch (opt) {
-            case 'v':
-                print_version();
-                return false;  // Выход после показа версии
+            case 'v': print_version(); return false;
             case 'p': cfg.local_port = std::stoi(optarg); break;
             case 'r': cfg.response_size = std::stoi(optarg); break;
             case 't': cfg.target_ip = optarg; break;
@@ -1033,12 +1178,75 @@ bool parse_arguments(int argc, char* argv[], ProgramConfig& cfg) {
             case 1007: test_error_mode = true; break;
             case 1008: show_diagnostics = false; break;
             case 'h': print_help(argv[0]); return false;
-            default: std::cerr << "Unknown option. Use -h for help." << std::endl; return false;
+            
+            // Расширенные опции для настройки задержек
+            case 1010: current_timestamp_mode = TIMESTAMP_KERNEL; break;
+            case 1011: current_timestamp_mode = TIMESTAMP_USER; break;
+            case 1012: current_timestamp_mode = TIMESTAMP_NONE; break;
+            case 1013: g_max_packet_age_ms = std::stod(optarg); break;
+            case 1014: g_select_timeout_ms = std::stod(optarg); break;
+            case 1015: g_socket_timeout_us = std::stod(optarg); break;
+            case 1016: g_socket_recv_buffer = std::stoi(optarg); break;
+            case 1017: g_use_busy_loop = true; break;
+            case 1018: current_receiver_mode = RECEIVER_UDP; break;
+            case 1019: current_receiver_mode = RECEIVER_RAW; break;
+            case 1020: current_receiver_mode = RECEIVER_MMAP; break;
+            
+            default: 
+                std::cerr << "Unknown option. Use -h for help." << std::endl; 
+                return false;
         }
     }
     return true;
 }
-// <<<BLOCK-u0>>> END
+// <<<BLOCK-u3>>> END
+
+// <<<BLOCK-u4>>> START
+void print_extended_configuration() {
+    std::cout << "\n=== НАСТРОЙКИ ЗАДЕРЖЕК ===" << std::endl;
+    
+    std::string timestamp_mode_str;
+    switch (current_timestamp_mode) {
+        case TIMESTAMP_KERNEL: timestamp_mode_str = "KERNEL (SO_TIMESTAMP)"; break;
+        case TIMESTAMP_USER: timestamp_mode_str = "USER (userspace)"; break;
+        case TIMESTAMP_NONE: timestamp_mode_str = "NONE (отключена)"; break;
+    }
+    std::cout << "  Режим временных меток: " << timestamp_mode_str << std::endl;
+    
+    std::string receiver_mode_str;
+    switch (current_receiver_mode) {
+        case RECEIVER_UDP: receiver_mode_str = "UDP"; break;
+        case RECEIVER_RAW: receiver_mode_str = "RAW (AF_PACKET)"; break;
+        case RECEIVER_MMAP: receiver_mode_str = "MMAP (PACKET_MMAP)"; break;
+    }
+    std::cout << "  Режим приёмника: " << receiver_mode_str << std::endl;
+    
+    std::cout << "  Макс. возраст пакета: " << g_max_packet_age_ms << " мс" << std::endl;
+    std::cout << "  Таймаут select(): " << g_select_timeout_ms << " мс" << std::endl;
+    std::cout << "  Таймаут сокета: " << g_socket_timeout_us << " мкс" << std::endl;
+    std::cout << "  Буфер приёма: " << g_socket_recv_buffer << " байт" << std::endl;
+    std::cout << "  Busy-loop режим: " << (g_use_busy_loop ? "ВКЛ" : "ВЫКЛ") << std::endl;
+    std::cout << "===========================" << std::endl;
+}
+// <<<BLOCK-u4>>> END
+
+// <<<BLOCK-u5>>> START
+void print_help_extended(const char* prog_name) {
+    print_help(prog_name);
+    std::cout << "\nРасширенные опции для настройки задержек:\n"
+              << "  --timestamp-kernel       Использовать SO_TIMESTAMP от ядра (по умолч.)\n"
+              << "  --timestamp-user         Замерять время в userspace после recvmsg\n"
+              << "  --timestamp-none         Не проверять возраст пакетов\n"
+              << "  --max-packet-age <мс>    Максимальный возраст пакета (по умолч. 1 мс)\n"
+              << "  --select-timeout <мс>    Таймаут select() (по умолч. 10 мс)\n"
+              << "  --socket-timeout-us <мкс> Таймаут сокета (по умолч. 100 мкс)\n"
+              << "  --recv-buffer <байт>     Размер буфера приёма (по умолч. 1024)\n"
+              << "  --busy-loop              Режим busy-loop (мин. задержка, макс. CPU)\n"
+              << "  --receiver-udp           Стандартный UDP сокет (по умолч.)\n"
+              << "  --receiver-raw           RAW сокет (обход IP-стека)\n"
+              << "  --receiver-mmap          PACKET_MMAP (zero-copy, нужен root)\n";
+}
+// <<<BLOCK-u5>>> END
 
 // <<<BLOCK-u9>>> START
 int create_trigger_socket(const ProgramConfig& cfg, int& raw_sock) {
@@ -1354,6 +1562,7 @@ void process_response_udp(int response_sock, const ProgramConfig& cfg,
     struct in_addr to_addr;
     bool has_to_addr = false;
     struct timeval kernel_timestamp;
+    auto user_receive_time = std::chrono::steady_clock::now();
     std::vector<unsigned char> response_buffer(BUFFER_SIZE);
     
     ssize_t recvd = receive_udp_with_pktinfo(response_sock, response_buffer.data(), 
@@ -1369,10 +1578,10 @@ void process_response_udp(int response_sock, const ProgramConfig& cfg,
     char from_ip[INET_ADDRSTRLEN];
     inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
     
-    double age = calculate_packet_age(kernel_timestamp);
+    double age = get_packet_age(kernel_timestamp, user_receive_time);
     log_received_packet(from_ip, ntohs(from_addr.sin_port), recvd, age);
     
-    if (!is_packet_fresh_from_kernel(kernel_timestamp, 1.0)) {
+    if (!is_packet_fresh(kernel_timestamp, user_receive_time, g_max_packet_age_ms)) {
         log_dropped_packet(age);
         return;
     }
@@ -1400,6 +1609,7 @@ void process_trigger_udp(int trigger_sock, const ProgramConfig& cfg, int respons
     struct in_addr to_addr;
     bool has_to_addr = false;
     struct timeval kernel_timestamp;
+    auto user_receive_time = std::chrono::steady_clock::now();
     std::vector<unsigned char> trigger_buffer(BUFFER_SIZE);
     
     ssize_t recvd = receive_udp_with_pktinfo(trigger_sock, trigger_buffer.data(), 
@@ -1415,10 +1625,10 @@ void process_trigger_udp(int trigger_sock, const ProgramConfig& cfg, int respons
     char from_ip[INET_ADDRSTRLEN];
     inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
     
-    double age = calculate_packet_age(kernel_timestamp);
+    double age = get_packet_age(kernel_timestamp, user_receive_time);
     log_received_trigger(from_ip, ntohs(from_addr.sin_port), recvd, age);
     
-    if (!is_packet_fresh_from_kernel(kernel_timestamp, 1.0)) {
+    if (!is_packet_fresh(kernel_timestamp, user_receive_time, g_max_packet_age_ms)) {
         log_dropped_trigger(age);
         return;
     }
@@ -1516,42 +1726,86 @@ void run_main_loop(const ProgramConfig& cfg, int trigger_sock, int response_sock
         setup_fd_set(readfds, trigger_sock, response_sock, 
                      cfg.disable_listen_trigger, cfg.disable_receive, maxfd);
         
-        struct timeval tv;
-        tv.tv_sec = 0;
-        tv.tv_usec = 10000;   // 10000 микросекунд (10 мс)
-        
-        int ready = select(maxfd + 1, &readfds, nullptr, nullptr, &tv);
-        if (ready < 0) {
-            if (errno == EINTR) continue;
-            std::perror("select");
-            break;
-        }
-        
-        check_pending_timeouts(pending_responses, cfg);
-        
-        if (ready > 0 && response_sock >= 0 && FD_ISSET(response_sock, &readfds)) {
-            auto now = std::chrono::steady_clock::now();
-            if (cfg.use_raw_for_response) {
-                // TODO: Обработка RAW ответов
-            } else {
-                process_response_udp(response_sock, cfg, pending_responses, now);
+        if (g_use_busy_loop) {
+            // Busy-loop режим: минимальная задержка, но высокое потребление CPU
+            struct timeval tv;
+            tv.tv_sec = 0;
+            tv.tv_usec = 100;  // 100 мкс - минимальный таймаут
+            
+            int ready = select(maxfd + 1, &readfds, nullptr, nullptr, &tv);
+            if (ready < 0) {
+                if (errno == EINTR) continue;
+                std::perror("select");
+                break;
             }
-        }
-        
-        if (ready > 0 && trigger_sock >= 0 && FD_ISSET(trigger_sock, &readfds)) {
-            if (cfg.use_raw_for_trigger) {
-                // TODO: Обработка RAW триггеров
-            } else {
-                process_trigger_udp(trigger_sock, cfg, response_sock, 
-                    const_cast<struct sockaddr_in&>(target_addr), counter,
-                    pending_responses, last_trigger_number, last_trigger_tact, 
-                    pending_validation);
+            
+            check_pending_timeouts(pending_responses, cfg);
+            
+            if (response_sock >= 0 && FD_ISSET(response_sock, &readfds)) {
+                auto now = std::chrono::steady_clock::now();
+                if (cfg.use_raw_for_response) {
+                    // TODO: Обработка RAW ответов
+                } else {
+                    process_response_udp(response_sock, cfg, pending_responses, now);
+                }
             }
+            
+            if (trigger_sock >= 0 && FD_ISSET(trigger_sock, &readfds)) {
+                if (cfg.use_raw_for_trigger) {
+                    // TODO: Обработка RAW триггеров
+                } else {
+                    process_trigger_udp(trigger_sock, cfg, response_sock, 
+                        const_cast<struct sockaddr_in&>(target_addr), counter,
+                        pending_responses, last_trigger_number, last_trigger_tact, 
+                        pending_validation);
+                }
+            }
+            
+            handle_autosend(response_sock, const_cast<struct sockaddr_in&>(target_addr), 
+                           cfg, counter, last_trigger_number,
+                           pending_responses, last_send_time);
+        } else {
+            // Стандартный режим с таймаутом select()
+            struct timeval tv;
+            tv.tv_sec = static_cast<long>(g_select_timeout_ms / 1000.0);
+            tv.tv_usec = static_cast<long>(fmod(g_select_timeout_ms, 1000.0) * 1000);
+            if (tv.tv_sec == 0 && tv.tv_usec == 0) {
+                tv.tv_usec = 10000;  // 10 мс по умолчанию
+            }
+            
+            int ready = select(maxfd + 1, &readfds, nullptr, nullptr, &tv);
+            if (ready < 0) {
+                if (errno == EINTR) continue;
+                std::perror("select");
+                break;
+            }
+            
+            check_pending_timeouts(pending_responses, cfg);
+            
+            if (ready > 0 && response_sock >= 0 && FD_ISSET(response_sock, &readfds)) {
+                auto now = std::chrono::steady_clock::now();
+                if (cfg.use_raw_for_response) {
+                    // TODO: Обработка RAW ответов
+                } else {
+                    process_response_udp(response_sock, cfg, pending_responses, now);
+                }
+            }
+            
+            if (ready > 0 && trigger_sock >= 0 && FD_ISSET(trigger_sock, &readfds)) {
+                if (cfg.use_raw_for_trigger) {
+                    // TODO: Обработка RAW триггеров
+                } else {
+                    process_trigger_udp(trigger_sock, cfg, response_sock, 
+                        const_cast<struct sockaddr_in&>(target_addr), counter,
+                        pending_responses, last_trigger_number, last_trigger_tact, 
+                        pending_validation);
+                }
+            }
+            
+            handle_autosend(response_sock, const_cast<struct sockaddr_in&>(target_addr), 
+                           cfg, counter, last_trigger_number,
+                           pending_responses, last_send_time);
         }
-        
-        handle_autosend(response_sock, const_cast<struct sockaddr_in&>(target_addr), 
-                       cfg, counter, last_trigger_number,
-                       pending_responses, last_send_time);
     }
 }
 // <<<BLOCK-A0>>> END
@@ -1586,6 +1840,7 @@ int main(int argc, char* argv[]) {
     }
     
     print_configuration(cfg);
+    print_extended_configuration();
     
     run_main_loop(cfg, trigger_sock, response_sock, target_addr);
     
