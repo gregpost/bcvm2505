@@ -28,7 +28,7 @@
 // <<<BLOCK-a0>>> END
 
 // <<<BLOCK-a9>>> START
-#define APP_VERSION "1.2.0"
+#define APP_VERSION "1.3.1"
 #define APP_NAME "УУ"
 
 void print_version() {
@@ -43,7 +43,8 @@ void print_version() {
 // Режимы вывода логов
 enum LogMode {
     LOG_VERBOSE,
-    LOG_TSHARK
+    LOG_TSHARK,
+    LOG_NONE      // Полное отключение логов
 };
 static LogMode current_log_mode = LOG_VERBOSE;
 
@@ -197,6 +198,7 @@ void signal_handler(int sig)
 // <<<BLOCK-e0>>> START
 std::string get_timestamp_ms()
 {
+    if (current_log_mode == LOG_NONE) return "";
     auto now = std::chrono::system_clock::now();
     auto now_time_t = std::chrono::system_clock::to_time_t(now);
     auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -214,6 +216,7 @@ std::string get_timestamp_ms()
 // <<<BLOCK-e9>>> START
 std::string get_timestamp_us()
 {
+    if (current_log_mode == LOG_NONE) return "";
     auto now = std::chrono::system_clock::now();
     auto duration = now.time_since_epoch();
     auto micros = std::chrono::duration_cast<std::chrono::microseconds>(duration).count();
@@ -314,6 +317,7 @@ void print_tshark_log(const std::string& timestamp, const std::string& src_ip, i
                       const std::string& dst_ip, int dst_port, const std::string& protocol,
                       int length, const std::string& info)
 {
+    if (current_log_mode == LOG_NONE) return;
     // Определяем цвет в зависимости от протокола
     std::string color = COLOR_RESET;
     if (protocol == "TRIGGER") {
@@ -402,28 +406,30 @@ void run_validation()
         }
     }
     
-    // Вывод результата
-    if (all_ok && (last_trigger_tact != 0 || last_resp_tact != 0)) {
-        std::cout << std::endl;
-        std::cout << COLOR_GREEN << COLOR_BOLD;
-        std::cout << "=== ВАЛИДАЦИЯ: OK ===" << std::endl;
-        std::cout << COLOR_RESET;
-        std::cout << std::endl;
-    } else if (!errors.empty()) {
-        std::cout << std::endl;
-        std::cout << COLOR_RED << COLOR_BOLD;
-        std::cout << "=== ВАЛИДАЦИЯ: ОШИБКИ ===" << std::endl;
-        for (const auto& err : errors) {
-            std::cout << "  " << err << std::endl;
-        }
-        std::cout << COLOR_RESET;
-        std::cout << std::endl;
-        
-        if (exit_on_tact_mismatch) {
-            std::cout << COLOR_RED << COLOR_BOLD
-                      << "АВАРИЙНОЕ ЗАВЕРШЕНИЕ!"
-                      << COLOR_RESET << std::endl;
-            exit(1);
+    // Вывод результата (только если логи не отключены)
+    if (current_log_mode != LOG_NONE) {
+        if (all_ok && (last_trigger_tact != 0 || last_resp_tact != 0)) {
+            std::cout << std::endl;
+            std::cout << COLOR_GREEN << COLOR_BOLD;
+            std::cout << "=== ВАЛИДАЦИЯ: OK ===" << std::endl;
+            std::cout << COLOR_RESET;
+            std::cout << std::endl;
+        } else if (!errors.empty()) {
+            std::cout << std::endl;
+            std::cout << COLOR_RED << COLOR_BOLD;
+            std::cout << "=== ВАЛИДАЦИЯ: ОШИБКИ ===" << std::endl;
+            for (const auto& err : errors) {
+                std::cout << "  " << err << std::endl;
+            }
+            std::cout << COLOR_RESET;
+            std::cout << std::endl;
+            
+            if (exit_on_tact_mismatch) {
+                std::cout << COLOR_RED << COLOR_BOLD
+                          << "АВАРИЙНОЕ ЗАВЕРШЕНИЕ!"
+                          << COLOR_RESET << std::endl;
+                exit(1);
+            }
         }
     }
     
@@ -589,6 +595,7 @@ void print_tshark_response(const std::string& src_ip, int src_port,
 
 // <<<BLOCK-k0>>> START
 void print_field_diagnostics(const YLSToYVPacket& pkt, const ResponseFieldOffsets& offsets) {
+    if (current_log_mode == LOG_NONE) return;
     std::cout << COLOR_YELLOW << COLOR_BOLD;
     std::cout << "=== ДИАГНОСТИКА СТРУКТУРЫ ПАКЕТА 8192 БАЙТ ===" << std::endl;
     
@@ -630,6 +637,7 @@ void print_field_diagnostics(const YLSToYVPacket& pkt, const ResponseFieldOffset
 // <<<BLOCK-k9>>> START
 void print_tact_search_diagnostics(const YLSToYVPacket& pkt, const ResponseFieldOffsets& offsets,
                                    const ExtractedTacts& tacts, const uint8_t* raw) {
+    if (current_log_mode == LOG_NONE) return;
     std::cout << "\nПоиск такта в разных местах пакета:" << std::endl;
     std::cout << "  counter (байты " << offsets.offset_counter << "-" << (offsets.offset_counter + 3) << "): 0x" 
               << std::hex << std::setw(8) << std::setfill('0') << tacts.tact_from_counter 
@@ -671,6 +679,7 @@ void print_tact_search_diagnostics(const YLSToYVPacket& pkt, const ResponseField
 // <<<BLOCK-l0>>> START
 void print_verbose_response(const YLSToYVPacket& pkt, int response_size,
                             uint32_t tact_display, uint32_t actual_tact) {
+    if (current_log_mode == LOG_NONE) return;
     std::cout << "\n";
     std::cout << "=== Response packet (" << response_size << " bytes) ===" << std::endl;
     std::cout << "Tact 0x" << std::hex << std::setw(8) << std::setfill('0') << tact_display 
@@ -704,14 +713,14 @@ void print_response(const YLSToYVPacket& pkt, int response_size,
         print_tshark_response(src_ip, src_port, dst_ip, dst_port, response_size, tacts.actual_tact);
     }
     
-    if (show_diagnostics) {
+    if (show_diagnostics && current_log_mode != LOG_NONE) {
         print_field_diagnostics(pkt, offsets);
         print_tact_search_diagnostics(pkt, offsets, tacts, raw);
     }
     
     if (current_log_mode == LOG_TSHARK) {
         run_validation();
-    } else {
+    } else if (current_log_mode != LOG_NONE) {
         print_verbose_response(pkt, response_size, tact_display, tacts.actual_tact);
     }
 }
@@ -1127,6 +1136,7 @@ void log_request_tshark(const LocalEndpointInfo& local, const TargetInfo& target
 void log_request_verbose(int counter, const LocalEndpointInfo& local, 
                          const TargetInfo& target, int packet_size,
                          const FormattedTact& tact) {
+    if (current_log_mode == LOG_NONE) return;
     std::cout << "\n";
     std::cout << "[" << get_timestamp_ms() << "] Request #" << counter 
               << " (" << tact.string << ")"
@@ -1210,6 +1220,7 @@ void print_help(const char* prog_name) {
               << "Options:\n"
               << "  -v, --version          Show version information\n"
               << "  --tshark-log           Enable tshark-style compact logging\n"
+              << "  --no-log               Disable all logging (no UART output)\n"
               << "  --exit-on-error        Exit immediately when tact mismatch detected\n"
               << "  --test-error           Generate test error\n"
               << "  --no-diag              Hide diagnostics\n"
@@ -1289,6 +1300,7 @@ bool parse_arguments(int argc, char* argv[], ProgramConfig& cfg) {
         {"exit-on-error", no_argument, 0, 1006},
         {"test-error", no_argument, 0, 1007},
         {"no-diag", no_argument, 0, 1008},
+        {"no-log", no_argument, 0, 1040},           // Новая опция для отключения логов
         {"help", no_argument, 0, 'h'},
         {"timestamp-kernel", no_argument, 0, 1010},
         {"timestamp-user", no_argument, 0, 1011},
@@ -1343,6 +1355,7 @@ bool parse_arguments(int argc, char* argv[], ProgramConfig& cfg) {
             case 1006: exit_on_tact_mismatch = true; break;
             case 1007: test_error_mode = true; break;
             case 1008: show_diagnostics = false; break;
+            case 1040: current_log_mode = LOG_NONE; break;          // Новая опция
             case 'h': print_help(argv[0]); return false;
             
             // Расширенные опции для настройки задержек
@@ -1561,6 +1574,20 @@ void setup_fd_set(fd_set& readfds, int trigger_sock, int response_sock,
 // Проверка таймаутов ожидающих ответов (вызывается после select)
 void check_pending_timeouts(std::vector<PendingRequest>& pending_responses, 
                             const ProgramConfig& cfg) {
+    if (current_log_mode == LOG_NONE) {
+        // В режиме без логов просто удаляем просроченные запросы без вывода
+        auto now = std::chrono::steady_clock::now();
+        for (auto it = pending_responses.begin(); it != pending_responses.end(); ) {
+            double elapsed = std::chrono::duration<double>(now - it->send_time).count();
+            if (elapsed >= it->timeout) {
+                it = pending_responses.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        return;
+    }
+    
     auto now = std::chrono::steady_clock::now();
     
     for (auto it = pending_responses.begin(); it != pending_responses.end(); ) {
@@ -1578,7 +1605,6 @@ void check_pending_timeouts(std::vector<PendingRequest>& pending_responses,
 }
 // <<<BLOCK-w9>>> END
 
-
 // <<<BLOCK-x1>>> START
 double calculate_packet_age(const struct timeval& kernel_timestamp) {
     if (kernel_timestamp.tv_sec == 0 && kernel_timestamp.tv_usec == 0) {
@@ -1591,12 +1617,14 @@ double calculate_packet_age(const struct timeval& kernel_timestamp) {
 }
 
 void log_received_packet(const char* from_ip, int from_port, ssize_t size, double age) {
+    if (current_log_mode == LOG_NONE) return;
     std::cout << COLOR_CYAN << "[RECV] от " << from_ip << ":" << from_port
               << " размер=" << size << " байт, возраст=" << std::fixed << std::setprecision(3) 
               << age << " мс" << COLOR_RESET << std::endl;
 }
 
 void log_dropped_packet(double age) {
+    if (current_log_mode == LOG_NONE) return;
     std::cout << COLOR_YELLOW << "[DROPPED] Response packet too old (" 
               << std::fixed << std::setprecision(2) << age << " ms), ignoring..." 
               << COLOR_RESET << std::endl;
@@ -2083,13 +2111,18 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     
-    print_configuration(cfg);
-    print_extended_configuration();
+    // Выводим конфигурацию только если логи не отключены
+    if (current_log_mode != LOG_NONE) {
+        print_configuration(cfg);
+        print_extended_configuration();
+    }
     
     run_main_loop(cfg, trigger_sock, response_sock, target_addr);
     
     cleanup_sockets(trigger_sock, response_sock, raw_sock);
-    std::cout << APP_NAME << " остановлено." << std::endl;
+    if (current_log_mode != LOG_NONE) {
+        std::cout << APP_NAME << " остановлено." << std::endl;
+    }
     return 0;
 }
 // <<<BLOCK-A9>>> END
