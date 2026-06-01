@@ -7,7 +7,7 @@
 #include <signal.h>                 // signal, sig_atomic_t, SIGINT, SIGTERM
 #include <sys/socket.h>             // socket, bind, sendto, recvfrom, setsockopt, SOL_SOCKET, SO_RCVBUF
 #include <unistd.h>                 // close
-#include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, snprintf
+#include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose
 #include <poll.h>                   // pollfd, poll, POLLIN
 
 #define BUFFER_SIZE 65536
@@ -48,14 +48,11 @@ void fill_response_packet(struct YVToYLSPacket* pkt, uint32_t trigger_tact, uint
     pkt->trigger_number = htonl(trigger_tact);
 }
 
-static void log_bytes(FILE* out, const char* direction, const char* ip, uint16_t port,
-                      ssize_t size, const uint8_t* data, int byte_count) {
-    fprintf(out, "%s %zd-byte packet from %s:%u, bytes[0-%d]=",
-            direction, size, ip, port, byte_count - 1);
-    int i;
-    for (i = 0; i < byte_count; i++) {
-        fprintf(out, "%u%s", data[i], (i < byte_count - 1) ? " " : "\n");
-    }
+static inline void log_bytes(FILE* out, uint16_t size, const uint8_t* data) {
+    fprintf(out, "%04u: %03u %03u %03u %03u %03u %03u %03u %03u %03u %03u %03u\n",
+            size, data[0], data[1], data[2], data[3], data[4],
+            data[5], data[6], data[7], data[8], data[9], data[10]);
+    fflush(out);
 }
 
 int main(int argc, char* argv[]) {
@@ -64,11 +61,12 @@ int main(int argc, char* argv[]) {
         if (strcmp(argv[i], "--no-log") == 0) {
             enable_log = 0;
         } else if (strcmp(argv[i], "--log-file") == 0 && i + 1 < argc) {
-            log_file = fopen(argv[i + 1], "w");
+            log_file = fopen(argv[i + 1], "a");
             if (!log_file) {
                 fprintf(stderr, "Cannot open log file: %s\n", argv[i + 1]);
                 return 1;
             }
+            setvbuf(log_file, NULL, _IONBF, 0);
             i++;
         }
     }
@@ -137,20 +135,19 @@ int main(int argc, char* argv[]) {
     
     if (enable_log) {
         FILE* out = log_file ? log_file : stdout;
+        setvbuf(out, NULL, _IONBF, 0);
         fprintf(out, "Listening for triggers on port %d, sending from port %d to %s:%d\n",
                 LOCAL_TRIGGER_PORT, LOCAL_SEND_PORT, TARGET_IP, REMOTE_TARGET_PORT);
-        fprintf(out, "Listening for 8192-byte responses on port %d\n", LOCAL_SEND_PORT);
-        if (log_file) fflush(log_file);
+        fflush(out);
     }
     
     uint32_t trigger_counter = 0;
     uint8_t byte7_value = 0;
     
     while (running) {
-        int ret = poll(fds, 2, 10);
+        int ret = poll(fds, 2, 0);
         
         if (ret < 0) continue;
-        if (ret == 0) continue;
         
         if (fds[0].revents & POLLIN) {
             ssize_t recvd = recvfrom(recv_sock, buffer, sizeof(buffer), 0,
@@ -162,13 +159,8 @@ int main(int argc, char* argv[]) {
             
             if (strcmp(from_ip, TRIGGER_IP) != 0) continue;
             
-            if (recvd >= 100) {
-                if (enable_log) {
-                    FILE* out = log_file ? log_file : stdout;
-                    log_bytes(out, "Received", from_ip, ntohs(from_addr.sin_port),
-                              recvd, buffer, 6);
-                    if (log_file) fflush(log_file);
-                }
+            if (recvd >= 100 && enable_log) {
+                log_bytes(log_file ? log_file : stdout, 100, buffer);
             }
             
             if (recvd < 4) continue;
@@ -182,7 +174,7 @@ int main(int argc, char* argv[]) {
                 if (enable_log) {
                     FILE* out = log_file ? log_file : stdout;
                     fprintf(out, "*** 100th trigger! Setting byte7 to %u ***\n", byte7_value);
-                    if (log_file) fflush(log_file);
+                    fflush(out);
                 }
             }
             
@@ -193,10 +185,7 @@ int main(int argc, char* argv[]) {
                    (struct sockaddr*)&target_addr, sizeof(target_addr));
             
             if (enable_log) {
-                FILE* out = log_file ? log_file : stdout;
-                log_bytes(out, "Sent", TARGET_IP, REMOTE_TARGET_PORT,
-                          sizeof(response_pkt), (const uint8_t*)&response_pkt, 8);
-                if (log_file) fflush(log_file);
+                log_bytes(log_file ? log_file : stdout, 152, (const uint8_t*)&response_pkt);
             }
         }
         
@@ -210,22 +199,11 @@ int main(int argc, char* argv[]) {
             
             if (strcmp(from_ip, TARGET_IP) != 0) continue;
             
-            if (recvd >= 8192) {
-                if (enable_log) {
-                    FILE* out = log_file ? log_file : stdout;
-                    log_bytes(out, "Received", from_ip, ntohs(from_addr.sin_port),
-                              recvd, buffer, 6);
-                    if (log_file) fflush(log_file);
-                }
-            }
-            
-            if (recvd == 152) {
-                if (enable_log) {
-                    FILE* out = log_file ? log_file : stdout;
-                    log_bytes(out, "Received", from_ip, ntohs(from_addr.sin_port),
-                              recvd, buffer, 8);
-                    if (log_file) fflush(log_file);
-                }
+            if (recvd >= 8192 && enable_log) {
+                FILE* out = log_file ? log_file : stdout;
+                log_bytes(out, 8192, buffer);
+                fputc('\n', out);
+                fflush(out);
             }
         }
     }
