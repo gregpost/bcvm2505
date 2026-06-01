@@ -7,7 +7,7 @@
 #include <signal.h>                 // signal, sig_atomic_t, SIGINT, SIGTERM
 #include <sys/socket.h>             // socket, bind, sendto, recvfrom, setsockopt, SOL_SOCKET, SO_RCVBUF
 #include <unistd.h>                 // close
-#include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose
+#include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, snprintf
 #include <poll.h>                   // pollfd, poll, POLLIN
 
 #define BUFFER_SIZE 65536
@@ -46,6 +46,16 @@ void fill_response_packet(struct YVToYLSPacket* pkt, uint32_t trigger_tact, uint
     pkt->yps_mask_BKHO_A = 0xFF;
     pkt->yps_mask[0] = byte7_value;
     pkt->trigger_number = htonl(trigger_tact);
+}
+
+static void log_bytes(FILE* out, const char* direction, const char* ip, uint16_t port,
+                      ssize_t size, const uint8_t* data, int byte_count) {
+    fprintf(out, "%s %zd-byte packet from %s:%u, bytes[0-%d]=",
+            direction, size, ip, port, byte_count - 1);
+    int i;
+    for (i = 0; i < byte_count; i++) {
+        fprintf(out, "%u%s", data[i], (i < byte_count - 1) ? " " : "\n");
+    }
 }
 
 int main(int argc, char* argv[]) {
@@ -153,11 +163,10 @@ int main(int argc, char* argv[]) {
             if (strcmp(from_ip, TRIGGER_IP) != 0) continue;
             
             if (recvd >= 100) {
-                uint32_t value_0_3 = (buffer[0] << 24) | (buffer[1] << 16) | (buffer[2] << 8) | buffer[3];
                 if (enable_log) {
                     FILE* out = log_file ? log_file : stdout;
-                    fprintf(out, "Received trigger from %s:%d, size=%zd, bytes[0-3] = 0x%08x (%u)\n",
-                            from_ip, ntohs(from_addr.sin_port), recvd, value_0_3, value_0_3);
+                    log_bytes(out, "Received", from_ip, ntohs(from_addr.sin_port),
+                              recvd, buffer, 6);
                     if (log_file) fflush(log_file);
                 }
             }
@@ -185,8 +194,8 @@ int main(int argc, char* argv[]) {
             
             if (enable_log) {
                 FILE* out = log_file ? log_file : stdout;
-                fprintf(out, "Sent response to %s:%d, size=%zu, byte7 = %u\n",
-                        TARGET_IP, REMOTE_TARGET_PORT, sizeof(response_pkt), byte7_value);
+                log_bytes(out, "Sent", TARGET_IP, REMOTE_TARGET_PORT,
+                          sizeof(response_pkt), (const uint8_t*)&response_pkt, 8);
                 if (log_file) fflush(log_file);
             }
         }
@@ -199,22 +208,22 @@ int main(int argc, char* argv[]) {
             char from_ip[INET_ADDRSTRLEN];
             inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
             
-            if (recvd >= 8192 && strcmp(from_ip, TARGET_IP) == 0) {
+            if (strcmp(from_ip, TARGET_IP) != 0) continue;
+            
+            if (recvd >= 8192) {
                 if (enable_log) {
                     FILE* out = log_file ? log_file : stdout;
-                    fprintf(out, "Received 8192-byte packet from %s:%d, size=%zd, bytes[0-5]=0x%02x 0x%02x 0x%02x 0x%02x 0x%02x 0x%02x\n",
-                            from_ip, ntohs(from_addr.sin_port), recvd,
-                            buffer[0], buffer[1], buffer[2], buffer[3], buffer[4], buffer[5]);
+                    log_bytes(out, "Received", from_ip, ntohs(from_addr.sin_port),
+                              recvd, buffer, 6);
                     if (log_file) fflush(log_file);
                 }
             }
             
-            if (recvd == 152 && strcmp(from_ip, TARGET_IP) == 0) {
+            if (recvd == 152) {
                 if (enable_log) {
                     FILE* out = log_file ? log_file : stdout;
-                    fprintf(out, "Received 152-byte packet from %s:%d, size=%zd, bytes[0-5]=0x%02x 0x%02x 0x%02x 0x%02x 0x%02x 0x%02x\n",
-                            from_ip, ntohs(from_addr.sin_port), recvd,
-                            buffer[0], buffer[1], buffer[2], buffer[3], buffer[4], buffer[5]);
+                    log_bytes(out, "Received", from_ip, ntohs(from_addr.sin_port),
+                              recvd, buffer, 8);
                     if (log_file) fflush(log_file);
                 }
             }
