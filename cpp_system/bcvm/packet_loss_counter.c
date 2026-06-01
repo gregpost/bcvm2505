@@ -1,7 +1,9 @@
 // packet_loss_counter.c - Counts lost packets by validating sequences in three-line groups
 
 #include <stdio.h>   // fopen, fgets, printf, FILE
-#include <string.h>  // strncmp, strtok
+#include <string.h>  // strncmp
+
+#define MAX_PACKETS 100000
 
 int main(int argc, char *argv[]) {
     if (argc != 2) {
@@ -16,80 +18,49 @@ int main(int argc, char *argv[]) {
     }
 
     char line[256];
-    int expected_id[4] = {0};
-    int has_expected = 0;
-    int step = 0;
-    int valid_packets = 0;
-    int lost_packets = 0;
-    int total_0100 = 0;
+    int ids[MAX_PACKETS];
+    int valid[MAX_PACKETS] = {0};
+    int count = 0;
 
-    while (fgets(line, sizeof(line), file)) {
+    while (fgets(line, sizeof(line), file) && count < MAX_PACKETS) {
         if (line[0] == '\n') continue;
 
         if (strncmp(line, "0100:", 5) == 0) {
-            total_0100++;
-            if (step != 0) {
-                lost_packets++;
-                step = 0;
-                has_expected = 0;
-            }
-            int nums[11];
-            sscanf(line, "0100: %d %d %d %d %d %d %d %d %d %d %d",
-                   &nums[0], &nums[1], &nums[2], &nums[3], &nums[4],
-                   &nums[5], &nums[6], &nums[7], &nums[8], &nums[9], &nums[10]);
-            expected_id[0] = nums[0];
-            expected_id[1] = nums[1];
-            expected_id[2] = nums[2];
-            expected_id[3] = nums[3];
-            has_expected = 1;
-            step = 1;
+            int id0, id1, id2, id3;
+            sscanf(line, "0100: %d %d %d %d", &id0, &id1, &id2, &id3);
+            ids[count] = (id0 << 24) | (id1 << 16) | (id2 << 8) | id3;
+            count++;
         }
-        else if (strncmp(line, "0152:", 5) == 0 && step == 1 && has_expected) {
-            int nums[11];
-            sscanf(line, "0152: %d %d %d %d %d %d %d %d %d %d %d",
-                   &nums[0], &nums[1], &nums[2], &nums[3], &nums[4],
-                   &nums[5], &nums[6], &nums[7], &nums[8], &nums[9], &nums[10]);
-            if (nums[2] == expected_id[0] && nums[3] == expected_id[1] &&
-                nums[4] == expected_id[2] && nums[5] == expected_id[3]) {
-                step = 2;
-            } else {
-                lost_packets++;
-                step = 0;
-                has_expected = 0;
+    }
+
+    rewind(file);
+    int valid_packets = 0;
+    
+    while (fgets(line, sizeof(line), file)) {
+        if (strncmp(line, "8192:", 5) == 0) {
+            int id0, id1, id2, id3;
+            sscanf(line, "8192: %*d %*d %d %d %d %d", &id0, &id1, &id2, &id3);
+            int packet_id = (id0 << 24) | (id1 << 16) | (id2 << 8) | id3;
+            for (int i = 0; i < count; i++) {
+                if (ids[i] == packet_id && !valid[i]) {
+                    valid[i] = 1;
+                    valid_packets++;
+                    break;
+                }
             }
-        }
-        else if (strncmp(line, "8192:", 5) == 0 && step == 2 && has_expected) {
-            int nums[11];
-            sscanf(line, "8192: %d %d %d %d %d %d %d %d %d %d %d",
-                   &nums[0], &nums[1], &nums[2], &nums[3], &nums[4],
-                   &nums[5], &nums[6], &nums[7], &nums[8], &nums[9], &nums[10]);
-            if (nums[2] == expected_id[0] && nums[3] == expected_id[1] &&
-                nums[4] == expected_id[2] && nums[5] == expected_id[3]) {
-                valid_packets++;
-            } else {
-                lost_packets++;
-            }
-            step = 0;
-            has_expected = 0;
-        }
-        else if (step != 0) {
-            lost_packets++;
-            step = 0;
-            has_expected = 0;
         }
     }
 
     fclose(file);
     
-    float duration_sec = (total_0100 - 1) * 0.01f;
+    int lost_packets = count - valid_packets;
+    float duration_sec = (count - 1) * 0.01f;
     if (duration_sec <= 0) duration_sec = 1;
-    
-    int total_packets = valid_packets + lost_packets;
-    float success_rate = (total_packets > 0) ? (valid_packets * 100.0f / total_packets) : 0;
+    float success_rate = (count > 0) ? (valid_packets * 100.0f / count) : 0;
     float valid_per_sec = valid_packets / duration_sec;
     float lost_per_sec = lost_packets / duration_sec;
     
-    printf("Valid 8192 packets: %d\n", valid_packets);
+    printf("Valid packets: %d\n", valid_packets);
     printf("Lost packets: %d\n", lost_packets);
     printf("Success rate: %.2f%%\n", success_rate);
     printf("Valid packets/sec: %.2f\n", valid_per_sec);
