@@ -12,5 +12,5 @@ if(MSVC)
     add_compile_definitions(_WINSOCK_DEPRECATED_NO_WARNINGS)
 endif()
 
-add_executable(main main.c)
-target_link_libraries(main ws2_32)
+add_executable(operator main.c)
+target_link_libraries(operator ws2_32)
