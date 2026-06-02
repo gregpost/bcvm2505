@@ -173,7 +173,6 @@ int main(int argc, char* argv[]) {
                 byte7_value++;
                 if (enable_log) {
                     FILE* out = log_file ? log_file : stdout;
-                    fprintf(out, "*** 100th trigger! Setting byte7 to %u ***\n", byte7_value);
                     fflush(out);
                 }
             }
