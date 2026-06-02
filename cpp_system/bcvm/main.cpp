@@ -25,6 +25,9 @@
 #include <sys/socket.h>                   // socket, bind, sendto, recvmsg, setsockopt, getsockname, close
 #include <thread>                         // std::this_thread::sleep_for
 #include <vector>                         // std::vector
+#include <atomic>                         // std::atomic (ДОБАВИТЬ)
+#include <array>                          // std::array (ДОБАВИТЬ)
+#include <sys/time.h>                     // gettimeofday (ДОБАВИТЬ)
 // <<<BLOCK-a0>>> END
 
 // <<<BLOCK-a9>>> START
