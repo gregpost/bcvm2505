@@ -1,5 +1,5 @@
 // file: main.c
-// UDP trigger handler with dynamic source filtering
+// UDP trigger handler with dynamic source filtering and scheduled start filtering by source IP
 
 #include <arpa/inet.h>              // htonl, ntohl, inet_ntop, inet_pton
 #include <stdint.h>                 // uint8_t, uint16_t, uint32_t, int32_t, int16_t
@@ -30,6 +30,8 @@ static time_t schedule_time = 0;
 static int log_to_console = 0;
 static FILE* log_file = NULL;
 static int freq_interval_us = 0;
+static uint32_t allowed_control_ip = 0;
+static int immediate_start = 0;
 
 void signal_handler(int sig) {
     (void)sig;
@@ -83,6 +85,19 @@ int main(int argc, char* argv[]) {
             if (freq_hz > 0) {
                 freq_interval_us = 1000000 / freq_hz;
             }
+        } else if (strcmp(argv[i], "-c") == 0 && (i + 1) < argc) {
+            char ip_str[16];
+            int last_octet;
+            sscanf(argv[++i], "%15s", ip_str);
+            if (sscanf(ip_str, "%d", &last_octet) == 1 && last_octet >= 0 && last_octet <= 255) {
+                char full_ip[16];
+                snprintf(full_ip, sizeof(full_ip), "192.168.17.%d", last_octet);
+                inet_pton(AF_INET, full_ip, &allowed_control_ip);
+            }
+        } else if (strcmp(argv[i], "-i") == 0) {
+            immediate_start = 1;
+        } else if (strcmp(argv[i], "-s") == 0) {
+            send_enabled = 1;
         }
     }
 
@@ -270,6 +285,8 @@ int main(int argc, char* argv[]) {
                                       (struct sockaddr*)&from_addr, &from_len);
             if (recvd <= 0) continue;
 
+            if (allowed_control_ip != 0 && from_addr.sin_addr.s_addr != allowed_control_ip) continue;
+
             if (recvd >= 4) {
                 uint8_t cmd = buffer[0];
                 uint8_t hour = buffer[1];
@@ -288,20 +305,26 @@ int main(int argc, char* argv[]) {
                     scheduled_start = 0;
                     has_last_pkt = 0;
                 } else if (cmd == 3) {
-                    time_t now = time(NULL);
-                    struct tm* tm_now = localtime(&now);
-                    tm_now->tm_hour = hour;
-                    tm_now->tm_min = minute;
-                    tm_now->tm_sec = second;
-                    schedule_time = mktime(tm_now);
-
-                    if (schedule_time > now) {
-                        scheduled_start = 1;
-                        send_enabled = 0;
-                        if (log_to_console) printf("Scheduled start at %02d:%02d:%02d\n", hour, minute, second);
-                    } else {
+                    if (immediate_start) {
                         send_enabled = 1;
                         scheduled_start = 0;
+                        if (log_to_console) printf("Immediate start activated\n");
+                    } else {
+                        time_t now = time(NULL);
+                        struct tm* tm_now = localtime(&now);
+                        tm_now->tm_hour = hour;
+                        tm_now->tm_min = minute;
+                        tm_now->tm_sec = second;
+                        schedule_time = mktime(tm_now);
+
+                        if (schedule_time > now) {
+                            scheduled_start = 1;
+                            send_enabled = 0;
+                            if (log_to_console) printf("Scheduled start at %02d:%02d:%02d\n", hour, minute, second);
+                        } else {
+                            send_enabled = 1;
+                            scheduled_start = 0;
+                        }
                     }
                     stop_sent = 0;
                     has_last_pkt = 0;
