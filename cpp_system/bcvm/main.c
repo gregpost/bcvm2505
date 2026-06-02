@@ -1,25 +1,26 @@
 // file: main.c
-// Обработка UDP триггеров, ответы и приём пакетов
+// UDP trigger handler with dynamic source filtering
 
-#include <arpa/inet.h>              // htonl, ntohl, ntohs, inet_ntop, inet_pton
+#include <arpa/inet.h>              // htonl, ntohl, inet_ntop, inet_pton
 #include <stdint.h>                 // uint8_t, uint16_t, uint32_t, int32_t, int16_t
 #include <string.h>                 // memset, strcmp
 #include <signal.h>                 // signal, sig_atomic_t, SIGINT, SIGTERM
 #include <sys/socket.h>             // socket, bind, sendto, recvfrom, setsockopt, SOL_SOCKET, SO_RCVBUF
-#include <unistd.h>                 // close
-#include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose
+#include <unistd.h>                 // close, usleep
+#include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf
 #include <poll.h>                   // pollfd, poll, POLLIN
 #include <time.h>                   // time, localtime, tm
 
 #define BUFFER_SIZE 65536
-#define LOCAL_TRIGGER_PORT 100
-#define LOCAL_SEND_PORT 200
-#define REMOTE_TARGET_PORT 101
-#define TARGET_IP "192.168.17.230"
 #define TRIGGER_IP "192.168.17.240"
-#define CONTROL_IP "192.168.17.123"
-#define LOCAL_CONTROL_PORT 22
-#define REMOTE_CONTROL_PORT 33
+#define LOCAL_TRIGGER_PORT 100
+#define REMOTE_TRIGGER_PORT 200
+#define TARGET_IP "192.168.17.230"
+#define LOCAL_TARGET_PORT 200
+#define REMOTE_TARGET_PORT 101
+#define CONTROL_IP "0.0.0.0"
+#define LOCAL_CONTROL_PORT 4000
+#define REMOTE_CONTROL_PORT 5000
 #define PAYLOAD_SIZE 152
 
 static volatile sig_atomic_t running = 1;
@@ -28,6 +29,7 @@ static volatile sig_atomic_t scheduled_start = 0;
 static time_t schedule_time = 0;
 static int log_to_console = 0;
 static FILE* log_file = NULL;
+static int freq_interval_us = 0;
 
 void signal_handler(int sig) {
     (void)sig;
@@ -71,65 +73,71 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     setvbuf(log_file, NULL, _IONBF, 0);
-    
+
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--log-console") == 0) {
             log_to_console = 1;
+        } else if (strcmp(argv[i], "-f") == 0 && (i + 1) < argc) {
+            int freq_hz = 0;
+            sscanf(argv[++i], "%d", &freq_hz);
+            if (freq_hz > 0) {
+                freq_interval_us = 1000000 / freq_hz;
+            }
         }
     }
-    
+
     signal(SIGINT, signal_handler);
     signal(SIGTERM, signal_handler);
-    
+
     int recv_sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (recv_sock < 0) {
         fprintf(stderr, "recv socket() failed\n");
         return 1;
     }
-    
+
     int rcvbuf = 1024 * 1024;
     setsockopt(recv_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
-    
+
     struct sockaddr_in trigger_addr;
     memset(&trigger_addr, 0, sizeof(trigger_addr));
     trigger_addr.sin_family = AF_INET;
     trigger_addr.sin_port = htons(LOCAL_TRIGGER_PORT);
     trigger_addr.sin_addr.s_addr = INADDR_ANY;
-    
+
     if (bind(recv_sock, (struct sockaddr*)&trigger_addr, sizeof(trigger_addr)) < 0) {
         fprintf(stderr, "bind() failed on port %d\n", LOCAL_TRIGGER_PORT);
         close(recv_sock);
         return 1;
     }
-    
+
     int send_sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (send_sock < 0) {
         fprintf(stderr, "send socket() failed\n");
         close(recv_sock);
         return 1;
     }
-    
+
     setsockopt(send_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
-    
-    struct sockaddr_in send_addr;
-    memset(&send_addr, 0, sizeof(send_addr));
-    send_addr.sin_family = AF_INET;
-    send_addr.sin_port = htons(LOCAL_SEND_PORT);
-    send_addr.sin_addr.s_addr = INADDR_ANY;
-    
-    if (bind(send_sock, (struct sockaddr*)&send_addr, sizeof(send_addr)) < 0) {
-        fprintf(stderr, "bind() failed on port %d\n", LOCAL_SEND_PORT);
+
+    struct sockaddr_in target_addr;
+    memset(&target_addr, 0, sizeof(target_addr));
+    target_addr.sin_family = AF_INET;
+    target_addr.sin_port = htons(LOCAL_TARGET_PORT);
+    target_addr.sin_addr.s_addr = INADDR_ANY;
+
+    if (bind(send_sock, (struct sockaddr*)&target_addr, sizeof(target_addr)) < 0) {
+        fprintf(stderr, "bind() failed on port %d\n", LOCAL_TARGET_PORT);
         close(recv_sock);
         close(send_sock);
         return 1;
     }
-    
-    struct sockaddr_in target_addr;
-    memset(&target_addr, 0, sizeof(target_addr));
-    target_addr.sin_family = AF_INET;
-    target_addr.sin_port = htons(REMOTE_TARGET_PORT);
-    inet_pton(AF_INET, TARGET_IP, &target_addr.sin_addr);
-    
+
+    struct sockaddr_in target_remote_addr;
+    memset(&target_remote_addr, 0, sizeof(target_remote_addr));
+    target_remote_addr.sin_family = AF_INET;
+    target_remote_addr.sin_port = htons(REMOTE_TARGET_PORT);
+    inet_pton(AF_INET, TARGET_IP, &target_remote_addr.sin_addr);
+
     int control_sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (control_sock < 0) {
         fprintf(stderr, "control socket() failed\n");
@@ -137,13 +145,13 @@ int main(int argc, char* argv[]) {
         close(send_sock);
         return 1;
     }
-    
+
     struct sockaddr_in control_addr;
     memset(&control_addr, 0, sizeof(control_addr));
     control_addr.sin_family = AF_INET;
     control_addr.sin_port = htons(LOCAL_CONTROL_PORT);
     control_addr.sin_addr.s_addr = INADDR_ANY;
-    
+
     if (bind(control_sock, (struct sockaddr*)&control_addr, sizeof(control_addr)) < 0) {
         fprintf(stderr, "bind() failed on port %d\n", LOCAL_CONTROL_PORT);
         close(recv_sock);
@@ -151,17 +159,11 @@ int main(int argc, char* argv[]) {
         close(control_sock);
         return 1;
     }
-    
-    struct sockaddr_in control_remote_addr;
-    memset(&control_remote_addr, 0, sizeof(control_remote_addr));
-    control_remote_addr.sin_family = AF_INET;
-    control_remote_addr.sin_port = htons(REMOTE_CONTROL_PORT);
-    inet_pton(AF_INET, CONTROL_IP, &control_remote_addr.sin_addr);
-    
+
     uint8_t buffer[BUFFER_SIZE];
     struct sockaddr_in from_addr;
     socklen_t from_len = sizeof(from_addr);
-    
+
     struct pollfd fds[3];
     fds[0].fd = recv_sock;
     fds[0].events = POLLIN;
@@ -169,18 +171,24 @@ int main(int argc, char* argv[]) {
     fds[1].events = POLLIN;
     fds[2].fd = control_sock;
     fds[2].events = POLLIN;
-    
-    fprintf(log_file, "Listening for triggers on port %d, sending from port %d to %s:%d\n",
-            LOCAL_TRIGGER_PORT, LOCAL_SEND_PORT, TARGET_IP, REMOTE_TARGET_PORT);
+
+    fprintf(log_file, "Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n",
+            TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT,
+            LOCAL_TARGET_PORT, TARGET_IP, REMOTE_TARGET_PORT,
+            LOCAL_CONTROL_PORT);
     if (log_to_console) {
-        printf("Listening for triggers on port %d, sending from port %d to %s:%d\n",
-               LOCAL_TRIGGER_PORT, LOCAL_SEND_PORT, TARGET_IP, REMOTE_TARGET_PORT);
+        printf("Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n",
+               TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT,
+               LOCAL_TARGET_PORT, TARGET_IP, REMOTE_TARGET_PORT,
+               LOCAL_CONTROL_PORT);
     }
-    
+
     uint32_t trigger_counter = 0;
     uint8_t byte7_value = 0;
     int stop_sent = 0;
-    
+    struct YVToYLSPacket last_response_pkt;
+    int has_last_pkt = 0;
+
     while (running) {
         time_t now = time(NULL);
         if (scheduled_start && now >= schedule_time) {
@@ -188,58 +196,65 @@ int main(int argc, char* argv[]) {
             scheduled_start = 0;
             if (log_to_console) printf("Scheduled start activated\n");
         }
-        
+
         int ret = poll(fds, 3, 0);
-        
+
         if (ret < 0) continue;
-        
+
         if (fds[0].revents & POLLIN) {
             ssize_t recvd = recvfrom(recv_sock, buffer, sizeof(buffer), 0,
                                       (struct sockaddr*)&from_addr, &from_len);
             if (recvd <= 0) continue;
-            
+
             char from_ip[INET_ADDRSTRLEN];
             inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
-            
+
             if (strcmp(from_ip, TRIGGER_IP) != 0) continue;
-            
+
             if (recvd >= 100) {
                 log_bytes(log_file, 100, buffer);
                 if (log_to_console) log_bytes(stdout, 100, buffer);
             }
-            
+
             if (recvd < 4) continue;
-            
+
             uint32_t trigger_tact = ntohl(*(uint32_t*)buffer);
-            
+
             trigger_counter++;
-            
+
             if (trigger_counter % 100 == 0) {
                 byte7_value++;
             }
-            
+
             if (send_enabled) {
-                struct YVToYLSPacket response_pkt;
-                fill_response_packet(&response_pkt, trigger_tact, byte7_value);
-                
-                sendto(send_sock, &response_pkt, sizeof(response_pkt), 0,
-                       (struct sockaddr*)&target_addr, sizeof(target_addr));
-                
-                log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&response_pkt);
-                if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&response_pkt);
+                fill_response_packet(&last_response_pkt, trigger_tact, byte7_value);
+                has_last_pkt = 1;
+
+                if (freq_interval_us == 0) {
+                    sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
+                           (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
+
+                    log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+                    if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+                }
             }
         }
-        
+
+        if (send_enabled && freq_interval_us > 0 && has_last_pkt) {
+            sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
+                   (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
+
+            log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+            if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+
+            usleep(freq_interval_us);
+        }
+
         if (fds[1].revents & POLLIN) {
             ssize_t recvd = recvfrom(send_sock, buffer, sizeof(buffer), 0,
                                       (struct sockaddr*)&from_addr, &from_len);
             if (recvd <= 0) continue;
-            
-            char from_ip[INET_ADDRSTRLEN];
-            inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
-            
-            if (strcmp(from_ip, TARGET_IP) != 0) continue;
-            
+
             if (recvd >= 8192) {
                 log_bytes(log_file, 8192, buffer);
                 fputc('\n', log_file);
@@ -249,33 +264,29 @@ int main(int argc, char* argv[]) {
                 }
             }
         }
-        
+
         if (fds[2].revents & POLLIN) {
             ssize_t recvd = recvfrom(control_sock, buffer, sizeof(buffer), 0,
                                       (struct sockaddr*)&from_addr, &from_len);
             if (recvd <= 0) continue;
-            
-            char from_ip[INET_ADDRSTRLEN];
-            inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
-            
-            if (strcmp(from_ip, CONTROL_IP) != 0) continue;
-            
+
             if (recvd >= 4) {
                 uint8_t cmd = buffer[0];
                 uint8_t hour = buffer[1];
                 uint8_t minute = buffer[2];
                 uint8_t second = buffer[3];
-                
+
                 if (cmd == 0) {
                     if (!stop_sent) {
                         struct YVToYLSPacket stop_pkt;
                         fill_response_packet(&stop_pkt, 0, 0);
                         sendto(send_sock, &stop_pkt, sizeof(stop_pkt), 0,
-                               (struct sockaddr*)&target_addr, sizeof(target_addr));
+                               (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
                         stop_sent = 1;
                     }
                     send_enabled = 0;
                     scheduled_start = 0;
+                    has_last_pkt = 0;
                 } else if (cmd == 3) {
                     time_t now = time(NULL);
                     struct tm* tm_now = localtime(&now);
@@ -283,7 +294,7 @@ int main(int argc, char* argv[]) {
                     tm_now->tm_min = minute;
                     tm_now->tm_sec = second;
                     schedule_time = mktime(tm_now);
-                    
+
                     if (schedule_time > now) {
                         scheduled_start = 1;
                         send_enabled = 0;
@@ -293,11 +304,12 @@ int main(int argc, char* argv[]) {
                         scheduled_start = 0;
                     }
                     stop_sent = 0;
+                    has_last_pkt = 0;
                 }
             }
         }
     }
-    
+
     fclose(log_file);
     close(recv_sock);
     close(send_sock);
