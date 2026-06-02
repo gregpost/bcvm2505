@@ -16,9 +16,14 @@
 #define REMOTE_TARGET_PORT 101
 #define TARGET_IP "192.168.17.230"
 #define TRIGGER_IP "192.168.17.240"
+#define CONTROL_IP "192.168.17.123"
+#define LOCAL_CONTROL_PORT 22
+#define REMOTE_CONTROL_PORT 33
+#define PAYLOAD_SIZE 152
 
 static volatile sig_atomic_t running = 1;
-static int enable_log = 1;
+static volatile sig_atomic_t send_enabled = 0;
+static int log_to_console = 0;
 static FILE* log_file = NULL;
 
 void signal_handler(int sig) {
@@ -57,17 +62,16 @@ static inline void log_bytes(FILE* out, uint16_t size, const uint8_t* data) {
 
 int main(int argc, char* argv[]) {
     int i;
+    log_file = fopen("log.txt", "w");
+    if (!log_file) {
+        fprintf(stderr, "Cannot open log.txt for writing\n");
+        return 1;
+    }
+    setvbuf(log_file, NULL, _IONBF, 0);
+    
     for (i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--no-log") == 0) {
-            enable_log = 0;
-        } else if (strcmp(argv[i], "--log-file") == 0 && i + 1 < argc) {
-            log_file = fopen(argv[i + 1], "a");
-            if (!log_file) {
-                fprintf(stderr, "Cannot open log file: %s\n", argv[i + 1]);
-                return 1;
-            }
-            setvbuf(log_file, NULL, _IONBF, 0);
-            i++;
+        if (strcmp(argv[i], "--log-console") == 0) {
+            log_to_console = 1;
         }
     }
     
@@ -123,29 +127,59 @@ int main(int argc, char* argv[]) {
     target_addr.sin_port = htons(REMOTE_TARGET_PORT);
     inet_pton(AF_INET, TARGET_IP, &target_addr.sin_addr);
     
+    int control_sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (control_sock < 0) {
+        fprintf(stderr, "control socket() failed\n");
+        close(recv_sock);
+        close(send_sock);
+        return 1;
+    }
+    
+    struct sockaddr_in control_addr;
+    memset(&control_addr, 0, sizeof(control_addr));
+    control_addr.sin_family = AF_INET;
+    control_addr.sin_port = htons(LOCAL_CONTROL_PORT);
+    control_addr.sin_addr.s_addr = INADDR_ANY;
+    
+    if (bind(control_sock, (struct sockaddr*)&control_addr, sizeof(control_addr)) < 0) {
+        fprintf(stderr, "bind() failed on port %d\n", LOCAL_CONTROL_PORT);
+        close(recv_sock);
+        close(send_sock);
+        close(control_sock);
+        return 1;
+    }
+    
+    struct sockaddr_in control_remote_addr;
+    memset(&control_remote_addr, 0, sizeof(control_remote_addr));
+    control_remote_addr.sin_family = AF_INET;
+    control_remote_addr.sin_port = htons(REMOTE_CONTROL_PORT);
+    inet_pton(AF_INET, CONTROL_IP, &control_remote_addr.sin_addr);
+    
     uint8_t buffer[BUFFER_SIZE];
     struct sockaddr_in from_addr;
     socklen_t from_len = sizeof(from_addr);
     
-    struct pollfd fds[2];
+    struct pollfd fds[3];
     fds[0].fd = recv_sock;
     fds[0].events = POLLIN;
     fds[1].fd = send_sock;
     fds[1].events = POLLIN;
+    fds[2].fd = control_sock;
+    fds[2].events = POLLIN;
     
-    if (enable_log) {
-        FILE* out = log_file ? log_file : stdout;
-        setvbuf(out, NULL, _IONBF, 0);
-        fprintf(out, "Listening for triggers on port %d, sending from port %d to %s:%d\n",
-                LOCAL_TRIGGER_PORT, LOCAL_SEND_PORT, TARGET_IP, REMOTE_TARGET_PORT);
-        fflush(out);
+    fprintf(log_file, "Listening for triggers on port %d, sending from port %d to %s:%d\n",
+            LOCAL_TRIGGER_PORT, LOCAL_SEND_PORT, TARGET_IP, REMOTE_TARGET_PORT);
+    if (log_to_console) {
+        printf("Listening for triggers on port %d, sending from port %d to %s:%d\n",
+               LOCAL_TRIGGER_PORT, LOCAL_SEND_PORT, TARGET_IP, REMOTE_TARGET_PORT);
     }
     
     uint32_t trigger_counter = 0;
     uint8_t byte7_value = 0;
+    int stop_sent = 0;
     
     while (running) {
-        int ret = poll(fds, 2, 0);
+        int ret = poll(fds, 3, 0);
         
         if (ret < 0) continue;
         
@@ -159,8 +193,9 @@ int main(int argc, char* argv[]) {
             
             if (strcmp(from_ip, TRIGGER_IP) != 0) continue;
             
-            if (recvd >= 100 && enable_log) {
-                log_bytes(log_file ? log_file : stdout, 100, buffer);
+            if (recvd >= 100) {
+                log_bytes(log_file, 100, buffer);
+                if (log_to_console) log_bytes(stdout, 100, buffer);
             }
             
             if (recvd < 4) continue;
@@ -171,20 +206,17 @@ int main(int argc, char* argv[]) {
             
             if (trigger_counter % 100 == 0) {
                 byte7_value++;
-                if (enable_log) {
-                    FILE* out = log_file ? log_file : stdout;
-                    fflush(out);
-                }
             }
             
-            struct YVToYLSPacket response_pkt;
-            fill_response_packet(&response_pkt, trigger_tact, byte7_value);
-            
-            sendto(send_sock, &response_pkt, sizeof(response_pkt), 0,
-                   (struct sockaddr*)&target_addr, sizeof(target_addr));
-            
-            if (enable_log) {
-                log_bytes(log_file ? log_file : stdout, 152, (const uint8_t*)&response_pkt);
+            if (send_enabled) {
+                struct YVToYLSPacket response_pkt;
+                fill_response_packet(&response_pkt, trigger_tact, byte7_value);
+                
+                sendto(send_sock, &response_pkt, sizeof(response_pkt), 0,
+                       (struct sockaddr*)&target_addr, sizeof(target_addr));
+                
+                log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&response_pkt);
+                if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&response_pkt);
             }
         }
         
@@ -198,17 +230,53 @@ int main(int argc, char* argv[]) {
             
             if (strcmp(from_ip, TARGET_IP) != 0) continue;
             
-            if (recvd >= 8192 && enable_log) {
-                FILE* out = log_file ? log_file : stdout;
-                log_bytes(out, 8192, buffer);
-                fputc('\n', out);
-                fflush(out);
+            if (recvd >= 8192) {
+                log_bytes(log_file, 8192, buffer);
+                fputc('\n', log_file);
+                if (log_to_console) {
+                    log_bytes(stdout, 8192, buffer);
+                    fputc('\n', stdout);
+                }
+            }
+        }
+        
+        if (fds[2].revents & POLLIN) {
+            ssize_t recvd = recvfrom(control_sock, buffer, sizeof(buffer), 0,
+                                      (struct sockaddr*)&from_addr, &from_len);
+            if (recvd <= 0) continue;
+            
+            char from_ip[INET_ADDRSTRLEN];
+            inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
+            
+            if (strcmp(from_ip, CONTROL_IP) != 0) continue;
+            
+            if (recvd >= 8) {
+                uint8_t cnt = 0;
+                for (int j = 0; j < 7; j++) {
+                    cnt ^= buffer[j];
+                }
+                if (buffer[0] == 0xA5 && cnt == buffer[7]) {
+                    if (buffer[1] == 3) {
+                        send_enabled = 1;
+                        stop_sent = 0;
+                    } else if (buffer[1] == 0) {
+                        if (!stop_sent) {
+                            struct YVToYLSPacket stop_pkt;
+                            fill_response_packet(&stop_pkt, 0, 0);
+                            sendto(send_sock, &stop_pkt, sizeof(stop_pkt), 0,
+                                   (struct sockaddr*)&target_addr, sizeof(target_addr));
+                            stop_sent = 1;
+                        }
+                        send_enabled = 0;
+                    }
+                }
             }
         }
     }
     
-    if (log_file) fclose(log_file);
+    fclose(log_file);
     close(recv_sock);
     close(send_sock);
+    close(control_sock);
     return 0;
 }

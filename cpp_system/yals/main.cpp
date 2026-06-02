@@ -1,187 +1,207 @@
-#include <iostream>
-#include <vector>
-#include <string>
+// file: main_230.cpp
+#include <arpa/inet.h>
+#include <cstdint>
 #include <cstring>
+#include <csignal>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <iostream>
+#include <poll.h>
+#include <getopt.h>
 #include <chrono>
-#include <thread>
-#include <sstream>
-#include <iomanip>
 
-#ifdef _WIN32
-    #include <winsock2.h>
-    #include <ws2tcpip.h>
-#else
-    #include <sys/socket.h>
-    #include <netinet/in.h>
-    #include <arpa/inet.h>
-    #include <unistd.h>
-#endif
+#define BUFFER_SIZE 65536
+#define REQUEST_SIZE 152
+#define RESPONSE_SIZE 8192
+#define LOCAL_PORT 101
+#define SEND_PORT 201
 
-#pragma pack(push, 1)
+static volatile sig_atomic_t running = 1;
+static bool verbose = true;
+
+void signal_handler(int sig) {
+    (void)sig;
+    running = 0;
+}
+
 struct YVToYLSPacket {
-    uint8_t yls_index;
-    uint8_t command;
-    struct {
-        uint8_t sign;
-        uint8_t value;
-    } angles[4];
-    uint8_t pyro_mask;
-    uint8_t reserved[141];
-};
+    uint8_t  yls_index;
+    uint8_t  command;
+    uint32_t counter;
+    uint8_t  yps_mask_BKHO_A;
+    uint8_t  yps_mask[12];
+    int16_t  ykp_angel[12][2];
+    uint8_t  yaz_data[12];
+    uint32_t trigger_number;
+    uint8_t  reserv[69];
+} __attribute__((packed));
 
-struct YLSToYVPacket {
-    uint8_t yls_index;
-    uint8_t result;
-    struct {
-        uint8_t sign;
-        uint8_t value;
-    } angles[48];
-    uint8_t yaz[192];
-    uint8_t yvp[648];
-    uint8_t pyro[12];
-    uint8_t ya_lk[192];
-    uint8_t reserved[7050];
-};
-#pragma pack(pop)
+struct ResponsePacket {
+    uint8_t data[RESPONSE_SIZE];
+} __attribute__((packed));
 
-const int TEL_PORT = 5006;
-
-void close_socket(int s) {
-#ifdef _WIN32
-    closesocket(s);
-#else
-    close(s);
-#endif
+void fill_response_packet(ResponsePacket& pkt, uint32_t tact) {
+    std::memset(&pkt, 0, sizeof(pkt));
+    uint32_t tact_net = htonl(tact);
+    std::memcpy(pkt.data + 0, &tact_net, 4);
+    std::memcpy(pkt.data + 59, &tact_net, 4);
+    std::memcpy(pkt.data + 189, &tact_net, 4);
+    std::memcpy(pkt.data + 381, &tact_net, 4);
 }
 
-std::string format_payload_hex(uint8_t* data, int len) {
-    std::stringstream ss;
-    int i = 0;
-    while (i < len) {
-        if (data[i] == 0x00) {
-            int start = i;
-            while (i < len && data[i] == 0x00) i++;
-            int count = i - start;
-            if (count > 5) {
-                ss << "00 00 00 00 00 ... 00 00 00 00 00";
-            } else {
-                for (int k = 0; k < count; k++) {
-                    ss << "00";
-                    if (k < count - 1) ss << " ";
-                }
-            }
-        } else {
-            ss << std::hex << std::setw(2) << std::setfill('0') << std::uppercase << (int)data[i];
-            i++;
-        }
-        if (i < len) ss << " ";
-    }
-    return ss.str();
-}
-
-struct LogNode {
-    std::string name;
-    std::string ip;
-    int port;
-};
-
-void send_telemetry(const std::string& msg, const std::string& level, 
-                    LogNode sender = {}, LogNode receiver = {}, 
-                    uint8_t* raw = nullptr, int raw_len = 0) {
-    int sock = socket(AF_INET, SOCK_DGRAM, 0);
-    if (sock < 0) return;
-
-    sockaddr_in ts_addr;
-    memset(&ts_addr, 0, sizeof(ts_addr));
-    ts_addr.sin_family = AF_INET;
-    ts_addr.sin_port = htons(TEL_PORT);
-    inet_pton(AF_INET, "127.0.0.1", &ts_addr.sin_addr);
-
-    std::stringstream ss;
-    ss << R"({"level":")" << level << R"(","message":"ЯЛС: )" << msg << R"(",)";
-    if (!sender.name.empty()) {
-        ss << R"("sender":{"name":")" << sender.name << R"(","ip":")" << sender.ip << R"(","port":)" << sender.port << "},";
-    }
-    if (!receiver.name.empty()) {
-        ss << R"("receiver":{"name":")" << receiver.name << R"(","ip":")" << receiver.ip << R"(","port":)" << receiver.port << "}";
-    }
-    if (raw && raw_len > 0) {
-        ss << R"(,"size":)" << raw_len;
-        ss << R"(,"payload":")" << format_payload_hex(raw, raw_len) << R"(")";
-    }
-    ss << R"(})";
-
-    std::string payload = ss.str();
-    sendto(sock, payload.c_str(), payload.length(), 0, (struct sockaddr*)&ts_addr, sizeof(ts_addr));
-    close_socket(sock);
+void print_help(const char* prog_name) {
+    std::cout << "Usage: " << prog_name << " [OPTIONS]\n"
+              << "Options:\n"
+              << "  -q, --quiet     Disable logging (minimal output)\n"
+              << "  -h, --help      Show this help\n"
+              << "\nDefault: listening on port " << LOCAL_PORT 
+              << ", sending responses from port " << SEND_PORT << std::endl;
 }
 
 int main(int argc, char* argv[]) {
-    int port = 101;
-    if (argc > 1) port = std::stoi(argv[1]);
-
-#ifdef _WIN32
-    WSADATA wsaData;
-    WSAStartup(MAKEWORD(2, 2), &wsaData);
-#endif
-
-    int sock = socket(AF_INET, SOCK_DGRAM, 0);
-    if (sock < 0) return 1;
-
-    sockaddr_in server_addr;
-    memset(&server_addr, 0, sizeof(server_addr));
-    server_addr.sin_family = AF_INET;
-    server_addr.sin_addr.s_addr = INADDR_ANY;
-    server_addr.sin_port = htons(port);
-
-    if (bind(sock, (struct sockaddr*)&server_addr, sizeof(server_addr)) < 0) {
-        std::cerr << "YALS failed to bind to port " << port << std::endl;
+    static struct option long_options[] = {
+        {"quiet", no_argument, 0, 'q'},
+        {"help", no_argument, 0, 'h'},
+        {0, 0, 0, 0}
+    };
+    
+    int opt;
+    while ((opt = getopt_long(argc, argv, "qh", long_options, nullptr)) != -1) {
+        switch (opt) {
+            case 'q':
+                verbose = false;
+                break;
+            case 'h':
+                print_help(argv[0]);
+                return 0;
+            default:
+                print_help(argv[0]);
+                return 1;
+        }
+    }
+    
+    std::signal(SIGINT, signal_handler);
+    std::signal(SIGTERM, signal_handler);
+    
+    int recv_sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (recv_sock < 0) {
+        std::cerr << "recv socket() failed" << std::endl;
         return 1;
     }
-
-    std::cout << "YALS Server VERSION: 1.0.8" << std::endl;
-    std::cout << "YALS Simulator running on port " << port << std::endl;
-
-    uint8_t request[65535];
-    sockaddr_in client_addr;
-    socklen_t client_len = sizeof(client_addr);
-
-    while (true) {
-        int n = recvfrom(sock, (char*)request, sizeof(request), 0, (struct sockaddr*)&client_addr, &client_len);
-        if (n > 0) {
-            const char* yals_ip = "127.0.0.1";
-            const char* yav_ip = "127.0.0.1";
-
-            bool is_correct_size = (n == 152);
-            bool is_correct_index = (request[0] == 0x01); 
-            bool is_correct_command = (request[1] == 0x01 || request[1] == 0x08);
-
-            bool should_respond = is_correct_size && is_correct_index && is_correct_command;
-
-            if (should_respond) {
-                uint8_t response[8192];
-                memset(response, 0, 8192);
-                response[0] = request[0];
-                response[1] = (request[1] == 0x01 ? 0x03 : 0x04);
-                
-                sendto(sock, (char*)response, 8192, 0, (struct sockaddr*)&client_addr, client_len);
-            } else {
-                std::string reason = "";
-                if (!is_correct_size) reason += "неверный размер; ";
-                if (!is_correct_index) reason += "неверный индекс; ";
-                if (!is_correct_command) reason += "неверная команда; ";
-
-                std::cout << "ЯЛС: Игнорирование пакета: " << reason << std::endl;
-                
-                send_telemetry("Игнорирование пакета: " + reason, "WARNING",
-                    { "БЦВМ", yav_ip, ntohs(client_addr.sin_port) },
-                    { "ЯЛС", yals_ip, port },
-                    request, n
-                );
+    
+    int bufsize = 2 * 1024 * 1024;
+    setsockopt(recv_sock, SOL_SOCKET, SO_RCVBUF, &bufsize, sizeof(bufsize));
+    setsockopt(recv_sock, SOL_SOCKET, SO_SNDBUF, &bufsize, sizeof(bufsize));
+    
+    struct sockaddr_in local_addr{};
+    local_addr.sin_family = AF_INET;
+    local_addr.sin_port = htons(LOCAL_PORT);
+    local_addr.sin_addr.s_addr = INADDR_ANY;
+    
+    if (bind(recv_sock, (struct sockaddr*)&local_addr, sizeof(local_addr)) < 0) {
+        std::cerr << "bind() failed on port " << LOCAL_PORT << std::endl;
+        close(recv_sock);
+        return 1;
+    }
+    
+    int send_sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (send_sock < 0) {
+        std::cerr << "send socket() failed" << std::endl;
+        close(recv_sock);
+        return 1;
+    }
+    
+    struct sockaddr_in send_addr{};
+    send_addr.sin_family = AF_INET;
+    send_addr.sin_port = htons(SEND_PORT);
+    send_addr.sin_addr.s_addr = INADDR_ANY;
+    
+    bind(send_sock, (struct sockaddr*)&send_addr, sizeof(send_addr));
+    
+    if (verbose) {
+        std::cout << "Simulating 230 host (YALS)" << std::endl;
+        std::cout << "Listening for 152-byte requests on port " << LOCAL_PORT << std::endl;
+        std::cout << "Sending 8192-byte responses from port " << SEND_PORT << std::endl;
+    }
+    
+    uint8_t buffer[BUFFER_SIZE];
+    struct sockaddr_in from_addr{};
+    socklen_t from_len = sizeof(from_addr);
+    
+    struct pollfd fds[1];
+    fds[0].fd = recv_sock;
+    fds[0].events = POLLIN;
+    
+    uint64_t packet_count = 0;
+    auto last_log_time = std::chrono::steady_clock::now();
+    
+    while (running) {
+        int ret = poll(fds, 1, 1);
+        
+        if (ret < 0) continue;
+        if (ret == 0) continue;
+        
+        if (fds[0].revents & POLLIN) {
+            ssize_t recvd = recvfrom(recv_sock, buffer, sizeof(buffer), 0,
+                                      (struct sockaddr*)&from_addr, &from_len);
+            if (recvd <= 0) continue;
+            
+            if (recvd != REQUEST_SIZE) {
+                if (verbose) {
+                    std::cout << "Received packet with unexpected size: " << recvd 
+                              << " (expected " << REQUEST_SIZE << ")" << std::endl;
+                }
+                continue;
+            }
+            
+            packet_count++;
+            
+            uint32_t tact = 0;
+            if (recvd >= 4) {
+                tact = ntohl(*(uint32_t*)buffer);
+            }
+            
+            if (verbose) {
+                char from_ip[INET_ADDRSTRLEN];
+                inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
+                std::cout << "Request from " << from_ip << ":" << ntohs(from_addr.sin_port)
+                          << ", tact=" << tact << " (0x" << std::hex << tact << std::dec << ")"
+                          << ", total=" << packet_count << std::endl;
+            }
+            
+            ResponsePacket response_pkt;
+            fill_response_packet(response_pkt, tact);
+            
+            struct sockaddr_in target_addr = from_addr;
+            target_addr.sin_port = htons(SEND_PORT);
+            
+            ssize_t sent = sendto(send_sock, &response_pkt, sizeof(response_pkt), 0,
+                                   (struct sockaddr*)&target_addr, sizeof(target_addr));
+            
+            if (verbose && sent != RESPONSE_SIZE) {
+                std::cerr << "Send failed, sent=" << sent << std::endl;
+            } else if (verbose) {
+                std::cout << "Response sent, size=" << RESPONSE_SIZE << std::endl;
+            }
+            
+            if (!verbose) {
+                auto now = std::chrono::steady_clock::now();
+                auto elapsed = std::chrono::duration<double>(now - last_log_time).count();
+                if (elapsed >= 1.0) {
+                    std::cout << "Packets/sec: " << packet_count << std::endl;
+                    packet_count = 0;
+                    last_log_time = now;
+                }
             }
         }
     }
-
-    close_socket(sock);
+    
+    close(recv_sock);
+    close(send_sock);
+    
+    if (verbose) {
+        std::cout << "Stopped. Total packets processed: " << packet_count << std::endl;
+    }
+    
     return 0;
 }
