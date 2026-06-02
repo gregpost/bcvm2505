@@ -9,6 +9,7 @@
 #include <unistd.h>                 // close
 #include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose
 #include <poll.h>                   // pollfd, poll, POLLIN
+#include <time.h>                   // time, localtime, tm
 
 #define BUFFER_SIZE 65536
 #define LOCAL_TRIGGER_PORT 100
@@ -23,6 +24,8 @@
 
 static volatile sig_atomic_t running = 1;
 static volatile sig_atomic_t send_enabled = 0;
+static volatile sig_atomic_t scheduled_start = 0;
+static time_t schedule_time = 0;
 static int log_to_console = 0;
 static FILE* log_file = NULL;
 
@@ -179,6 +182,13 @@ int main(int argc, char* argv[]) {
     int stop_sent = 0;
     
     while (running) {
+        time_t now = time(NULL);
+        if (scheduled_start && now >= schedule_time) {
+            send_enabled = 1;
+            scheduled_start = 0;
+            if (log_to_console) printf("Scheduled start activated\n");
+        }
+        
         int ret = poll(fds, 3, 0);
         
         if (ret < 0) continue;
@@ -250,25 +260,39 @@ int main(int argc, char* argv[]) {
             
             if (strcmp(from_ip, CONTROL_IP) != 0) continue;
             
-            if (recvd >= 8) {
-                uint8_t cnt = 0;
-                for (int j = 0; j < 7; j++) {
-                    cnt ^= buffer[j];
-                }
-                if (buffer[0] == 0xA5 && cnt == buffer[7]) {
-                    if (buffer[1] == 3) {
-                        send_enabled = 1;
-                        stop_sent = 0;
-                    } else if (buffer[1] == 0) {
-                        if (!stop_sent) {
-                            struct YVToYLSPacket stop_pkt;
-                            fill_response_packet(&stop_pkt, 0, 0);
-                            sendto(send_sock, &stop_pkt, sizeof(stop_pkt), 0,
-                                   (struct sockaddr*)&target_addr, sizeof(target_addr));
-                            stop_sent = 1;
-                        }
-                        send_enabled = 0;
+            if (recvd >= 4) {
+                uint8_t cmd = buffer[0];
+                uint8_t hour = buffer[1];
+                uint8_t minute = buffer[2];
+                uint8_t second = buffer[3];
+                
+                if (cmd == 0) {
+                    if (!stop_sent) {
+                        struct YVToYLSPacket stop_pkt;
+                        fill_response_packet(&stop_pkt, 0, 0);
+                        sendto(send_sock, &stop_pkt, sizeof(stop_pkt), 0,
+                               (struct sockaddr*)&target_addr, sizeof(target_addr));
+                        stop_sent = 1;
                     }
+                    send_enabled = 0;
+                    scheduled_start = 0;
+                } else if (cmd == 3) {
+                    time_t now = time(NULL);
+                    struct tm* tm_now = localtime(&now);
+                    tm_now->tm_hour = hour;
+                    tm_now->tm_min = minute;
+                    tm_now->tm_sec = second;
+                    schedule_time = mktime(tm_now);
+                    
+                    if (schedule_time > now) {
+                        scheduled_start = 1;
+                        send_enabled = 0;
+                        if (log_to_console) printf("Scheduled start at %02d:%02d:%02d\n", hour, minute, second);
+                    } else {
+                        send_enabled = 1;
+                        scheduled_start = 0;
+                    }
+                    stop_sent = 0;
                 }
             }
         }
