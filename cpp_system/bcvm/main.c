@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.24"
+#define PROGRAM_VERSION "1.0.25"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -23,6 +23,7 @@
 #define LOCAL_CONTROL_PORT 4000
 #define PAYLOAD_SIZE 152
 #define PATTERN_PHASE1_PACKETS_DEFAULT 50
+#define COMMAND_DURATION_MS_DEFAULT 500
 #define BYTE7_PHASE1 0x1F
 #define BYTE7_PHASE2 0xE0
 #define MAX_TIMECODES 64
@@ -91,6 +92,9 @@ static time_t first_timecode_time = 0;
 static time_t timecode_start_time = 0;
 static int cmd_sent_counter = 0;
 static int cmd_active = 0;
+static int command_duration_ms = COMMAND_DURATION_MS_DEFAULT;
+static int cmd_packets_limit = 0;
+static uint8_t cmd_accumulated_byte7 = 0;
 static int debug_mode = 0;
 static time_t last_debug_print = 0;
 
@@ -361,6 +365,9 @@ int main(int argc, char* argv[]) {
     signal(SIGINT, signal_handler);
     signal(SIGTERM, signal_handler);
 
+    cmd_packets_limit = (command_duration_ms * 100) / 1000;
+    if (cmd_packets_limit < 1) cmd_packets_limit = 1;
+
     int recv_sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (recv_sock < 0) {
         fprintf(stderr, "recv socket() failed\n");
@@ -543,20 +550,22 @@ int main(int argc, char* argv[]) {
                     msb_set = 1;
                 }
                 if (timecode_active && timecode_sending) {
-                    byte7_value = get_timecode_byte7(timecodes[current_timecode_index].name);
-                    if (msb_set) byte7_value |= 0x80;
-                    if (byte7_value != 0) {
+                    uint8_t new_byte7 = get_timecode_byte7(timecodes[current_timecode_index].name);
+                    if (msb_set) new_byte7 |= 0x80;
+                    if (new_byte7 != 0) {
+                        cmd_accumulated_byte7 |= new_byte7;
                         cmd_active = 1;
                         cmd_sent_counter = 0;
                     }
                 }
                 if (cmd_active) {
                     cmd_sent_counter++;
-                    if (cmd_sent_counter >= 50) {
+                    if (cmd_sent_counter > cmd_packets_limit) {
                         cmd_active = 0;
                         cmd_sent_counter = 0;
+                        cmd_accumulated_byte7 = 0;
                     }
-                    if (cmd_active && cmd_sent_counter > 0) byte7_value = 0;
+                    byte7_value = cmd_accumulated_byte7;
                 }
 
                 fill_response_packet(&last_response_pkt, trigger_tact, byte7_value);
