@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.10"
+#define PROGRAM_VERSION "1.0.11"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -26,7 +26,7 @@
 #define BYTE7_PHASE1 0x1F
 #define BYTE7_PHASE2 0xE0
 #define MAX_TIMECODES 64
-#define MAX_TIMECODE_NAME 32
+#define MAX_TIMECODE_NAME 128
 #define MAX_LINE 256
 
 struct YVToYLSPacket {
@@ -175,7 +175,7 @@ static void load_timecodes(void) {
         if (len > 0 && line[len-1] == '\n') line[len-1] = '\0';
         char name[MAX_TIMECODE_NAME];
         int32_t offset;
-        if (sscanf(line, " %31[^=]= %d", name, &offset) == 2) {
+        if (sscanf(line, " %63[^=]= %d", name, &offset) == 2) {
             // обрезаем пробелы справа
             size_t name_len = strlen(name);
             while (name_len > 0 && name[name_len-1] == ' ') {
