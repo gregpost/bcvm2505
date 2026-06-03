@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.7"
+#define PROGRAM_VERSION "1.0.8"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -175,7 +175,11 @@ static void load_timecodes(void) {
         if (len > 0 && line[len-1] == '\n') line[len-1] = '\0';
         char name[MAX_TIMECODE_NAME];
         int32_t offset;
-        if (sscanf(line, "%31[^=]= %d", name, &offset) == 2) {
+        if (sscanf(line, " %31[^=]= %d", name, &offset) == 2) {
+            if (timecode_count < 3) {
+                printf("Парсинг: [%s] -> %d мс\n", name, offset);
+                if (log_file) fprintf(log_file, "Парсинг: [%s] -> %d мс\n", name, offset);
+            }
             strncpy(timecodes[timecode_count].name, name, MAX_TIMECODE_NAME - 1);
             timecodes[timecode_count].offset_ms = offset;
             if (timecode_count == 0) first_timecode_offset_ms = offset;
