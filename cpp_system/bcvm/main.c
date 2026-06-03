@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.22"
+#define PROGRAM_VERSION "1.0.23"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -92,6 +92,7 @@ static time_t timecode_start_time = 0;
 static int cmd_sent_counter = 0;
 static int cmd_active = 0;
 static int debug_mode = 0;
+static time_t last_debug_print = 0;
 
 void signal_handler(int sig) {
     (void)sig;
@@ -501,6 +502,14 @@ int main(int argc, char* argv[]) {
         if (timecode_active) {
             timecode_elapsed_ms = first_timecode_offset_ms + (int32_t)(now - timecode_start_time) * 1000;
             process_timecodes(timecode_elapsed_ms);
+            if (debug_mode && (now - last_debug_print) >= 1) {
+                printf("[DEBUG] elapsed_ms=%d, index=%d", timecode_elapsed_ms, current_timecode_index);
+                if (current_timecode_index >= 0) {
+                    printf(", tc=%s (%d ms)", timecodes[current_timecode_index].name, timecodes[current_timecode_index].offset_ms);
+                }
+                printf("\n");
+                last_debug_print = now;
+            }
         }
 
         if (fds[0].revents & POLLIN) {
