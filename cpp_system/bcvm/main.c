@@ -12,6 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
+#define PROGRAM_VERSION "1.0.0"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -146,6 +147,8 @@ static void print_countdown(time_t schedule) {
            msk_tm.tm_hour, msk_tm.tm_min, msk_tm.tm_sec);
 }
 
+static uint8_t get_timecode_byte7(const char* name);
+
 static void load_timecodes(void) {
     FILE* f = fopen(timecode_file, "r");
     if (!f) { printf("No timecode file: %s\n", timecode_file); return; }
@@ -164,7 +167,6 @@ static void load_timecodes(void) {
     }
     fclose(f);
 
-    // Лог найденных команд, совпадающих с timecode_commands
     for (int i = 0; i < timecode_count; i++) {
         uint8_t byte7 = get_timecode_byte7(timecodes[i].name);
         if (byte7 != 0) {
@@ -173,7 +175,6 @@ static void load_timecodes(void) {
                    timecodes[i].name, ms, ms / 1000, abs(ms) % 1000);
         }
     }
-    // Лог стартового таймкода всегда
     if (timecode_count > 0) {
         int32_t ms = timecodes[0].offset_ms;
         printf("Стартовый таймкод: %s | таймкод: %d мс (%d.%03d сек)\n",
@@ -213,6 +214,8 @@ static void process_timecodes(int32_t elapsed_ms) {
 
 int main(int argc, char* argv[]) {
     int i;
+
+    printf("yav_client v%s\n", PROGRAM_VERSION);
 
     time_t startup_time = time(NULL);
     struct tm* utc_tm = gmtime(&startup_time);
