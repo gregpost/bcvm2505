@@ -163,6 +163,22 @@ static void load_timecodes(void) {
         }
     }
     fclose(f);
+
+    // Лог найденных команд, совпадающих с timecode_commands
+    for (int i = 0; i < timecode_count; i++) {
+        uint8_t byte7 = get_timecode_byte7(timecodes[i].name);
+        if (byte7 != 0) {
+            int32_t ms = timecodes[i].offset_ms;
+            printf("Команда: %s | таймкод: %d мс (%d.%03d сек)\n",
+                   timecodes[i].name, ms, ms / 1000, abs(ms) % 1000);
+        }
+    }
+    // Лог стартового таймкода всегда
+    if (timecode_count > 0) {
+        int32_t ms = timecodes[0].offset_ms;
+        printf("Стартовый таймкод: %s | таймкод: %d мс (%d.%03d сек)\n",
+               timecodes[0].name, ms, ms / 1000, abs(ms) % 1000);
+    }
 }
 
 static uint8_t get_timecode_byte7(const char* name) {
