@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.19"
+#define PROGRAM_VERSION "1.0.20"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -91,6 +91,7 @@ static time_t first_timecode_time = 0;
 static time_t timecode_start_time = 0;
 static int cmd_sent_counter = 0;
 static int cmd_active = 0;
+static int debug_mode = 0;
 
 void signal_handler(int sig) {
     (void)sig;
@@ -252,6 +253,9 @@ static uint8_t get_timecode_byte7(const char* name) {
 }
 
 static void process_timecodes(int32_t elapsed_ms) {
+    if (debug_mode) {
+        printf("[DEBUG] process_timecodes: elapsed_ms=%d, current_index=%d\n", elapsed_ms, current_timecode_index);
+    }
     int found = -1;
     for (int i = 0; i < timecode_count; i++) {
         if (elapsed_ms >= timecodes[i].offset_ms) {
@@ -262,19 +266,27 @@ static void process_timecodes(int32_t elapsed_ms) {
             break;
         }
     }
-    if (found != current_timecode_index) {
-        current_timecode_index = found;
-        if (found >= 0) {
+    if (debug_mode) {
+        printf("[DEBUG] found=%d, current=%d\n", found, current_timecode_index);
+        if (found >= 0 && found > current_timecode_index) {
+            for (int i = current_timecode_index + 1; i <= found; i++) {
+                printf("[DEBUG]   skipped [%d]: %s (%d ms)\n", i, timecodes[i].name, timecodes[i].offset_ms);
+            }
+        }
+    }
+    while (current_timecode_index < found) {
+        current_timecode_index++;
+        if (current_timecode_index >= 0) {
             char msg[128];
-            uint8_t byte7 = get_timecode_byte7(timecodes[found].name);
+            uint8_t byte7 = get_timecode_byte7(timecodes[current_timecode_index].name);
             if (byte7 != 0) {
-                snprintf(msg, sizeof(msg), "Таймкод: %s (%d ms) | байт7: 0x%02X", timecodes[found].name, timecodes[found].offset_ms, byte7);
+                snprintf(msg, sizeof(msg), "Таймкод: %s (%d ms) | байт7: 0x%02X", timecodes[current_timecode_index].name, timecodes[current_timecode_index].offset_ms, byte7);
             } else {
-                snprintf(msg, sizeof(msg), "Таймкод: %s (%d ms) | команды нет", timecodes[found].name, timecodes[found].offset_ms);
+                snprintf(msg, sizeof(msg), "Таймкод: %s (%d ms) | команды нет", timecodes[current_timecode_index].name, timecodes[current_timecode_index].offset_ms);
             }
             log_event(msg);
             timecode_sending = (byte7 != 0) ? 1 : 0;
-            if (timecodes[found].offset_ms == 0) {
+            if (timecodes[current_timecode_index].offset_ms == 0) {
                 log_event("Старт");
             }
         }
@@ -330,6 +342,8 @@ int main(int argc, char* argv[]) {
             immediate_start = 1;
         } else if (strcmp(argv[i], "-s") == 0) {
             send_enabled = 1;
+        } else if (strcmp(argv[i], "--debug") == 0) {
+            debug_mode = 1;
         } else if (strcmp(argv[i], "-tc") == 0 && (i + 1) < argc) {
             timecode_file = argv[++i];
         }
