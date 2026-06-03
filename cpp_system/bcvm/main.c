@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.20"
+#define PROGRAM_VERSION "1.0.21"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -23,6 +23,7 @@
 #define LOCAL_CONTROL_PORT 4000
 #define PAYLOAD_SIZE 152
 #define PATTERN_PHASE1_PACKETS_DEFAULT 50
+#define COMMAND_DURATION_MS_DEFAULT 500
 #define BYTE7_PHASE1 0x1F
 #define BYTE7_PHASE2 0xE0
 #define MAX_TIMECODES 64
@@ -91,6 +92,9 @@ static time_t first_timecode_time = 0;
 static time_t timecode_start_time = 0;
 static int cmd_sent_counter = 0;
 static int cmd_active = 0;
+static int command_duration_ms = command_duration_ms_default;
+static int cmd_packets_limit = 0;
+static time_t cmd_start_time = 0;
 
 void signal_handler(int sig) {
     (void)sig;
@@ -330,6 +334,9 @@ int main(int argc, char* argv[]) {
     signal(SIGINT, signal_handler);
     signal(SIGTERM, signal_handler);
 
+    cmd_packets_limit = (command_duration_ms * 100) / 1000;
+    if (cmd_packets_limit < 1) cmd_packets_limit = 1;
+
     int recv_sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (recv_sock < 0) {
         fprintf(stderr, "recv socket() failed\n");
@@ -470,6 +477,7 @@ int main(int argc, char* argv[]) {
 
         if (timecode_active) {
             timecode_elapsed_ms = first_timecode_offset_ms + (int32_t)(now - timecode_start_time) * 1000;
+            process_timecodes(timecode_elapsed_ms);
         }
 
         if (fds[0].revents & POLLIN) {
@@ -495,10 +503,6 @@ int main(int argc, char* argv[]) {
 
             trigger_counter++;
 
-            if (timecode_active) {
-                process_timecodes(timecode_elapsed_ms);
-            }
-
             if (send_enabled) {
                 uint8_t byte7_value = 0;
                 if (timecode_active && timecode_elapsed_ms >= 0) {
@@ -510,15 +514,16 @@ int main(int argc, char* argv[]) {
                     if (byte7_value != 0) {
                         cmd_active = 1;
                         cmd_sent_counter = 0;
+                        cmd_start_time = now;
                     }
                 }
                 if (cmd_active) {
                     cmd_sent_counter++;
-                    if (cmd_sent_counter >= 50) {
+                    if (cmd_sent_counter > cmd_packets_limit) {
                         cmd_active = 0;
                         cmd_sent_counter = 0;
                     }
-                    if (cmd_active && cmd_sent_counter > 0) byte7_value = 0;
+                    if (cmd_active && cmd_sent_counter > 1) byte7_value = 0;
                 }
 
                 fill_response_packet(&last_response_pkt, trigger_tact, byte7_value);
