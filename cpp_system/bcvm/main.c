@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.19"
+#define PROGRAM_VERSION "1.0.18"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -23,7 +23,6 @@
 #define LOCAL_CONTROL_PORT 4000
 #define PAYLOAD_SIZE 152
 #define PATTERN_PHASE1_PACKETS_DEFAULT 50
-#define COMMAND_DURATION_MS_DEFAULT 500
 #define BYTE7_PHASE1 0x1F
 #define BYTE7_PHASE2 0xE0
 #define MAX_TIMECODES 64
@@ -92,8 +91,6 @@ static time_t first_timecode_time = 0;
 static time_t timecode_start_time = 0;
 static int cmd_sent_counter = 0;
 static int cmd_active = 0;
-static int command_duration_ms = COMMAND_DURATION_MS_DEFAULT;
-static int cmd_packets_limit = 0;
 
 void signal_handler(int sig) {
     (void)sig;
@@ -325,10 +322,6 @@ int main(int argc, char* argv[]) {
             immediate_start = 1;
         } else if (strcmp(argv[i], "-s") == 0) {
             send_enabled = 1;
-        } else if (strcmp(argv[i], "-d") == 0 && (i + 1) < argc) {
-            int dur_ms = 0;
-            sscanf(argv[++i], "%d", &dur_ms);
-            if (dur_ms > 0) command_duration_ms = dur_ms;
         } else if (strcmp(argv[i], "-tc") == 0 && (i + 1) < argc) {
             timecode_file = argv[++i];
         }
@@ -336,9 +329,6 @@ int main(int argc, char* argv[]) {
 
     signal(SIGINT, signal_handler);
     signal(SIGTERM, signal_handler);
-
-    cmd_packets_limit = (command_duration_ms * 100) / 1000;
-    if (cmd_packets_limit < 1) cmd_packets_limit = 1;
 
     int recv_sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (recv_sock < 0) {
@@ -480,6 +470,7 @@ int main(int argc, char* argv[]) {
 
         if (timecode_active) {
             timecode_elapsed_ms = first_timecode_offset_ms + (int32_t)(now - timecode_start_time) * 1000;
+            process_timecodes(timecode_elapsed_ms);
         }
 
         if (fds[0].revents & POLLIN) {
@@ -505,9 +496,7 @@ int main(int argc, char* argv[]) {
 
             trigger_counter++;
 
-            if (timecode_active) {
-                process_timecodes(timecode_elapsed_ms);
-            }
+            // process_timecodes теперь вызывается в основном цикле
 
             if (send_enabled) {
                 uint8_t byte7_value = 0;
@@ -524,11 +513,11 @@ int main(int argc, char* argv[]) {
                 }
                 if (cmd_active) {
                     cmd_sent_counter++;
-                    if (cmd_sent_counter > cmd_packets_limit) {
+                    if (cmd_sent_counter >= 50) {
                         cmd_active = 0;
                         cmd_sent_counter = 0;
                     }
-                    if (cmd_active && cmd_sent_counter > 1) byte7_value = 0;
+                    if (cmd_active && cmd_sent_counter > 0) byte7_value = 0;
                 }
 
                 fill_response_packet(&last_response_pkt, trigger_tact, byte7_value);
