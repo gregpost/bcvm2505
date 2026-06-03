@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.14"
+#define PROGRAM_VERSION "1.0.15"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -595,17 +595,8 @@ int main(int argc, char* argv[]) {
                         schedule_time = mktime(&tm_now);
                         schedule_delay_ms = (schedule_time - now) * 1000;
                         first_timecode_time = schedule_time + (first_timecode_offset_ms / 1000);
-
-                        if (timecode_count > 0) {
-                            int32_t ms_to_first = first_timecode_offset_ms - schedule_delay_ms;
-                            time_t first_timecode_time = schedule_time + (first_timecode_offset_ms / 1000);
-                            struct tm msk_tm_first;
-                            time_t msk_first = first_timecode_time + 3 * 3600;
-                            gmtime_r(&msk_first, &msk_tm_first);
-                            printf("До первого таймкода: %d.%03d сек | МСК: %02d:%02d:%02d\n",
-                                   ms_to_first / 1000, abs(ms_to_first) % 1000,
-                                   msk_tm_first.tm_hour, msk_tm_first.tm_min, msk_tm_first.tm_sec);
-                        }
+                        schedule_time = first_timecode_time;
+                        schedule_delay_ms = (schedule_time - now) * 1000;
 
                         if (schedule_time > now) {
                             scheduled_start = 1;
@@ -613,15 +604,9 @@ int main(int argc, char* argv[]) {
                             last_countdown_print = 0;
                             send_enabled = 0;
                             timecode_active = 0;
-                            struct tm msk_tm;
-                            time_t msk_time = schedule_time + 3 * 3600;
-                            gmtime_r(&msk_time, &msk_tm);
-                            printf("До старта: %ld сек | МСК: %02d:%02d:%02d\n",
-                                   (long)(schedule_time - now),
-                                   msk_tm.tm_hour, msk_tm.tm_min, msk_tm.tm_sec);
                             printf("\n");
-                            last_countdown_print = now;
-                            printf("Запланирован старт на %02d:%02d:%02d\n", hour, minute, second);
+                            printf("Запланирован первый таймкод на %02d:%02d:%02d (старт на %02d:%02d:%02d)\n",
+                                   hour, minute, second, hour, minute, second);
                         } else {
                             send_enabled = 1;
                             scheduled_start = 0;
@@ -633,11 +618,6 @@ int main(int argc, char* argv[]) {
                             schedule_delay_ms = 0;
                             current_timecode_index = -1;
                             msb_set = 0;
-                            struct tm msk_tm;
-                            time_t msk_time = schedule_time + 3 * 3600;
-                            gmtime_r(&msk_time, &msk_tm);
-                            printf("До старта: 0 сек | МСК: %02d:%02d:%02d\n",
-                                   msk_tm.tm_hour, msk_tm.tm_min, msk_tm.tm_sec);
                             printf("\n");
                         }
                     }
