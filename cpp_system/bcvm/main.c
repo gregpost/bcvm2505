@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.18"
+#define PROGRAM_VERSION "1.0.19"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -198,6 +198,14 @@ static void load_timecodes(void) {
     if (log_file) {
         fprintf(log_file, "Загружено таймкодов: %d\n", timecode_count);
         fflush(log_file);
+    }
+
+    printf("\n=== Полный список таймкодов ===\n");
+    if (log_file) fprintf(log_file, "\n=== Полный список таймкодов ===\n");
+    for (int i = 0; i < timecode_count; i++) {
+        int32_t ms = timecodes[i].offset_ms;
+        printf("  %2d. %s | %d мс (%d.%03d сек)\n", i + 1, timecodes[i].name, ms, ms / 1000, abs(ms) % 1000);
+        if (log_file) fprintf(log_file, "  %2d. %s | %d мс (%d.%03d сек)\n", i + 1, timecodes[i].name, ms, ms / 1000, abs(ms) % 1000);
     }
 
     // стартовый таймкод — выводим всегда
