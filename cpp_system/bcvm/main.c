@@ -24,6 +24,18 @@
 #define BYTE7_PHASE1 0x1F  // first 5 bits = 1, last 3 bits = 0
 #define BYTE7_PHASE2 0xE0  // first 5 bits = 0, last 3 bits = 1
 
+struct YVToYLSPacket {
+    uint8_t  yls_index;
+    uint8_t  command;
+    uint32_t counter;
+    uint8_t  yps_mask_BKHO_A;
+    uint8_t  yps_mask[12];
+    int16_t  ykp_angel[12][2];
+    uint8_t  yaz_data[12];
+    uint32_t trigger_number;
+    uint8_t  reserv[69];
+} __attribute__((packed));
+
 static volatile sig_atomic_t running = 1;
 static volatile sig_atomic_t send_enabled = 0;
 static volatile sig_atomic_t scheduled_start = 0;
@@ -57,18 +69,6 @@ void signal_handler(int sig) {
     }
     running = 0;
 }
-
-struct YVToYLSPacket {
-    uint8_t  yls_index;
-    uint8_t  command;
-    uint32_t counter;
-    uint8_t  yps_mask_BKHO_A;
-    uint8_t  yps_mask[12];
-    int16_t  ykp_angel[12][2];
-    uint8_t  yaz_data[12];
-    uint32_t trigger_number;
-    uint8_t  reserv[69];
-} __attribute__((packed));
 
 void fill_response_packet(struct YVToYLSPacket* pkt, uint32_t trigger_tact, uint8_t byte7_value) {
     memset(pkt, 0, sizeof(*pkt));
