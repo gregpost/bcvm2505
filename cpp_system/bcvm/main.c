@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.0"
+#define PROGRAM_VERSION "1.0.2"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -161,6 +161,9 @@ static void load_timecodes(void) {
     timecode_count = 0;
     first_timecode_offset_ms = 0;
     while (fgets(line, sizeof(line), f) && timecode_count < MAX_TIMECODES) {
+        // trim newline
+        size_t len = strlen(line);
+        if (len > 0 && line[len-1] == '\n') line[len-1] = '\0';
         char name[MAX_TIMECODE_NAME];
         int32_t offset;
         if (sscanf(line, "%31[^:]: %d", name, &offset) == 2) {
@@ -172,6 +175,16 @@ static void load_timecodes(void) {
     }
     fclose(f);
 
+    // стартовый таймкод — выводим всегда
+    if (timecode_count > 0) {
+        int32_t ms = timecodes[0].offset_ms;
+        printf("Стартовый таймкод: %s | таймкод: %d мс (%d.%03d сек)\n",
+               timecodes[0].name, ms, ms / 1000, abs(ms) % 1000);
+        fprintf(log_file, "Стартовый таймкод: %s | таймкод: %d мс (%d.%03d сек)\n",
+                timecodes[0].name, ms, ms / 1000, abs(ms) % 1000);
+    }
+
+    // выводим только команды, найденные в контейнере
     for (int i = 0; i < timecode_count; i++) {
         uint8_t byte7 = get_timecode_byte7(timecodes[i].name);
         if (byte7 != 0) {
@@ -179,15 +192,8 @@ static void load_timecodes(void) {
             printf("Команда: %s | таймкод: %d мс (%d.%03d сек)\n",
                    timecodes[i].name, ms, ms / 1000, abs(ms) % 1000);
             fprintf(log_file, "Команда: %s | таймкод: %d мс (%d.%03d сек)\n",
-                   timecodes[i].name, ms, ms / 1000, abs(ms) % 1000);
+                    timecodes[i].name, ms, ms / 1000, abs(ms) % 1000);
         }
-    }
-    if (timecode_count > 0) {
-        int32_t ms = timecodes[0].offset_ms;
-        printf("Стартовый таймкод: %s | таймкод: %d мс (%d.%03d сек)\n",
-               timecodes[0].name, ms, ms / 1000, abs(ms) % 1000);
-        fprintf(log_file, "Стартовый таймкод: %s | таймкод: %d мс (%d.%03d сек)\n",
-               timecodes[0].name, ms, ms / 1000, abs(ms) % 1000);
     }
     fflush(log_file);
 }
