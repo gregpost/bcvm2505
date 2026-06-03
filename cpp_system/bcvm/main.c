@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.20"
+#define PROGRAM_VERSION "1.0.18"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -191,18 +191,6 @@ static void load_timecodes(void) {
         }
     }
     fclose(f);
-
-    // сортировка таймкодов по offset_ms (пузырёк)
-    for (int i = 0; i < timecode_count - 1; i++) {
-        for (int j = 0; j < timecode_count - i - 1; j++) {
-            if (timecodes[j].offset_ms > timecodes[j + 1].offset_ms) {
-                struct Timecode tmp = timecodes[j];
-                timecodes[j] = timecodes[j + 1];
-                timecodes[j + 1] = tmp;
-            }
-        }
-    }
-    if (timecode_count > 0) first_timecode_offset_ms = timecodes[0].offset_ms;
 
     printf("Загружено таймкодов: %d\n", timecode_count);
     if (log_file) {
@@ -590,7 +578,6 @@ int main(int argc, char* argv[]) {
                     log_event("Остановка");
                 } else if (cmd == 3) {
                     if (immediate_start) {
-                        time_t now = time(null);
                         send_enabled = 1;
                         scheduled_start = 0;
                         countdown_mode = 0;
@@ -614,7 +601,6 @@ int main(int argc, char* argv[]) {
                         first_timecode_time = schedule_time + (first_timecode_offset_ms / 1000);
                         schedule_time = first_timecode_time;
                         schedule_delay_ms = (schedule_time - now) * 1000;
-
 
                         if (schedule_time > now) {
                             scheduled_start = 1;
