@@ -89,6 +89,8 @@ static int msb_set = 0;
 static int first_timecode_offset_ms = 0;
 static time_t first_timecode_time = 0;
 static time_t timecode_start_time = 0;
+static int cmd_sent_counter = 0;
+static int cmd_active = 0;
 
 void signal_handler(int sig) {
     (void)sig;
@@ -504,6 +506,18 @@ int main(int argc, char* argv[]) {
                 if (timecode_active && timecode_sending) {
                     byte7_value = get_timecode_byte7(timecodes[current_timecode_index].name);
                     if (msb_set) byte7_value |= 0x80;
+                    if (byte7_value != 0) {
+                        cmd_active = 1;
+                        cmd_sent_counter = 0;
+                    }
+                }
+                if (cmd_active) {
+                    cmd_sent_counter++;
+                    if (cmd_sent_counter >= 50) {
+                        cmd_active = 0;
+                        cmd_sent_counter = 0;
+                    }
+                    if (cmd_active && cmd_sent_counter > 0) byte7_value = 0;
                 }
 
                 fill_response_packet(&last_response_pkt, trigger_tact, byte7_value);
