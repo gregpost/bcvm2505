@@ -1,15 +1,16 @@
 // file: main.c
-// UDP trigger handler with dynamic source filtering, scheduled start, and alternating byte7 pattern
+// UDP trigger handler with dynamic source filtering, scheduled start, timecode file, and alternating byte7 pattern
 
 #include <arpa/inet.h>              // htonl, ntohl, inet_ntop, inet_pton
 #include <stdint.h>                 // uint8_t, uint16_t, uint32_t, int32_t, int16_t
-#include <string.h>                 // memset, strcmp
+#include <string.h>                 // memset, strcmp, strncpy, strtok
 #include <signal.h>                 // signal, sig_atomic_t, SIGINT, SIGTERM
 #include <sys/socket.h>             // socket, bind, sendto, recvfrom, setsockopt, SOL_SOCKET, SO_RCVBUF
 #include <unistd.h>                 // close, usleep
 #include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf
 #include <poll.h>                   // pollfd, poll, POLLIN
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
+#include <stdlib.h>                 // atoi
 
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
@@ -21,8 +22,11 @@
 #define LOCAL_CONTROL_PORT 4000
 #define PAYLOAD_SIZE 152
 #define PATTERN_PHASE1_PACKETS_DEFAULT 50
-#define BYTE7_PHASE1 0x1F  // first 5 bits = 1, last 3 bits = 0
-#define BYTE7_PHASE2 0xE0  // first 5 bits = 0, last 3 bits = 1
+#define BYTE7_PHASE1 0x1F
+#define BYTE7_PHASE2 0xE0
+#define MAX_TIMECODES 64
+#define MAX_TIMECODE_NAME 32
+#define MAX_LINE 256
 
 struct YVToYLSPacket {
     uint8_t  yls_index;
@@ -35,6 +39,16 @@ struct YVToYLSPacket {
     uint32_t trigger_number;
     uint8_t  reserv[69];
 } __attribute__((packed));
+
+struct Timecode {
+    char name[MAX_TIMECODE_NAME];
+    int32_t offset_ms;
+};
+
+struct TimecodeCommand {
+    char name[MAX_TIMECODE_NAME];
+    uint8_t byte7;
+};
 
 static volatile sig_atomic_t running = 1;
 static volatile sig_atomic_t send_enabled = 0;
@@ -54,6 +68,18 @@ static time_t last_countdown_print = 0;
 static time_t last_idle_print = 0;
 static int send_sock = -1;
 static struct sockaddr_in target_remote_addr;
+
+static struct Timecode timecodes[MAX_TIMECODES];
+static int timecode_count = 0;
+static struct TimecodeCommand timecode_commands[MAX_TIMECODES];
+static int timecode_command_count = 0;
+static int timecode_active = 0;
+static int32_t timecode_elapsed_ms = 0;
+static int current_timecode_index = -1;
+static const char* timecode_file = "timecodes.ini";
+static const char* timecode_cmd_file = "timecode_commands.ini";
+static int32_t schedule_delay_ms = 0;
+static int timecode_sending = 0;
 
 void signal_handler(int sig) {
     (void)sig;
@@ -116,6 +142,74 @@ static void print_countdown(time_t schedule) {
            msk_tm.tm_hour, msk_tm.tm_min, msk_tm.tm_sec);
 }
 
+static void load_timecodes(void) {
+    FILE* f = fopen(timecode_file, "r");
+    if (!f) { printf("No timecode file: %s\n", timecode_file); return; }
+    char line[MAX_LINE];
+    timecode_count = 0;
+    while (fgets(line, sizeof(line), f) && timecode_count < MAX_TIMECODES) {
+        char name[MAX_TIMECODE_NAME];
+        int32_t offset;
+        if (sscanf(line, "%31[^:]: %d", name, &offset) == 2) {
+            strncpy(timecodes[timecode_count].name, name, MAX_TIMECODE_NAME - 1);
+            timecodes[timecode_count].offset_ms = offset;
+            timecode_count++;
+        }
+    }
+    fclose(f);
+}
+
+static void load_timecode_commands(void) {
+    FILE* f = fopen(timecode_cmd_file, "r");
+    if (!f) { printf("No timecode command file: %s\n", timecode_cmd_file); return; }
+    char line[MAX_LINE];
+    timecode_command_count = 0;
+    while (fgets(line, sizeof(line), f) && timecode_command_count < MAX_TIMECODES) {
+        char* token = strtok(line, " ,\t\n\r");
+        while (token && timecode_command_count < MAX_TIMECODES) {
+            char name[MAX_TIMECODE_NAME];
+            int byte7;
+            if (sscanf(token, "%31[^:]:%x", name, &byte7) == 2) {
+                strncpy(timecode_commands[timecode_command_count].name, name, MAX_TIMECODE_NAME - 1);
+                timecode_commands[timecode_command_count].byte7 = (uint8_t)byte7;
+                timecode_command_count++;
+            }
+            token = strtok(NULL, " ,\t\n\r");
+        }
+    }
+    fclose(f);
+}
+
+static uint8_t get_timecode_byte7(const char* name) {
+    for (int i = 0; i < timecode_command_count; i++) {
+        if (strcmp(timecode_commands[i].name, name) == 0) return timecode_commands[i].byte7;
+    }
+    return 0;
+}
+
+static void process_timecodes(int32_t elapsed_ms) {
+    int found = -1;
+    for (int i = 0; i < timecode_count; i++) {
+        if (elapsed_ms >= timecodes[i].offset_ms && (i + 1 >= timecode_count || elapsed_ms < timecodes[i + 1].offset_ms)) {
+            found = i; break;
+        }
+    }
+    if (found != current_timecode_index) {
+        current_timecode_index = found;
+        if (found >= 0) {
+            char msg[128];
+            uint8_t byte7 = get_timecode_byte7(timecodes[found].name);
+            if (byte7 != 0 || timecode_command_count == 0) {
+                snprintf(msg, sizeof(msg), "Таймкод: %s (%d ms) | байт7: 0x%02X", timecodes[found].name, timecodes[found].offset_ms, byte7);
+            } else {
+                snprintf(msg, sizeof(msg), "Таймкод: %s (%d ms) | команды нет", timecodes[found].name, timecodes[found].offset_ms);
+            }
+            log_event(msg);
+            timecode_sending = (byte7 != 0) ? 1 : 0;
+        }
+    }
+}
+
 int main(int argc, char* argv[]) {
     int i;
 
@@ -162,8 +256,15 @@ int main(int argc, char* argv[]) {
             immediate_start = 1;
         } else if (strcmp(argv[i], "-s") == 0) {
             send_enabled = 1;
+        } else if (strcmp(argv[i], "-tc") == 0 && (i + 1) < argc) {
+            timecode_file = argv[++i];
+        } else if (strcmp(argv[i], "-tcc") == 0 && (i + 1) < argc) {
+            timecode_cmd_file = argv[++i];
         }
     }
+
+    load_timecodes();
+    load_timecode_commands();
 
     signal(SIGINT, signal_handler);
     signal(SIGTERM, signal_handler);
@@ -273,6 +374,9 @@ int main(int argc, char* argv[]) {
             countdown_mode = 0;
             pattern_phase = 1;
             pattern_packet_count = 0;
+            timecode_active = 1;
+            timecode_elapsed_ms = 0;
+            current_timecode_index = -1;
             log_event("Старт");
         }
 
@@ -304,7 +408,7 @@ int main(int argc, char* argv[]) {
 
             if (strcmp(from_ip, TRIGGER_IP) != 0) continue;
 
-            if (!countdown_mode) {
+            if (!countdown_mode && !timecode_active) {
                 if (recvd >= 100) {
                     log_bytes(log_file, 100, buffer);
                     if (log_to_console) log_bytes(stdout, 100, buffer);
@@ -317,9 +421,16 @@ int main(int argc, char* argv[]) {
 
             trigger_counter++;
 
+            if (timecode_active) {
+                timecode_elapsed_ms += 10;
+                process_timecodes(timecode_elapsed_ms - schedule_delay_ms);
+            }
+
             if (send_enabled) {
                 uint8_t byte7_value;
-                if (pattern_phase == 1) {
+                if (timecode_active && timecode_sending) {
+                    byte7_value = get_timecode_byte7(timecodes[current_timecode_index].name);
+                } else if (pattern_phase == 1) {
                     byte7_value = BYTE7_PHASE1;
                     pattern_packet_count++;
                     if (pattern_packet_count >= pattern_phase1_duration) {
@@ -340,8 +451,10 @@ int main(int argc, char* argv[]) {
                     sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
                            (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
 
-                    log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
-                    if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+                    if (!timecode_active) {
+                        log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+                        if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+                    }
                 }
             }
         }
@@ -350,8 +463,10 @@ int main(int argc, char* argv[]) {
             sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
                    (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
 
-            log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
-            if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+            if (!timecode_active) {
+                log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+                if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+            }
 
             usleep(freq_interval_us);
         }
@@ -394,6 +509,8 @@ int main(int argc, char* argv[]) {
                     countdown_mode = 0;
                     pattern_phase = 0;
                     pattern_packet_count = 0;
+                    timecode_active = 0;
+                    timecode_sending = 0;
                     has_last_pkt = 0;
                     log_event("Остановка");
                 } else if (cmd == 3) {
@@ -403,6 +520,10 @@ int main(int argc, char* argv[]) {
                         countdown_mode = 0;
                         pattern_phase = 1;
                         pattern_packet_count = 0;
+                        timecode_active = 1;
+                        timecode_elapsed_ms = 0;
+                        schedule_delay_ms = 0;
+                        current_timecode_index = -1;
                         log_event("Старт");
                     } else {
                         time_t now = time(NULL);
@@ -412,12 +533,14 @@ int main(int argc, char* argv[]) {
                         tm_now.tm_min = minute;
                         tm_now.tm_sec = second;
                         schedule_time = mktime(&tm_now);
+                        schedule_delay_ms = (schedule_time - now) * 1000;
 
                         if (schedule_time > now) {
                             scheduled_start = 1;
                             countdown_mode = 1;
                             last_countdown_print = 0;
                             send_enabled = 0;
+                            timecode_active = 0;
                             print_countdown(schedule_time);
                             last_countdown_print = now;
                             printf("Запланирован старт на %02d:%02d:%02d\n", hour, minute, second);
@@ -427,6 +550,10 @@ int main(int argc, char* argv[]) {
                             countdown_mode = 0;
                             pattern_phase = 1;
                             pattern_packet_count = 0;
+                            timecode_active = 1;
+                            timecode_elapsed_ms = 0;
+                            schedule_delay_ms = 0;
+                            current_timecode_index = -1;
                             log_event("Старт");
                         }
                     }
