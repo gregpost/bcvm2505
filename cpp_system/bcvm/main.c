@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.21"
+#define PROGRAM_VERSION "1.0.22"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -301,6 +301,25 @@ int main(int argc, char* argv[]) {
     setvbuf(log_file, NULL, _IONBF, 0);
     load_timecodes();
 
+    for (i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
+            printf("yav_client v%s\n\n", PROGRAM_VERSION);
+            printf("Использование: yav_client [опции]\n\n");
+            printf("Опции:\n");
+            printf("  --help, -h          Показать эту справку\n");
+            printf("  --log-console       Дублировать логи в консоль\n");
+            printf("  --no-log            Отключить логирование пакетов\n");
+            printf("  --debug             Включить отладочный вывод\n");
+            printf("  -f <Гц>             Частота отправки пакетов (0 = по триггеру)\n");
+            printf("  -p <сек>            Длительность фазы 1 паттерна\n");
+            printf("  -c <октет>          Последний октет IP для команд (192.168.17.X)\n");
+            printf("  -i                  Немедленный старт по команде\n");
+            printf("  -s                  Включить отправку при старте\n");
+            printf("  -tc <файл>          Файл таймкодов (по умолчанию timecodes.ini)\n");
+            fclose(log_file);
+            return 0;
+        }
+    }
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--log-console") == 0) {
             log_to_console = 1;
