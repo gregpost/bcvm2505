@@ -47,7 +47,7 @@ void signal_handler(int sig) {
     if (send_sock >= 0) {
         struct YVToYLSPacket stop_pkt;
         memset(&stop_pkt, 0, sizeof(stop_pkt));
-        stop_pkt.yls_index = 0;
+        stop_pkt.yls_index = 1;
         stop_pkt.command = 8;
         stop_pkt.yps_mask_BKHO_A = 0xFF;
         stop_pkt.yps_mask[0] = 0;
@@ -71,7 +71,7 @@ struct YVToYLSPacket {
 
 void fill_response_packet(struct YVToYLSPacket* pkt, uint32_t trigger_tact, uint8_t byte7_value) {
     memset(pkt, 0, sizeof(*pkt));
-    pkt->yls_index = 0;
+    pkt->yls_index = 1;
     pkt->command = 8;
     pkt->counter = htonl(trigger_tact);
     pkt->yps_mask_BKHO_A = 0xFF;
@@ -272,7 +272,7 @@ int main(int argc, char* argv[]) {
             countdown_mode = 0;
             pattern_phase = 1;
             pattern_packet_count = 0;
-            log_event("Запущен процесс: первые 5 бит возведены в 1, последние 3 бита в 0");
+            log_event("Старт");
         }
 
         if (countdown_mode && (now - last_countdown_print) >= 1) {
@@ -315,7 +315,7 @@ int main(int argc, char* argv[]) {
                     if (pattern_packet_count >= pattern_phase1_duration) {
                         pattern_phase = 2;
                         pattern_packet_count = 0;
-                        log_event("Запущен процесс остановки: первые 5 бит возведены в 0, последние 3 бита в 1");
+                        log_event("Остановка");
                     }
                 } else if (pattern_phase == 2) {
                     byte7_value = BYTE7_PHASE2;
@@ -385,7 +385,7 @@ int main(int argc, char* argv[]) {
                     pattern_phase = 0;
                     pattern_packet_count = 0;
                     has_last_pkt = 0;
-                    log_event("Получена команда остановки: все биты сброшены в 0");
+                    log_event("Остановка");
                 } else if (cmd == 3) {
                     if (immediate_start) {
                         send_enabled = 1;
@@ -393,7 +393,7 @@ int main(int argc, char* argv[]) {
                         countdown_mode = 0;
                         pattern_phase = 1;
                         pattern_packet_count = 0;
-                        log_event("Мгновенный старт: первые 5 бит возведены в 1, последние 3 бита в 0");
+                        log_event("Старт");
                     } else {
                         time_t now = time(NULL);
                         struct tm tm_now;
@@ -417,7 +417,7 @@ int main(int argc, char* argv[]) {
                             countdown_mode = 0;
                             pattern_phase = 1;
                             pattern_packet_count = 0;
-                            log_event("Запущен процесс: первые 5 бит возведены в 1, последние 3 бита в 0");
+                            log_event("Старт");
                         }
                     }
                     has_last_pkt = 0;
