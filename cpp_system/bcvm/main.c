@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.17"
+#define PROGRAM_VERSION "1.0.18"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -462,6 +462,9 @@ int main(int argc, char* argv[]) {
             print_countdown(first_timecode_time, ms_to_first);
             last_countdown_print = now;
         }
+
+        int ret = poll(fds, 3, (countdown_mode || (!send_enabled && !scheduled_start)) ? 100 : 0);
+        if (ret < 0) continue;
 
         if (timecode_active) {
             timecode_elapsed_ms = first_timecode_offset_ms + (int32_t)(now - timecode_start_time) * 1000;
