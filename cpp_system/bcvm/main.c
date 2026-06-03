@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.3"
+#define PROGRAM_VERSION "1.0.4"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -258,6 +258,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     setvbuf(log_file, NULL, _IONBF, 0);
+    load_timecodes();
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--log-console") == 0) {
@@ -293,8 +294,6 @@ int main(int argc, char* argv[]) {
             timecode_file = argv[++i];
         }
     }
-
-    load_timecodes();
 
     signal(SIGINT, signal_handler);
     signal(SIGTERM, signal_handler);
