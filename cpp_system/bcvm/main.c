@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.15"
+#define PROGRAM_VERSION "1.0.17"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -88,6 +88,7 @@ static int timecode_sending = 0;
 static int msb_set = 0;
 static int first_timecode_offset_ms = 0;
 static time_t first_timecode_time = 0;
+static time_t timecode_start_time = 0;
 
 void signal_handler(int sig) {
     (void)sig;
@@ -433,6 +434,7 @@ int main(int argc, char* argv[]) {
             pattern_phase = 0;
             pattern_packet_count = 0;
             timecode_active = 1;
+            timecode_start_time = now;
             timecode_elapsed_ms = first_timecode_offset_ms;
             current_timecode_index = -1;
             msb_set = 0;
@@ -461,9 +463,10 @@ int main(int argc, char* argv[]) {
             last_countdown_print = now;
         }
 
-        int ret = poll(fds, 3, (countdown_mode || (!send_enabled && !scheduled_start)) ? 100 : 0);
-
-        if (ret < 0) continue;
+        if (timecode_active) {
+            timecode_elapsed_ms = first_timecode_offset_ms + (int32_t)(now - timecode_start_time) * 1000;
+            process_timecodes(timecode_elapsed_ms);
+        }
 
         if (fds[0].revents & POLLIN) {
             ssize_t recvd = recvfrom(recv_sock, buffer, sizeof(buffer), 0,
@@ -488,10 +491,7 @@ int main(int argc, char* argv[]) {
 
             trigger_counter++;
 
-            if (timecode_active) {
-                timecode_elapsed_ms += 10;
-                process_timecodes(timecode_elapsed_ms - schedule_delay_ms);
-            }
+            // process_timecodes теперь вызывается в основном цикле
 
             if (send_enabled) {
                 uint8_t byte7_value = 0;
@@ -583,6 +583,7 @@ int main(int argc, char* argv[]) {
                         timecode_active = 1;
                         timecode_elapsed_ms = first_timecode_offset_ms;
                         schedule_delay_ms = 0;
+                        timecode_start_time = now;
                         current_timecode_index = -1;
                         msb_set = 0;
                     } else {
@@ -616,6 +617,7 @@ int main(int argc, char* argv[]) {
                             timecode_active = 1;
                             timecode_elapsed_ms = first_timecode_offset_ms;
                             schedule_delay_ms = 0;
+                            timecode_start_time = now;
                             current_timecode_index = -1;
                             msb_set = 0;
                             printf("\n");
