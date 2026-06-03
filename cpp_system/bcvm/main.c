@@ -1,5 +1,5 @@
 // file: main.c
-// UDP trigger handler with dynamic source filtering and scheduled start filtering by source IP
+// UDP trigger handler with dynamic source filtering, scheduled start, and alternating byte7 pattern
 
 #include <arpa/inet.h>              // htonl, ntohl, inet_ntop, inet_pton
 #include <stdint.h>                 // uint8_t, uint16_t, uint32_t, int32_t, int16_t
@@ -22,6 +22,9 @@
 #define LOCAL_CONTROL_PORT 4000
 #define REMOTE_CONTROL_PORT 5000
 #define PAYLOAD_SIZE 152
+#define PATTERN_PHASE1_PACKETS 500
+#define BYTE7_PHASE1 0x1F  // first 5 bits = 1, last 3 bits = 0
+#define BYTE7_PHASE2 0xE0  // first 5 bits = 0, last 3 bits = 1
 
 static volatile sig_atomic_t running = 1;
 static volatile sig_atomic_t send_enabled = 0;
@@ -32,6 +35,8 @@ static FILE* log_file = NULL;
 static int freq_interval_us = 0;
 static uint32_t allowed_control_ip = 0;
 static int immediate_start = 0;
+static int pattern_phase = 0;
+static int pattern_packet_count = 0;
 
 void signal_handler(int sig) {
     (void)sig;
@@ -199,8 +204,6 @@ int main(int argc, char* argv[]) {
     }
 
     uint32_t trigger_counter = 0;
-    uint8_t byte7_value = 0;
-    int stop_sent = 0;
     struct YVToYLSPacket last_response_pkt;
     int has_last_pkt = 0;
 
@@ -209,6 +212,8 @@ int main(int argc, char* argv[]) {
         if (scheduled_start && now >= schedule_time) {
             send_enabled = 1;
             scheduled_start = 0;
+            pattern_phase = 1;
+            pattern_packet_count = 0;
             if (log_to_console) printf("Scheduled start activated\n");
         }
 
@@ -237,11 +242,21 @@ int main(int argc, char* argv[]) {
 
             trigger_counter++;
 
-            if (trigger_counter % 100 == 0) {
-                byte7_value++;
-            }
-
             if (send_enabled) {
+                uint8_t byte7_value;
+                if (pattern_phase == 1) {
+                    byte7_value = BYTE7_PHASE1;
+                    pattern_packet_count++;
+                    if (pattern_packet_count >= PATTERN_PHASE1_PACKETS) {
+                        pattern_phase = 2;
+                        pattern_packet_count = 0;
+                    }
+                } else if (pattern_phase == 2) {
+                    byte7_value = BYTE7_PHASE2;
+                } else {
+                    byte7_value = 0;
+                }
+
                 fill_response_packet(&last_response_pkt, trigger_tact, byte7_value);
                 has_last_pkt = 1;
 
@@ -294,20 +309,21 @@ int main(int argc, char* argv[]) {
                 uint8_t second = buffer[3];
 
                 if (cmd == 0) {
-                    if (!stop_sent) {
-                        struct YVToYLSPacket stop_pkt;
-                        fill_response_packet(&stop_pkt, 0, 0);
-                        sendto(send_sock, &stop_pkt, sizeof(stop_pkt), 0,
-                               (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
-                        stop_sent = 1;
-                    }
+                    struct YVToYLSPacket stop_pkt;
+                    fill_response_packet(&stop_pkt, 0, 0);
+                    sendto(send_sock, &stop_pkt, sizeof(stop_pkt), 0,
+                           (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
                     send_enabled = 0;
                     scheduled_start = 0;
+                    pattern_phase = 0;
+                    pattern_packet_count = 0;
                     has_last_pkt = 0;
                 } else if (cmd == 3) {
                     if (immediate_start) {
                         send_enabled = 1;
                         scheduled_start = 0;
+                        pattern_phase = 1;
+                        pattern_packet_count = 0;
                         if (log_to_console) printf("Immediate start activated\n");
                     } else {
                         time_t now = time(NULL);
@@ -324,9 +340,10 @@ int main(int argc, char* argv[]) {
                         } else {
                             send_enabled = 1;
                             scheduled_start = 0;
+                            pattern_phase = 1;
+                            pattern_packet_count = 0;
                         }
                     }
-                    stop_sent = 0;
                     has_last_pkt = 0;
                 }
             }
