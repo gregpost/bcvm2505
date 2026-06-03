@@ -92,7 +92,7 @@ static time_t first_timecode_time = 0;
 static time_t timecode_start_time = 0;
 static int cmd_sent_counter = 0;
 static int cmd_active = 0;
-static int command_duration_ms = command_duration_ms_default;
+static int command_duration_ms = COMMAND_DURATION_MS_DEFAULT;
 static int cmd_packets_limit = 0;
 
 void signal_handler(int sig) {
