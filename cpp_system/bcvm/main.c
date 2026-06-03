@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.12"
+#define PROGRAM_VERSION "1.0.13"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -137,16 +137,16 @@ static void log_event(const char* msg) {
 static void print_countdown(time_t schedule) {
     time_t now = time(NULL);
     time_t diff = schedule - now;
-    struct tm utc_tm, msk_tm;
-    gmtime_r(&schedule, &utc_tm);
-    time_t msk_time = schedule + 3 * 3600;
-    gmtime_r(&msk_time, &msk_tm);
-    printf("До старта: %ld сек | Старт UTC: %04d-%02d-%02d %02d:%02d:%02d | МСК: %04d-%02d-%02d %02d:%02d:%02d\n",
+    struct tm utc_now;
+    gmtime_r(&now, &utc_now);
+    struct tm utc_sch;
+    gmtime_r(&schedule, &utc_sch);
+    printf("[%04d-%02d-%02d %02d:%02d:%02d UTC] До старта: %ld сек | Старт UTC: %04d-%02d-%02d %02d:%02d:%02d\n",
+           utc_now.tm_year + 1900, utc_now.tm_mon + 1, utc_now.tm_mday,
+           utc_now.tm_hour, utc_now.tm_min, utc_now.tm_sec,
            (long)diff,
-           utc_tm.tm_year + 1900, utc_tm.tm_mon + 1, utc_tm.tm_mday,
-           utc_tm.tm_hour, utc_tm.tm_min, utc_tm.tm_sec,
-           msk_tm.tm_year + 1900, msk_tm.tm_mon + 1, msk_tm.tm_mday,
-           msk_tm.tm_hour, msk_tm.tm_min, msk_tm.tm_sec);
+           utc_sch.tm_year + 1900, utc_sch.tm_mon + 1, utc_sch.tm_mday,
+           utc_sch.tm_hour, utc_sch.tm_min, utc_sch.tm_sec);
 }
 
 static uint8_t get_timecode_byte7(const char* name);
