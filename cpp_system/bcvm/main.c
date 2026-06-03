@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.6"
+#define PROGRAM_VERSION "1.0.7"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -52,8 +52,9 @@ struct TimecodeCommand {
 };
 
 static const struct TimecodeCommand timecode_commands[] = {
-    {"TIME_CODE_SECOND", 0x05},
-    {"TIME_CODE_ANOTHER", 0xFF}
+    {"IGNITE_PYRO_CANDLES_ENGINES_9_TO_12", 0x03},
+    {"FIRE_STARTING_CHAMBER_ENGINES_9_TO_12", 0x1C},
+    {"CLOSE_MAIN_VALVES_ENGINES_9_TO_12", 0x60}
 };
 static const int timecode_command_count = sizeof(timecode_commands) / sizeof(timecode_commands[0]);
 
@@ -84,6 +85,7 @@ static int current_timecode_index = -1;
 static const char* timecode_file = "timecodes.ini";
 static int32_t schedule_delay_ms = 0;
 static int timecode_sending = 0;
+static int msb_set = 0;
 static int first_timecode_offset_ms = 0;
 
 void signal_handler(int sig) {
@@ -478,8 +480,12 @@ int main(int argc, char* argv[]) {
 
             if (send_enabled) {
                 uint8_t byte7_value;
+                if (timecode_active && timecode_elapsed_ms >= 0) {
+                    msb_set = 1;
+                }
                 if (timecode_active && timecode_sending) {
                     byte7_value = get_timecode_byte7(timecodes[current_timecode_index].name);
+                    if (msb_set) byte7_value |= 0x80;
                 } else if (pattern_phase == 1) {
                     byte7_value = BYTE7_PHASE1;
                     pattern_packet_count++;
@@ -562,6 +568,7 @@ int main(int argc, char* argv[]) {
                     timecode_active = 0;
                     timecode_sending = 0;
                     has_last_pkt = 0;
+                    msb_set = 0;
                     log_event("Остановка");
                 } else if (cmd == 3) {
                     if (immediate_start) {
