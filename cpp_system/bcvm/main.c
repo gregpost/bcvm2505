@@ -9,7 +9,7 @@
 #include <unistd.h>                 // close, usleep
 #include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf
 #include <poll.h>                   // pollfd, poll, POLLIN
-#include <time.h>                   // time, localtime, tm, gmtime
+#include <time.h>                   // time, localtime, tm, gmtime, mktime
 
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
@@ -37,6 +37,8 @@ static uint32_t allowed_control_ip = 0;
 static int immediate_start = 0;
 static int pattern_phase = 0;
 static int pattern_packet_count = 0;
+static int countdown_mode = 0;
+static time_t last_countdown_print = 0;
 
 void signal_handler(int sig) {
     (void)sig;
@@ -70,6 +72,21 @@ static inline void log_bytes(FILE* out, uint16_t size, const uint8_t* data) {
             size, data[0], data[1], data[2], data[3], data[4],
             data[5], data[6], data[7], data[8], data[9], data[10]);
     fflush(out);
+}
+
+static void print_countdown(time_t schedule) {
+    time_t now = time(NULL);
+    time_t diff = schedule - now;
+    struct tm utc_tm, msk_tm;
+    gmtime_r(&schedule, &utc_tm);
+    time_t msk_time = schedule + 3 * 3600;
+    gmtime_r(&msk_time, &msk_tm);
+    printf("До старта: %ld сек | Старт UTC: %04d-%02d-%02d %02d:%02d:%02d | МСК: %04d-%02d-%02d %02d:%02d:%02d\n",
+           (long)diff,
+           utc_tm.tm_year + 1900, utc_tm.tm_mon + 1, utc_tm.tm_mday,
+           utc_tm.tm_hour, utc_tm.tm_min, utc_tm.tm_sec,
+           msk_tm.tm_year + 1900, msk_tm.tm_mon + 1, msk_tm.tm_mday,
+           msk_tm.tm_hour, msk_tm.tm_min, msk_tm.tm_sec);
 }
 
 int main(int argc, char* argv[]) {
@@ -219,12 +236,18 @@ int main(int argc, char* argv[]) {
         if (scheduled_start && now >= schedule_time) {
             send_enabled = 1;
             scheduled_start = 0;
+            countdown_mode = 0;
             pattern_phase = 1;
             pattern_packet_count = 0;
-            if (log_to_console) printf("Scheduled start activated\n");
+            if (log_to_console) printf("Старт активирован\n");
         }
 
-        int ret = poll(fds, 3, 0);
+        if (countdown_mode && (now - last_countdown_print) >= 1) {
+            print_countdown(schedule_time);
+            last_countdown_print = now;
+        }
+
+        int ret = poll(fds, 3, countdown_mode ? 100 : 0);
 
         if (ret < 0) continue;
 
@@ -238,9 +261,11 @@ int main(int argc, char* argv[]) {
 
             if (strcmp(from_ip, TRIGGER_IP) != 0) continue;
 
-            if (recvd >= 100) {
-                log_bytes(log_file, 100, buffer);
-                if (log_to_console) log_bytes(stdout, 100, buffer);
+            if (!countdown_mode) {
+                if (recvd >= 100) {
+                    log_bytes(log_file, 100, buffer);
+                    if (log_to_console) log_bytes(stdout, 100, buffer);
+                }
             }
 
             if (recvd < 4) continue;
@@ -322,6 +347,7 @@ int main(int argc, char* argv[]) {
                            (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
                     send_enabled = 0;
                     scheduled_start = 0;
+                    countdown_mode = 0;
                     pattern_phase = 0;
                     pattern_packet_count = 0;
                     has_last_pkt = 0;
@@ -329,24 +355,31 @@ int main(int argc, char* argv[]) {
                     if (immediate_start) {
                         send_enabled = 1;
                         scheduled_start = 0;
+                        countdown_mode = 0;
                         pattern_phase = 1;
                         pattern_packet_count = 0;
-                        if (log_to_console) printf("Immediate start activated\n");
+                        if (log_to_console) printf("Мгновенный старт активирован\n");
                     } else {
                         time_t now = time(NULL);
-                        struct tm* tm_now = localtime(&now);
-                        tm_now->tm_hour = hour;
-                        tm_now->tm_min = minute;
-                        tm_now->tm_sec = second;
-                        schedule_time = mktime(tm_now);
+                        struct tm tm_now;
+                        localtime_r(&now, &tm_now);
+                        tm_now.tm_hour = hour;
+                        tm_now.tm_min = minute;
+                        tm_now.tm_sec = second;
+                        schedule_time = mktime(&tm_now);
 
                         if (schedule_time > now) {
                             scheduled_start = 1;
+                            countdown_mode = 1;
+                            last_countdown_print = 0;
                             send_enabled = 0;
-                            if (log_to_console) printf("Scheduled start at %02d:%02d:%02d\n", hour, minute, second);
+                            print_countdown(schedule_time);
+                            last_countdown_print = now;
+                            if (log_to_console) printf("Запланирован старт на %02d:%02d:%02d\n", hour, minute, second);
                         } else {
                             send_enabled = 1;
                             scheduled_start = 0;
+                            countdown_mode = 0;
                             pattern_phase = 1;
                             pattern_packet_count = 0;
                         }
