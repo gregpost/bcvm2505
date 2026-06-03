@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.20"
+#define PROGRAM_VERSION "1.0.21"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -253,9 +253,6 @@ static uint8_t get_timecode_byte7(const char* name) {
 }
 
 static void process_timecodes(int32_t elapsed_ms) {
-    if (debug_mode) {
-        printf("[DEBUG] process_timecodes: elapsed_ms=%d, current_index=%d\n", elapsed_ms, current_timecode_index);
-    }
     int found = -1;
     for (int i = 0; i < timecode_count; i++) {
         if (elapsed_ms >= timecodes[i].offset_ms) {
@@ -264,14 +261,6 @@ static void process_timecodes(int32_t elapsed_ms) {
             }
         } else {
             break;
-        }
-    }
-    if (debug_mode) {
-        printf("[DEBUG] found=%d, current=%d\n", found, current_timecode_index);
-        if (found >= 0 && found > current_timecode_index) {
-            for (int i = current_timecode_index + 1; i <= found; i++) {
-                printf("[DEBUG]   skipped [%d]: %s (%d ms)\n", i, timecodes[i].name, timecodes[i].offset_ms);
-            }
         }
     }
     while (current_timecode_index < found) {
