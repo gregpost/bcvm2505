@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.11"
+#define PROGRAM_VERSION "1.0.12"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -182,10 +182,6 @@ static void load_timecodes(void) {
                 name[name_len-1] = '\0';
                 name_len--;
             }
-            if (timecode_count < 3) {
-                printf("Парсинг: [%s] -> %d мс\n", name, offset);
-                if (log_file) fprintf(log_file, "Парсинг: [%s] -> %d мс\n", name, offset);
-            }
             strncpy(timecodes[timecode_count].name, name, MAX_TIMECODE_NAME - 1);
             timecodes[timecode_count].offset_ms = offset;
             if (timecode_count == 0) first_timecode_offset_ms = offset;
@@ -207,12 +203,6 @@ static void load_timecodes(void) {
                timecodes[0].name, ms, ms / 1000, abs(ms) % 1000);
         fprintf(log_file, "Стартовый таймкод: %s | таймкод: %d мс (%d.%03d сек)\n",
                 timecodes[0].name, ms, ms / 1000, abs(ms) % 1000);
-    }
-
-    // отладка: вывести все имена
-    for (int i = 0; i < timecode_count; i++) {
-        printf("Таймкод %d: [%s] byte7=0x%02X\n", i, timecodes[i].name, get_timecode_byte7(timecodes[i].name));
-        if (log_file) fprintf(log_file, "Таймкод %d: [%s] byte7=0x%02X\n", i, timecodes[i].name, get_timecode_byte7(timecodes[i].name));
     }
 
     // выводим только команды, найденные в контейнере
@@ -252,8 +242,12 @@ static uint8_t get_timecode_byte7(const char* name) {
 static void process_timecodes(int32_t elapsed_ms) {
     int found = -1;
     for (int i = 0; i < timecode_count; i++) {
-        if (elapsed_ms >= timecodes[i].offset_ms && (i + 1 >= timecode_count || elapsed_ms < timecodes[i + 1].offset_ms)) {
-            found = i; break;
+        if (elapsed_ms >= timecodes[i].offset_ms) {
+            if (i + 1 >= timecode_count || elapsed_ms < timecodes[i + 1].offset_ms) {
+                found = i; break;
+            }
+        } else {
+            break;
         }
     }
     if (found != current_timecode_index) {
@@ -268,6 +262,9 @@ static void process_timecodes(int32_t elapsed_ms) {
             }
             log_event(msg);
             timecode_sending = (byte7 != 0) ? 1 : 0;
+            if (timecodes[found].offset_ms == 0) {
+                log_event("Старт");
+            }
         }
     }
 }
@@ -432,12 +429,12 @@ int main(int argc, char* argv[]) {
             send_enabled = 1;
             scheduled_start = 0;
             countdown_mode = 0;
-            pattern_phase = 1;
+            pattern_phase = 0;
             pattern_packet_count = 0;
             timecode_active = 1;
-            timecode_elapsed_ms = 0;
+            timecode_elapsed_ms = first_timecode_offset_ms;
             current_timecode_index = -1;
-            log_event("Старт");
+            msb_set = 0;
         }
 
         if (!send_enabled && !scheduled_start && !countdown_mode && (now - last_idle_print) >= 1) {
@@ -495,25 +492,13 @@ int main(int argc, char* argv[]) {
             }
 
             if (send_enabled) {
-                uint8_t byte7_value;
+                uint8_t byte7_value = 0;
                 if (timecode_active && timecode_elapsed_ms >= 0) {
                     msb_set = 1;
                 }
                 if (timecode_active && timecode_sending) {
                     byte7_value = get_timecode_byte7(timecodes[current_timecode_index].name);
                     if (msb_set) byte7_value |= 0x80;
-                } else if (pattern_phase == 1) {
-                    byte7_value = BYTE7_PHASE1;
-                    pattern_packet_count++;
-                    if (pattern_packet_count >= pattern_phase1_duration) {
-                        pattern_phase = 2;
-                        pattern_packet_count = 0;
-                        log_event("Остановка");
-                    }
-                } else if (pattern_phase == 2) {
-                    byte7_value = BYTE7_PHASE2;
-                } else {
-                    byte7_value = 0;
                 }
 
                 fill_response_packet(&last_response_pkt, trigger_tact, byte7_value);
@@ -591,13 +576,13 @@ int main(int argc, char* argv[]) {
                         send_enabled = 1;
                         scheduled_start = 0;
                         countdown_mode = 0;
-                        pattern_phase = 1;
+                        pattern_phase = 0;
                         pattern_packet_count = 0;
                         timecode_active = 1;
-                        timecode_elapsed_ms = 0;
+                        timecode_elapsed_ms = first_timecode_offset_ms;
                         schedule_delay_ms = 0;
                         current_timecode_index = -1;
-                        log_event("Старт");
+                        msb_set = 0;
                     } else {
                         time_t now = time(NULL);
                         struct tm tm_now;
@@ -638,19 +623,19 @@ int main(int argc, char* argv[]) {
                             send_enabled = 1;
                             scheduled_start = 0;
                             countdown_mode = 0;
-                            pattern_phase = 1;
+                            pattern_phase = 0;
                             pattern_packet_count = 0;
                             timecode_active = 1;
-                            timecode_elapsed_ms = 0;
+                            timecode_elapsed_ms = first_timecode_offset_ms;
                             schedule_delay_ms = 0;
                             current_timecode_index = -1;
+                            msb_set = 0;
                             struct tm msk_tm;
                             time_t msk_time = schedule_time + 3 * 3600;
                             gmtime_r(&msk_time, &msk_tm);
                             printf("До старта: 0 сек | МСК: %02d:%02d:%02d\n",
                                    msk_tm.tm_hour, msk_tm.tm_min, msk_tm.tm_sec);
                             printf("\n");
-                            log_event("Старт");
                         }
                     }
                     has_last_pkt = 0;
