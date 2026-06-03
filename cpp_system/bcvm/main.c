@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.2"
+#define PROGRAM_VERSION "1.0.3"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -185,6 +185,7 @@ static void load_timecodes(void) {
     }
 
     // выводим только команды, найденные в контейнере
+    int found_commands = 0;
     for (int i = 0; i < timecode_count; i++) {
         uint8_t byte7 = get_timecode_byte7(timecodes[i].name);
         if (byte7 != 0) {
@@ -193,9 +194,21 @@ static void load_timecodes(void) {
                    timecodes[i].name, ms, ms / 1000, abs(ms) % 1000);
             fprintf(log_file, "Команда: %s | таймкод: %d мс (%d.%03d сек)\n",
                     timecodes[i].name, ms, ms / 1000, abs(ms) % 1000);
+            found_commands = 1;
         }
     }
+    if (!found_commands && timecode_count > 0) {
+        fprintf(log_file, "В файле таймкодов не найдено ни одной команды из контейнера\n");
+        printf("В файле таймкодов не найдено ни одной команды из контейнера\n");
+    }
     fflush(log_file);
+}
+
+static int has_timecode_commands(void) {
+    for (int i = 0; i < timecode_count; i++) {
+        if (get_timecode_byte7(timecodes[i].name) != 0) return 1;
+    }
+    return 0;
 }
 
 static uint8_t get_timecode_byte7(const char* name) {
