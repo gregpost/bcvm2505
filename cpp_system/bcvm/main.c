@@ -10,7 +10,6 @@
 #include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf
 #include <poll.h>                   // pollfd, poll, POLLIN
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
-#include <stdlib.h>                 // atoi
 
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
@@ -46,9 +45,15 @@ struct Timecode {
 };
 
 struct TimecodeCommand {
-    char name[MAX_TIMECODE_NAME];
+    const char* name;
     uint8_t byte7;
 };
+
+static const struct TimecodeCommand timecode_commands[] = {
+    {"TIME_CODE_SECOND", 0x05},
+    {"TIME_CODE_ANOTHER", 0xFF}
+};
+static const int timecode_command_count = sizeof(timecode_commands) / sizeof(timecode_commands[0]);
 
 static volatile sig_atomic_t running = 1;
 static volatile sig_atomic_t send_enabled = 0;
@@ -71,15 +76,13 @@ static struct sockaddr_in target_remote_addr;
 
 static struct Timecode timecodes[MAX_TIMECODES];
 static int timecode_count = 0;
-static struct TimecodeCommand timecode_commands[MAX_TIMECODES];
-static int timecode_command_count = 0;
 static int timecode_active = 0;
 static int32_t timecode_elapsed_ms = 0;
 static int current_timecode_index = -1;
 static const char* timecode_file = "timecodes.ini";
-static const char* timecode_cmd_file = "timecode_commands.ini";
 static int32_t schedule_delay_ms = 0;
 static int timecode_sending = 0;
+static int first_timecode_offset_ms = 0;
 
 void signal_handler(int sig) {
     (void)sig;
@@ -147,34 +150,15 @@ static void load_timecodes(void) {
     if (!f) { printf("No timecode file: %s\n", timecode_file); return; }
     char line[MAX_LINE];
     timecode_count = 0;
+    first_timecode_offset_ms = 0;
     while (fgets(line, sizeof(line), f) && timecode_count < MAX_TIMECODES) {
         char name[MAX_TIMECODE_NAME];
         int32_t offset;
         if (sscanf(line, "%31[^:]: %d", name, &offset) == 2) {
             strncpy(timecodes[timecode_count].name, name, MAX_TIMECODE_NAME - 1);
             timecodes[timecode_count].offset_ms = offset;
+            if (timecode_count == 0) first_timecode_offset_ms = offset;
             timecode_count++;
-        }
-    }
-    fclose(f);
-}
-
-static void load_timecode_commands(void) {
-    FILE* f = fopen(timecode_cmd_file, "r");
-    if (!f) { printf("No timecode command file: %s\n", timecode_cmd_file); return; }
-    char line[MAX_LINE];
-    timecode_command_count = 0;
-    while (fgets(line, sizeof(line), f) && timecode_command_count < MAX_TIMECODES) {
-        char* token = strtok(line, " ,\t\n\r");
-        while (token && timecode_command_count < MAX_TIMECODES) {
-            char name[MAX_TIMECODE_NAME];
-            int byte7;
-            if (sscanf(token, "%31[^:]:%x", name, &byte7) == 2) {
-                strncpy(timecode_commands[timecode_command_count].name, name, MAX_TIMECODE_NAME - 1);
-                timecode_commands[timecode_command_count].byte7 = (uint8_t)byte7;
-                timecode_command_count++;
-            }
-            token = strtok(NULL, " ,\t\n\r");
         }
     }
     fclose(f);
@@ -199,7 +183,7 @@ static void process_timecodes(int32_t elapsed_ms) {
         if (found >= 0) {
             char msg[128];
             uint8_t byte7 = get_timecode_byte7(timecodes[found].name);
-            if (byte7 != 0 || timecode_command_count == 0) {
+            if (byte7 != 0) {
                 snprintf(msg, sizeof(msg), "Таймкод: %s (%d ms) | байт7: 0x%02X", timecodes[found].name, timecodes[found].offset_ms, byte7);
             } else {
                 snprintf(msg, sizeof(msg), "Таймкод: %s (%d ms) | команды нет", timecodes[found].name, timecodes[found].offset_ms);
@@ -258,13 +242,10 @@ int main(int argc, char* argv[]) {
             send_enabled = 1;
         } else if (strcmp(argv[i], "-tc") == 0 && (i + 1) < argc) {
             timecode_file = argv[++i];
-        } else if (strcmp(argv[i], "-tcc") == 0 && (i + 1) < argc) {
-            timecode_cmd_file = argv[++i];
         }
     }
 
     load_timecodes();
-    load_timecode_commands();
 
     signal(SIGINT, signal_handler);
     signal(SIGTERM, signal_handler);
@@ -383,9 +364,17 @@ int main(int argc, char* argv[]) {
         if (!send_enabled && !scheduled_start && !countdown_mode && (now - last_idle_print) >= 1) {
             struct tm utc_tm;
             gmtime_r(&now, &utc_tm);
-            printf("[%04d-%02d-%02d %02d:%02d:%02d UTC] Ожидание команды\n",
-                   utc_tm.tm_year + 1900, utc_tm.tm_mon + 1, utc_tm.tm_mday,
-                   utc_tm.tm_hour, utc_tm.tm_min, utc_tm.tm_sec);
+            if (timecode_count > 0) {
+                int32_t ms_to_first = first_timecode_offset_ms;
+                printf("[%04d-%02d-%02d %02d:%02d:%02d UTC] Ожидание команды | до первого таймкода: %d.%03d сек (%d мс)\n",
+                       utc_tm.tm_year + 1900, utc_tm.tm_mon + 1, utc_tm.tm_mday,
+                       utc_tm.tm_hour, utc_tm.tm_min, utc_tm.tm_sec,
+                       ms_to_first / 1000, abs(ms_to_first) % 1000, ms_to_first);
+            } else {
+                printf("[%04d-%02d-%02d %02d:%02d:%02d UTC] Ожидание команды\n",
+                       utc_tm.tm_year + 1900, utc_tm.tm_mon + 1, utc_tm.tm_mday,
+                       utc_tm.tm_hour, utc_tm.tm_min, utc_tm.tm_sec);
+            }
             last_idle_print = now;
         }
 
@@ -535,13 +524,30 @@ int main(int argc, char* argv[]) {
                         schedule_time = mktime(&tm_now);
                         schedule_delay_ms = (schedule_time - now) * 1000;
 
+                        if (timecode_count > 0) {
+                            int32_t ms_to_first = first_timecode_offset_ms - schedule_delay_ms;
+                            time_t first_timecode_time = schedule_time + (first_timecode_offset_ms / 1000);
+                            struct tm msk_tm_first;
+                            time_t msk_first = first_timecode_time + 3 * 3600;
+                            gmtime_r(&msk_first, &msk_tm_first);
+                            printf("До первого таймкода: %d.%03d сек | МСК: %02d:%02d:%02d\n",
+                                   ms_to_first / 1000, abs(ms_to_first) % 1000,
+                                   msk_tm_first.tm_hour, msk_tm_first.tm_min, msk_tm_first.tm_sec);
+                        }
+
                         if (schedule_time > now) {
                             scheduled_start = 1;
                             countdown_mode = 1;
                             last_countdown_print = 0;
                             send_enabled = 0;
                             timecode_active = 0;
-                            print_countdown(schedule_time);
+                            struct tm msk_tm;
+                            time_t msk_time = schedule_time + 3 * 3600;
+                            gmtime_r(&msk_time, &msk_tm);
+                            printf("До старта: %ld сек | МСК: %02d:%02d:%02d\n",
+                                   (long)(schedule_time - now),
+                                   msk_tm.tm_hour, msk_tm.tm_min, msk_tm.tm_sec);
+                            printf("\n");
                             last_countdown_print = now;
                             printf("Запланирован старт на %02d:%02d:%02d\n", hour, minute, second);
                         } else {
@@ -554,6 +560,12 @@ int main(int argc, char* argv[]) {
                             timecode_elapsed_ms = 0;
                             schedule_delay_ms = 0;
                             current_timecode_index = -1;
+                            struct tm msk_tm;
+                            time_t msk_time = schedule_time + 3 * 3600;
+                            gmtime_r(&msk_time, &msk_tm);
+                            printf("До старта: 0 сек | МСК: %02d:%02d:%02d\n",
+                                   msk_tm.tm_hour, msk_tm.tm_min, msk_tm.tm_sec);
+                            printf("\n");
                             log_event("Старт");
                         }
                     }
