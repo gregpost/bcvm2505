@@ -22,7 +22,7 @@
 #define LOCAL_CONTROL_PORT 4000
 #define REMOTE_CONTROL_PORT 5000
 #define PAYLOAD_SIZE 152
-#define PATTERN_PHASE1_PACKETS 500
+#define PATTERN_PHASE1_PACKETS_DEFAULT 1000
 #define BYTE7_PHASE1 0x1F  // first 5 bits = 1, last 3 bits = 0
 #define BYTE7_PHASE2 0xE0  // first 5 bits = 0, last 3 bits = 1
 
@@ -31,17 +31,31 @@ static volatile sig_atomic_t send_enabled = 0;
 static volatile sig_atomic_t scheduled_start = 0;
 static time_t schedule_time = 0;
 static int log_to_console = 0;
+static int no_log = 0;
 static FILE* log_file = NULL;
 static int freq_interval_us = 0;
 static uint32_t allowed_control_ip = 0;
 static int immediate_start = 0;
 static int pattern_phase = 0;
 static int pattern_packet_count = 0;
+static int pattern_phase1_duration = PATTERN_PHASE1_PACKETS_DEFAULT;
 static int countdown_mode = 0;
 static time_t last_countdown_print = 0;
+static int send_sock = -1;
+static struct sockaddr_in target_remote_addr;
 
 void signal_handler(int sig) {
     (void)sig;
+    if (send_sock >= 0) {
+        struct YVToYLSPacket stop_pkt;
+        memset(&stop_pkt, 0, sizeof(stop_pkt));
+        stop_pkt.yls_index = 0;
+        stop_pkt.command = 8;
+        stop_pkt.yps_mask_BKHO_A = 0xFF;
+        stop_pkt.yps_mask[0] = 0;
+        sendto(send_sock, &stop_pkt, sizeof(stop_pkt), 0,
+               (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
+    }
     running = 0;
 }
 
@@ -68,10 +82,24 @@ void fill_response_packet(struct YVToYLSPacket* pkt, uint32_t trigger_tact, uint
 }
 
 static inline void log_bytes(FILE* out, uint16_t size, const uint8_t* data) {
+    if (no_log) return;
     fprintf(out, "%04u: %03u %03u %03u %03u %03u %03u %03u %03u %03u %03u %03u\n",
             size, data[0], data[1], data[2], data[3], data[4],
             data[5], data[6], data[7], data[8], data[9], data[10]);
     fflush(out);
+}
+
+static void log_event(const char* msg) {
+    time_t now = time(NULL);
+    struct tm utc_tm;
+    gmtime_r(&now, &utc_tm);
+    fprintf(log_file, "[%04d-%02d-%02d %02d:%02d:%02d UTC] %s\n",
+            utc_tm.tm_year + 1900, utc_tm.tm_mon + 1, utc_tm.tm_mday,
+            utc_tm.tm_hour, utc_tm.tm_min, utc_tm.tm_sec, msg);
+    fflush(log_file);
+    printf("[%04d-%02d-%02d %02d:%02d:%02d UTC] %s\n",
+           utc_tm.tm_year + 1900, utc_tm.tm_mon + 1, utc_tm.tm_mday,
+           utc_tm.tm_hour, utc_tm.tm_min, utc_tm.tm_sec, msg);
 }
 
 static void print_countdown(time_t schedule) {
@@ -108,11 +136,19 @@ int main(int argc, char* argv[]) {
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--log-console") == 0) {
             log_to_console = 1;
+        } else if (strcmp(argv[i], "--no-log") == 0) {
+            no_log = 1;
         } else if (strcmp(argv[i], "-f") == 0 && (i + 1) < argc) {
             int freq_hz = 0;
             sscanf(argv[++i], "%d", &freq_hz);
             if (freq_hz > 0) {
                 freq_interval_us = 1000000 / freq_hz;
+            }
+        } else if (strcmp(argv[i], "-p") == 0 && (i + 1) < argc) {
+            int phase1_sec = 0;
+            sscanf(argv[++i], "%d", &phase1_sec);
+            if (phase1_sec > 0) {
+                pattern_phase1_duration = phase1_sec * 100;
             }
         } else if (strcmp(argv[i], "-c") == 0 && (i + 1) < argc) {
             char ip_str[16];
@@ -154,7 +190,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    int send_sock = socket(AF_INET, SOCK_DGRAM, 0);
+    send_sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (send_sock < 0) {
         fprintf(stderr, "send socket() failed\n");
         close(recv_sock);
@@ -176,7 +212,6 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    struct sockaddr_in target_remote_addr;
     memset(&target_remote_addr, 0, sizeof(target_remote_addr));
     target_remote_addr.sin_family = AF_INET;
     target_remote_addr.sin_port = htons(REMOTE_TARGET_PORT);
@@ -239,7 +274,7 @@ int main(int argc, char* argv[]) {
             countdown_mode = 0;
             pattern_phase = 1;
             pattern_packet_count = 0;
-            if (log_to_console) printf("Старт активирован\n");
+            log_event("Запущен процесс: первые 5 бит возведены в 1, последние 3 бита в 0");
         }
 
         if (countdown_mode && (now - last_countdown_print) >= 1) {
@@ -279,9 +314,10 @@ int main(int argc, char* argv[]) {
                 if (pattern_phase == 1) {
                     byte7_value = BYTE7_PHASE1;
                     pattern_packet_count++;
-                    if (pattern_packet_count >= PATTERN_PHASE1_PACKETS) {
+                    if (pattern_packet_count >= pattern_phase1_duration) {
                         pattern_phase = 2;
                         pattern_packet_count = 0;
+                        log_event("Запущен процесс остановки: первые 5 бит возведены в 0, последние 3 бита в 1");
                     }
                 } else if (pattern_phase == 2) {
                     byte7_value = BYTE7_PHASE2;
@@ -351,6 +387,7 @@ int main(int argc, char* argv[]) {
                     pattern_phase = 0;
                     pattern_packet_count = 0;
                     has_last_pkt = 0;
+                    log_event("Получена команда остановки: все биты сброшены в 0");
                 } else if (cmd == 3) {
                     if (immediate_start) {
                         send_enabled = 1;
@@ -358,7 +395,7 @@ int main(int argc, char* argv[]) {
                         countdown_mode = 0;
                         pattern_phase = 1;
                         pattern_packet_count = 0;
-                        if (log_to_console) printf("Мгновенный старт активирован\n");
+                        log_event("Мгновенный старт: первые 5 бит возведены в 1, последние 3 бита в 0");
                     } else {
                         time_t now = time(NULL);
                         struct tm tm_now;
@@ -375,13 +412,14 @@ int main(int argc, char* argv[]) {
                             send_enabled = 0;
                             print_countdown(schedule_time);
                             last_countdown_print = now;
-                            if (log_to_console) printf("Запланирован старт на %02d:%02d:%02d\n", hour, minute, second);
+                            printf("Запланирован старт на %02d:%02d:%02d\n", hour, minute, second);
                         } else {
                             send_enabled = 1;
                             scheduled_start = 0;
                             countdown_mode = 0;
                             pattern_phase = 1;
                             pattern_packet_count = 0;
+                            log_event("Запущен процесс: первые 5 бит возведены в 1, последние 3 бита в 0");
                         }
                     }
                     has_last_pkt = 0;
