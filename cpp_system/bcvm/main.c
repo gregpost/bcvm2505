@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.19"
+#define PROGRAM_VERSION "1.0.20"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -614,6 +614,7 @@ int main(int argc, char* argv[]) {
                         first_timecode_time = schedule_time + (first_timecode_offset_ms / 1000);
                         schedule_time = first_timecode_time;
                         schedule_delay_ms = (schedule_time - now) * 1000;
+
 
                         if (schedule_time > now) {
                             scheduled_start = 1;
