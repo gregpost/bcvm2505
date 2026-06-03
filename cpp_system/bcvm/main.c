@@ -9,7 +9,7 @@
 #include <unistd.h>                 // close, usleep
 #include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf
 #include <poll.h>                   // pollfd, poll, POLLIN
-#include <time.h>                   // time, localtime, tm
+#include <time.h>                   // time, localtime, tm, gmtime
 
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
@@ -74,6 +74,13 @@ static inline void log_bytes(FILE* out, uint16_t size, const uint8_t* data) {
 
 int main(int argc, char* argv[]) {
     int i;
+
+    time_t startup_time = time(NULL);
+    struct tm* utc_tm = gmtime(&startup_time);
+    printf("Startup UTC: %04d-%02d-%02d %02d:%02d:%02d\n",
+           utc_tm->tm_year + 1900, utc_tm->tm_mon + 1, utc_tm->tm_mday,
+           utc_tm->tm_hour, utc_tm->tm_min, utc_tm->tm_sec);
+
     log_file = fopen("log.txt", "w");
     if (!log_file) {
         fprintf(stderr, "Cannot open log.txt for writing\n");
