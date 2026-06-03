@@ -94,7 +94,6 @@ static int cmd_sent_counter = 0;
 static int cmd_active = 0;
 static int command_duration_ms = command_duration_ms_default;
 static int cmd_packets_limit = 0;
-static time_t cmd_start_time = 0;
 
 void signal_handler(int sig) {
     (void)sig;
@@ -518,7 +517,6 @@ int main(int argc, char* argv[]) {
                     if (byte7_value != 0) {
                         cmd_active = 1;
                         cmd_sent_counter = 0;
-                        cmd_start_time = now;
                     }
                 }
                 if (cmd_active) {
