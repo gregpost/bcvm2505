@@ -20,7 +20,7 @@
 #define REMOTE_TARGET_PORT 101
 #define LOCAL_CONTROL_PORT 4000
 #define PAYLOAD_SIZE 152
-#define PATTERN_PHASE1_PACKETS_DEFAULT 1000
+#define PATTERN_PHASE1_PACKETS_DEFAULT 50
 #define BYTE7_PHASE1 0x1F  // first 5 bits = 1, last 3 bits = 0
 #define BYTE7_PHASE2 0xE0  // first 5 bits = 0, last 3 bits = 1
 
@@ -39,6 +39,7 @@ static int pattern_packet_count = 0;
 static int pattern_phase1_duration = PATTERN_PHASE1_PACKETS_DEFAULT;
 static int countdown_mode = 0;
 static time_t last_countdown_print = 0;
+static time_t last_idle_print = 0;
 static int send_sock = -1;
 static struct sockaddr_in target_remote_addr;
 
@@ -275,12 +276,21 @@ int main(int argc, char* argv[]) {
             log_event("Старт");
         }
 
+        if (!send_enabled && !scheduled_start && !countdown_mode && (now - last_idle_print) >= 1) {
+            struct tm utc_tm;
+            gmtime_r(&now, &utc_tm);
+            printf("[%04d-%02d-%02d %02d:%02d:%02d UTC] Ожидание команды\n",
+                   utc_tm.tm_year + 1900, utc_tm.tm_mon + 1, utc_tm.tm_mday,
+                   utc_tm.tm_hour, utc_tm.tm_min, utc_tm.tm_sec);
+            last_idle_print = now;
+        }
+
         if (countdown_mode && (now - last_countdown_print) >= 1) {
             print_countdown(schedule_time);
             last_countdown_print = now;
         }
 
-        int ret = poll(fds, 3, countdown_mode ? 100 : 0);
+        int ret = poll(fds, 3, (countdown_mode || (!send_enabled && !scheduled_start)) ? 100 : 0);
 
         if (ret < 0) continue;
 
