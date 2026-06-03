@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.21"
+#define PROGRAM_VERSION "1.0.19"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -480,7 +480,6 @@ int main(int argc, char* argv[]) {
 
         if (timecode_active) {
             timecode_elapsed_ms = first_timecode_offset_ms + (int32_t)(now - timecode_start_time) * 1000;
-            process_timecodes(timecode_elapsed_ms);
         }
 
         if (fds[0].revents & POLLIN) {
@@ -505,6 +504,10 @@ int main(int argc, char* argv[]) {
             uint32_t trigger_tact = ntohl(*(uint32_t*)buffer);
 
             trigger_counter++;
+
+            if (timecode_active) {
+                process_timecodes(timecode_elapsed_ms);
+            }
 
             if (send_enabled) {
                 uint8_t byte7_value = 0;
