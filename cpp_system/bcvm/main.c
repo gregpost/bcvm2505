@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.4"
+#define PROGRAM_VERSION "1.0.5"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -150,11 +150,18 @@ static void print_countdown(time_t schedule) {
 static uint8_t get_timecode_byte7(const char* name);
 
 static void load_timecodes(void) {
+    printf("Чтение файла таймкодов: %s\n", timecode_file);
+    if (log_file) {
+        fprintf(log_file, "Чтение файла таймкодов: %s\n", timecode_file);
+        fflush(log_file);
+    }
     FILE* f = fopen(timecode_file, "r");
     if (!f) {
-        printf("No timecode file: %s\n", timecode_file);
-        fprintf(log_file, "No timecode file: %s\n", timecode_file);
-        fflush(log_file);
+        printf("Файл таймкодов не найден: %s\n", timecode_file);
+        if (log_file) {
+            fprintf(log_file, "Файл таймкодов не найден: %s\n", timecode_file);
+            fflush(log_file);
+        }
         return;
     }
     char line[MAX_LINE];
@@ -174,6 +181,12 @@ static void load_timecodes(void) {
         }
     }
     fclose(f);
+
+    printf("Загружено таймкодов: %d\n", timecode_count);
+    if (log_file) {
+        fprintf(log_file, "Загружено таймкодов: %d\n", timecode_count);
+        fflush(log_file);
+    }
 
     // стартовый таймкод — выводим всегда
     if (timecode_count > 0) {
