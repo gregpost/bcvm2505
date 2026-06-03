@@ -326,6 +326,10 @@ int main(int argc, char* argv[]) {
             immediate_start = 1;
         } else if (strcmp(argv[i], "-s") == 0) {
             send_enabled = 1;
+        } else if (strcmp(argv[i], "-d") == 0 && (i + 1) < argc) {
+            int dur_ms = 0;
+            sscanf(argv[++i], "%d", &dur_ms);
+            if (dur_ms > 0) command_duration_ms = dur_ms;
         } else if (strcmp(argv[i], "-tc") == 0 && (i + 1) < argc) {
             timecode_file = argv[++i];
         }
