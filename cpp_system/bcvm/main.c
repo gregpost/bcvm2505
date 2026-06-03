@@ -151,7 +151,12 @@ static uint8_t get_timecode_byte7(const char* name);
 
 static void load_timecodes(void) {
     FILE* f = fopen(timecode_file, "r");
-    if (!f) { printf("No timecode file: %s\n", timecode_file); return; }
+    if (!f) {
+        printf("No timecode file: %s\n", timecode_file);
+        fprintf(log_file, "No timecode file: %s\n", timecode_file);
+        fflush(log_file);
+        return;
+    }
     char line[MAX_LINE];
     timecode_count = 0;
     first_timecode_offset_ms = 0;
@@ -173,13 +178,18 @@ static void load_timecodes(void) {
             int32_t ms = timecodes[i].offset_ms;
             printf("Команда: %s | таймкод: %d мс (%d.%03d сек)\n",
                    timecodes[i].name, ms, ms / 1000, abs(ms) % 1000);
+            fprintf(log_file, "Команда: %s | таймкод: %d мс (%d.%03d сек)\n",
+                   timecodes[i].name, ms, ms / 1000, abs(ms) % 1000);
         }
     }
     if (timecode_count > 0) {
         int32_t ms = timecodes[0].offset_ms;
         printf("Стартовый таймкод: %s | таймкод: %d мс (%d.%03d сек)\n",
                timecodes[0].name, ms, ms / 1000, abs(ms) % 1000);
+        fprintf(log_file, "Стартовый таймкод: %s | таймкод: %d мс (%d.%03d сек)\n",
+               timecodes[0].name, ms, ms / 1000, abs(ms) % 1000);
     }
+    fflush(log_file);
 }
 
 static uint8_t get_timecode_byte7(const char* name) {
