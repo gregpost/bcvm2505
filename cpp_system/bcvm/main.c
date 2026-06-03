@@ -32,6 +32,7 @@ static volatile sig_atomic_t scheduled_start = 0;
 static time_t schedule_time = 0;
 static int log_to_console = 0;
 static FILE* log_file = NULL;
+static int freq_interval_us = 0;
 static uint32_t allowed_control_ip = 0;
 static int immediate_start = 0;
 static int pattern_phase = 0;
@@ -55,6 +56,16 @@ struct YVToYLSPacket {
     uint32_t trigger_number;
     uint8_t  reserv[69];
 } __attribute__((packed));
+
+void fill_response_packet(struct YVToYLSPacket* pkt, uint32_t trigger_tact, uint8_t byte7_value) {
+    memset(pkt, 0, sizeof(*pkt));
+    pkt->yls_index = 0;
+    pkt->command = 8;
+    pkt->counter = htonl(trigger_tact);
+    pkt->yps_mask_BKHO_A = 0xFF;
+    pkt->yps_mask[0] = byte7_value;
+    pkt->trigger_number = htonl(trigger_tact);
+}
 
 static inline void log_bytes(FILE* out, uint16_t size, const uint8_t* data) {
     fprintf(out, "%04u: %03u %03u %03u %03u %03u %03u %03u %03u %03u %03u %03u\n",
@@ -97,6 +108,12 @@ int main(int argc, char* argv[]) {
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--log-console") == 0) {
             log_to_console = 1;
+        } else if (strcmp(argv[i], "-f") == 0 && (i + 1) < argc) {
+            int freq_hz = 0;
+            sscanf(argv[++i], "%d", &freq_hz);
+            if (freq_hz > 0) {
+                freq_interval_us = 1000000 / freq_hz;
+            }
         } else if (strcmp(argv[i], "-c") == 0 && (i + 1) < argc) {
             char ip_str[16];
             int last_octet;
@@ -122,7 +139,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    int rcvbuf = 0;
+    int rcvbuf = 1024 * 1024;
     setsockopt(recv_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
 
     struct sockaddr_in trigger_addr;
@@ -144,7 +161,6 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    rcvbuf = 0;
     setsockopt(send_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
 
     struct sockaddr_in target_addr;
@@ -173,9 +189,6 @@ int main(int argc, char* argv[]) {
         close(send_sock);
         return 1;
     }
-
-    rcvbuf = 0;
-    setsockopt(control_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
 
     struct sockaddr_in control_addr;
     memset(&control_addr, 0, sizeof(control_addr));
@@ -215,6 +228,8 @@ int main(int argc, char* argv[]) {
     }
 
     uint32_t trigger_counter = 0;
+    struct YVToYLSPacket last_response_pkt;
+    int has_last_pkt = 0;
 
     while (running) {
         time_t now = time(NULL);
@@ -232,7 +247,7 @@ int main(int argc, char* argv[]) {
             last_countdown_print = now;
         }
 
-        int ret = poll(fds, 3, 0);
+        int ret = poll(fds, 3, countdown_mode ? 100 : 0);
 
         if (ret < 0) continue;
 
@@ -260,7 +275,6 @@ int main(int argc, char* argv[]) {
             trigger_counter++;
 
             if (send_enabled) {
-                struct YVToYLSPacket response_pkt;
                 uint8_t byte7_value;
                 if (pattern_phase == 1) {
                     byte7_value = BYTE7_PHASE1;
@@ -275,20 +289,27 @@ int main(int argc, char* argv[]) {
                     byte7_value = 0;
                 }
 
-                memset(&response_pkt, 0, sizeof(response_pkt));
-                response_pkt.yls_index = 0;
-                response_pkt.command = 8;
-                response_pkt.counter = htonl(trigger_tact);
-                response_pkt.yps_mask_BKHO_A = 0xFF;
-                response_pkt.yps_mask[0] = byte7_value;
-                response_pkt.trigger_number = htonl(trigger_tact);
+                fill_response_packet(&last_response_pkt, trigger_tact, byte7_value);
+                has_last_pkt = 1;
 
-                sendto(send_sock, &response_pkt, sizeof(response_pkt), 0,
-                       (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
+                if (freq_interval_us == 0) {
+                    sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
+                           (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
 
-                log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&response_pkt);
-                if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&response_pkt);
+                    log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+                    if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+                }
             }
+        }
+
+        if (send_enabled && freq_interval_us > 0 && has_last_pkt) {
+            sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
+                   (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
+
+            log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+            if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+
+            usleep(freq_interval_us);
         }
 
         if (fds[1].revents & POLLIN) {
@@ -321,10 +342,7 @@ int main(int argc, char* argv[]) {
 
                 if (cmd == 0) {
                     struct YVToYLSPacket stop_pkt;
-                    memset(&stop_pkt, 0, sizeof(stop_pkt));
-                    stop_pkt.yls_index = 0;
-                    stop_pkt.command = 8;
-                    stop_pkt.yps_mask_BKHO_A = 0xFF;
+                    fill_response_packet(&stop_pkt, 0, 0);
                     sendto(send_sock, &stop_pkt, sizeof(stop_pkt), 0,
                            (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
                     send_enabled = 0;
@@ -332,6 +350,7 @@ int main(int argc, char* argv[]) {
                     countdown_mode = 0;
                     pattern_phase = 0;
                     pattern_packet_count = 0;
+                    has_last_pkt = 0;
                 } else if (cmd == 3) {
                     if (immediate_start) {
                         send_enabled = 1;
@@ -365,6 +384,7 @@ int main(int argc, char* argv[]) {
                             pattern_packet_count = 0;
                         }
                     }
+                    has_last_pkt = 0;
                 }
             }
         }
