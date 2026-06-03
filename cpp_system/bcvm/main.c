@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.19"
+#define PROGRAM_VERSION "1.0.20"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -262,19 +262,19 @@ static void process_timecodes(int32_t elapsed_ms) {
             break;
         }
     }
-    if (found != current_timecode_index) {
-        current_timecode_index = found;
-        if (found >= 0) {
+    while (current_timecode_index < found) {
+        current_timecode_index++;
+        if (current_timecode_index >= 0) {
             char msg[128];
-            uint8_t byte7 = get_timecode_byte7(timecodes[found].name);
+            uint8_t byte7 = get_timecode_byte7(timecodes[current_timecode_index].name);
             if (byte7 != 0) {
-                snprintf(msg, sizeof(msg), "Таймкод: %s (%d ms) | байт7: 0x%02X", timecodes[found].name, timecodes[found].offset_ms, byte7);
+                snprintf(msg, sizeof(msg), "Таймкод: %s (%d ms) | байт7: 0x%02X", timecodes[current_timecode_index].name, timecodes[current_timecode_index].offset_ms, byte7);
             } else {
-                snprintf(msg, sizeof(msg), "Таймкод: %s (%d ms) | команды нет", timecodes[found].name, timecodes[found].offset_ms);
+                snprintf(msg, sizeof(msg), "Таймкод: %s (%d ms) | команды нет", timecodes[current_timecode_index].name, timecodes[current_timecode_index].offset_ms);
             }
             log_event(msg);
             timecode_sending = (byte7 != 0) ? 1 : 0;
-            if (timecodes[found].offset_ms == 0) {
+            if (timecodes[current_timecode_index].offset_ms == 0) {
                 log_event("Старт");
             }
         }
