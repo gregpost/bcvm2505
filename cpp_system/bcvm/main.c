@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.13"
+#define PROGRAM_VERSION "1.0.14"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -87,6 +87,7 @@ static int32_t schedule_delay_ms = 0;
 static int timecode_sending = 0;
 static int msb_set = 0;
 static int first_timecode_offset_ms = 0;
+static time_t first_timecode_time = 0;
 
 void signal_handler(int sig) {
     (void)sig;
@@ -134,19 +135,19 @@ static void log_event(const char* msg) {
            utc_tm.tm_hour, utc_tm.tm_min, utc_tm.tm_sec, msg);
 }
 
-static void print_countdown(time_t schedule) {
+static void print_countdown(time_t first_tc_time, int32_t ms_to_first) {
     time_t now = time(NULL);
-    time_t diff = schedule - now;
+    time_t diff = first_tc_time - now;
     struct tm utc_now;
     gmtime_r(&now, &utc_now);
-    struct tm utc_sch;
-    gmtime_r(&schedule, &utc_sch);
-    printf("[%04d-%02d-%02d %02d:%02d:%02d UTC] До старта: %ld сек | Старт UTC: %04d-%02d-%02d %02d:%02d:%02d\n",
+    struct tm utc_tc;
+    gmtime_r(&first_tc_time, &utc_tc);
+    printf("[%04d-%02d-%02d %02d:%02d:%02d UTC] До первого таймкода: %ld.%03d сек | Первый таймкод UTC: %04d-%02d-%02d %02d:%02d:%02d\n",
            utc_now.tm_year + 1900, utc_now.tm_mon + 1, utc_now.tm_mday,
            utc_now.tm_hour, utc_now.tm_min, utc_now.tm_sec,
-           (long)diff,
-           utc_sch.tm_year + 1900, utc_sch.tm_mon + 1, utc_sch.tm_mday,
-           utc_sch.tm_hour, utc_sch.tm_min, utc_sch.tm_sec);
+           (long)diff, abs(ms_to_first) % 1000,
+           utc_tc.tm_year + 1900, utc_tc.tm_mon + 1, utc_tc.tm_mday,
+           utc_tc.tm_hour, utc_tc.tm_min, utc_tc.tm_sec);
 }
 
 static uint8_t get_timecode_byte7(const char* name);
@@ -455,7 +456,8 @@ int main(int argc, char* argv[]) {
         }
 
         if (countdown_mode && (now - last_countdown_print) >= 1) {
-            print_countdown(schedule_time);
+            int32_t ms_to_first = first_timecode_offset_ms - schedule_delay_ms;
+            print_countdown(first_timecode_time, ms_to_first);
             last_countdown_print = now;
         }
 
@@ -592,6 +594,7 @@ int main(int argc, char* argv[]) {
                         tm_now.tm_sec = second;
                         schedule_time = mktime(&tm_now);
                         schedule_delay_ms = (schedule_time - now) * 1000;
+                        first_timecode_time = schedule_time + (first_timecode_offset_ms / 1000);
 
                         if (timecode_count > 0) {
                             int32_t ms_to_first = first_timecode_offset_ms - schedule_delay_ms;
