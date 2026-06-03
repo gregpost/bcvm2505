@@ -10,6 +10,7 @@
 #include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf
 #include <poll.h>                   // pollfd, poll, POLLIN
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
+#include <stdlib.h>                 // abs
 
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
