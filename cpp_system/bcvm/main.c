@@ -127,6 +127,12 @@ static uint8_t cmd_accumulated_byte7 = 0;
 static int cmd_play_index = 0;
 static int cmd_play_count = 0;
 #define MAX_PRECALC 256
+struct DiodeState {
+    uint8_t is_on;
+    int32_t on_time;
+    int32_t off_time;
+};
+static struct DiodeState diodes[8];
 static uint8_t precalc_masks[MAX_PRECALC];
 static int32_t precalc_times[MAX_PRECALC];
 static int debug_mode = 0;
@@ -350,7 +356,14 @@ static void build_precalc(void) {
     cmd_play_index = 0;
     cmd_accumulated_byte7 = 0;
     uint8_t accum = 0;
-    int32_t off_times[8] = {0};
+
+    // Инициализируем состояние всех диодов
+    for (int b = 0; b < 8; b++) {
+        diodes[b].is_on = 0;
+        diodes[b].on_time = 0;
+        diodes[b].off_time = 0;
+    }
+
     int32_t base_ms = 0;
     if (timecode_count > 0) base_ms = timecodes[0].offset_ms;
 
@@ -372,16 +385,26 @@ static void build_precalc(void) {
         }
 
         if (byte7 != (start_reached ? 0x80 : 0)) {
-            accum |= byte7;
             for (int b = 0; b < 8; b++) {
                 if (byte7 & (1 << b)) {
-                    off_times[b] = t + command_duration_ms;
+                    // Устанавливаем время включения и выключения для диода
+                    diodes[b].is_on = 1;
+                    diodes[b].on_time = t;
+                    diodes[b].off_time = t + command_duration_ms;
+                    accum |= (1 << b);
+
+                    // Добавляем событие выключения в прекалькуляцию
+                    if (cmd_play_count < MAX_PRECALC - 1) {
+                        precalc_masks[cmd_play_count] = accum;
+                        precalc_times[cmd_play_count] = t;
+                        cmd_play_count++;
+
+                        // Добавляем событие выключения
+                        precalc_masks[cmd_play_count] = accum & ~(1 << b);
+                        precalc_times[cmd_play_count] = diodes[b].off_time;
+                        cmd_play_count++;
+                    }
                 }
-            }
-            if (cmd_play_count < MAX_PRECALC) {
-                precalc_masks[cmd_play_count] = accum;
-                precalc_times[cmd_play_count] = t;
-                cmd_play_count++;
             }
         }
 
@@ -395,6 +418,38 @@ static void build_precalc(void) {
             cmd_play_count++;
                 }
             }
+        }
+    }
+
+    if (debug_mode) {
+        printf("\n=== Предварительный расчёт масок ===\n");
+        for (int i = 0; i < cmd_play_count; i++) {
+            uint8_t mask = precalc_masks[i];
+            char bitmask[9] = {0};
+            for (int b = 7; b >= 0; b--) {
+                bitmask[7 - b] = (mask & (1 << b)) ? '1' : '0';
+            }
+            printf("  t=%d мс: 0x%02X (%s)\n", precalc_times[i], mask, bitmask);
+        }
+
+        printf("Применить? (y/n): ");
+        fflush(stdout);
+        char c = getchar();
+        if (c != 'y' && c != 'Y') {
+            cmd_play_count = 0;
+            printf("Отменено.\n");
+        } else {
+            printf("Принято.\n");
+        }
+        while (getchar() != '\n') {}
+    }
+}
+
+static void check_diode_timeouts(int32_t current_time_ms) {
+    for (int b = 0; b < 8; b++) {
+        if (diodes[b].is_on && current_time_ms >= diodes[b].off_time) {
+            diodes[b].is_on = 0;
+            cmd_accumulated_byte7 &= ~(1 << b);
         }
     }
 }
@@ -652,9 +707,11 @@ int main(int argc, char* argv[]) {
         int ret = poll(fds, 3, (countdown_mode || (!send_enabled && !scheduled_start)) ? 100 : 0);
         if (ret < 0) continue;
 
+
         if (timecode_active) {
             timecode_elapsed_ms = first_timecode_offset_ms + (int32_t)(now - timecode_start_time) * 1000;
             process_timecodes(timecode_elapsed_ms);
+            check_diode_timeouts(timecode_elapsed_ms); // Проверяем таймауты диодов            
             if (debug_mode && (now - last_debug_print) >= 1) {
                 printf("[DEBUG] elapsed_ms=%d, index=%d", timecode_elapsed_ms, current_timecode_index);
                 if (current_timecode_index >= 0) {
