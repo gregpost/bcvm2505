@@ -23,7 +23,7 @@
 #define LOCAL_CONTROL_PORT 4000
 #define PAYLOAD_SIZE 152
 #define PATTERN_PHASE1_PACKETS_DEFAULT 50
-#define COMMAND_DURATION_MS_DEFAULT 500
+#define COMMAND_DURATION_MS_DEFAULT 500000
 #define BYTE7_PHASE1 0x1F
 #define BYTE7_PHASE2 0xE0
 #define MAX_TIMECODES 64
@@ -123,9 +123,12 @@ static time_t first_timecode_time = 0;
 static time_t timecode_start_time = 0;
 static int cmd_sent_counter = 0;
 static int cmd_active = 0;
-static int command_duration_ms = COMMAND_DURATION_MS_DEFAULT;
+static int command_duration_us = COMMAND_DURATION_MS_DEFAULT;
 static int cmd_packets_limit = 0;
 static uint8_t cmd_accumulated_byte7 = 0;
+static uint8_t cmd_active_byte7 = 0;
+static time_t cmd_start_time = 0;
+static time_t cmd_last_time = 0;
 static int debug_mode = 0;
 static int debug2_mode = 0;
 static time_t last_debug_print = 0;
@@ -198,12 +201,39 @@ static void print_countdown(time_t first_tc_time, int32_t ms_to_first) {
 static uint8_t get_timecode_byte7(const char* name);
 
 static const struct Timecode default_timecodes[] = {
-    {"TIMECODE_1", 0},
-    {"TIMECODE_2", 100},
-    {"TIMECODE_3", 200},
-    {"TIMECODE_4", 300},
-    {"TIMECODE_5", 400},
-    {"TIMECODE_6", 500}
+    {"TIMECODE_1", -5000},
+    {"TIMECODE_2", -4000},
+    {"TIMECODE_3", -3000},
+    {"TIMECODE_4", -2000},
+    {"TIMECODE_5", -1000},
+    {"TIMECODE_6", 0},
+    {"TIMECODE_7", 1000},
+    {"TIMECODE_8", 2000},
+    {"TIMECODE_9", 3000},
+    {"TIMECODE_10", 4000},
+    {"TIMECODE_11", 5000},
+    {"TIMECODE_12", 6000},
+    {"TIMECODE_13", 7000},
+    {"TIMECODE_14", 8000},
+    {"TIMECODE_15", 9000},
+    {"TIMECODE_16", 10000},
+    {"TIMECODE_17", 11000},
+    {"TIMECODE_18", 12000},
+    {"TIMECODE_19", 13000},
+    {"TIMECODE_20", 14000},
+    {"TIMECODE_21", 15000},
+    {"TIMECODE_22", 16000},
+    {"TIMECODE_23", 17000},
+    {"TIMECODE_24", 18000},
+    {"TIMECODE_25", 19000},
+    {"TIMECODE_26", 20000},
+    {"TIMECODE_27", 21000},
+    {"TIMECODE_28", 22000},
+    {"TIMECODE_29", 23000},
+    {"TIMECODE_30", 24000},
+    {"TIMECODE_31", 25000},
+    {"TIMECODE_32", 26000},
+    {"TIMECODE_33", 27000}
 };
 static const int default_timecode_count = sizeof(default_timecodes) / sizeof(default_timecodes[0]);
 
@@ -394,10 +424,10 @@ int main(int argc, char* argv[]) {
                 freq_interval_us = 1000000 / freq_hz;
             }
         } else if (strcmp(argv[i], "-p") == 0 && (i + 1) < argc) {
-            int phase1_sec = 0;
-            sscanf(argv[++i], "%d", &phase1_sec);
-            if (phase1_sec > 0) {
-                pattern_phase1_duration = phase1_sec * 100;
+            int dur_ms = 0;
+            sscanf(argv[++i], "%d", &dur_ms);
+            if (dur_ms > 0) {
+                command_duration_us = dur_ms * 1000;
             }
         } else if (strcmp(argv[i], "-c") == 0 && (i + 1) < argc) {
             char ip_str[16];
@@ -423,7 +453,7 @@ int main(int argc, char* argv[]) {
     signal(SIGINT, signal_handler);
     signal(SIGTERM, signal_handler);
 
-    cmd_packets_limit = (command_duration_ms * 100) / 1000;
+    cmd_packets_limit = 0;
     if (cmd_packets_limit < 1) cmd_packets_limit = 1;
 
     int recv_sock = socket(AF_INET, SOCK_DGRAM, 0);
@@ -624,24 +654,28 @@ int main(int argc, char* argv[]) {
                     if (timecode_active && timecode_elapsed_ms >= 0) {
                         msb_set = 1;
                     }
-                    if (timecode_active && timecode_sending) {
+                if (timecode_active && timecode_sending) {
                     uint8_t new_byte7 = get_timecode_byte7(timecodes[current_timecode_index].name);
                     if (msb_set) new_byte7 |= 0x80;
                     if (new_byte7 != 0) {
                         cmd_accumulated_byte7 |= new_byte7;
-                        cmd_active = 1;
-                        cmd_sent_counter = 0;
+                        if (!cmd_active) {
+                            cmd_active_byte7 = new_byte7;
+                            cmd_start_time = now;
+                            cmd_last_time = now;
+                            cmd_active = 1;
+                        }
                     }
                 }
                 if (cmd_active) {
-                    cmd_sent_counter++;
-                    if (cmd_sent_counter > cmd_packets_limit) {
+                    time_t elapsed = now - cmd_start_time;
+                    if (elapsed * 1000000 >= command_duration_us) {
+                        cmd_accumulated_byte7 &= ~cmd_active_byte7;
                         cmd_active = 0;
-                        cmd_sent_counter = 0;
-                        cmd_accumulated_byte7 = 0;
                     }
                     byte7_value = cmd_accumulated_byte7;
-                    }
+                    cmd_last_time = now;
+                }
                 }
 
                 fill_response_packet(&last_response_pkt, trigger_tact, byte7_value);
