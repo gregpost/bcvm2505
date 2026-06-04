@@ -122,13 +122,10 @@ static int first_timecode_offset_ms = 0;
 static time_t first_timecode_time = 0;
 static time_t timecode_start_time = 0;
 static int cmd_sent_counter = 0;
-static int cmd_active = 0;
 static int command_duration_us = COMMAND_DURATION_MS_DEFAULT;
 static int cmd_packets_limit = 0;
 static uint8_t cmd_accumulated_byte7 = 0;
-static uint8_t cmd_active_byte7 = 0;
-static time_t cmd_start_time = 0;
-static time_t cmd_last_time = 0;
+static time_t cmd_byte7_start[8] = {0};
 static int debug_mode = 0;
 static int debug2_mode = 0;
 static time_t last_debug_print = 0;
@@ -605,7 +602,7 @@ int main(int argc, char* argv[]) {
                 printf("\n");
                 last_debug_print = now;
             }
-            if (debug2_mode && cmd_active) {
+            if (debug2_mode && cmd_accumulated_byte7) {
                 struct timespec ts;
                 clock_gettime(CLOCK_MONOTONIC, &ts);
                 int tick = ts.tv_nsec / 250000000;
@@ -659,22 +656,24 @@ int main(int argc, char* argv[]) {
                     if (msb_set) new_byte7 |= 0x80;
                     if (new_byte7 != 0) {
                         cmd_accumulated_byte7 |= new_byte7;
-                        if (!cmd_active) {
-                            cmd_active_byte7 = new_byte7;
-                            cmd_start_time = now;
-                            cmd_last_time = now;
-                            cmd_active = 1;
+                        for (int b = 0; b < 8; b++) {
+                            if (new_byte7 & (1 << b)) {
+                                cmd_byte7_start[b] = now;
+                            }
                         }
                     }
                 }
-                if (cmd_active) {
-                    time_t elapsed = now - cmd_start_time;
-                    if (elapsed * 1000000 >= command_duration_us) {
-                        cmd_accumulated_byte7 &= ~cmd_active_byte7;
-                        cmd_active = 0;
+                {
+                    time_t now_ts = time(NULL);
+                    for (int b = 0; b < 8; b++) {
+                        if ((cmd_accumulated_byte7 & (1 << b)) && cmd_byte7_start[b] != 0) {
+                            if ((now_ts - cmd_byte7_start[b]) * 1000000 >= command_duration_us) {
+                                cmd_accumulated_byte7 &= ~(1 << b);
+                                cmd_byte7_start[b] = 0;
+                            }
+                        }
                     }
                     byte7_value = cmd_accumulated_byte7;
-                    cmd_last_time = now;
                 }
                 }
 
