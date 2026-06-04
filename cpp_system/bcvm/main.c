@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.34"
+#define PROGRAM_VERSION "1.0.37"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -61,7 +61,7 @@ static const struct TimecodeCommand timecode_commands[] = {
     {"TIMECODE_6",  0x10},
     {"TIMECODE_7",  0x20},
     {"TIMECODE_8",  0x40},
-    {"TIMECODE_9",  0x80},
+    {"TIMECODE_9",  0x00},
     {"TIMECODE_10", 0x01},
     {"TIMECODE_11", 0x02},
     {"TIMECODE_12", 0x04},
@@ -69,7 +69,7 @@ static const struct TimecodeCommand timecode_commands[] = {
     {"TIMECODE_14", 0x10},
     {"TIMECODE_15", 0x20},
     {"TIMECODE_16", 0x40},
-    {"TIMECODE_17", 0x80},
+    {"TIMECODE_17", 0x00},
     {"TIMECODE_18", 0x01},
     {"TIMECODE_19", 0x02},
     {"TIMECODE_20", 0x04},
@@ -77,7 +77,7 @@ static const struct TimecodeCommand timecode_commands[] = {
     {"TIMECODE_22", 0x10},
     {"TIMECODE_23", 0x20},
     {"TIMECODE_24", 0x40},
-    {"TIMECODE_25", 0x80},
+    {"TIMECODE_25", 0x00},
     {"TIMECODE_26", 0x01},
     {"TIMECODE_27", 0x02},
     {"TIMECODE_28", 0x04},
@@ -85,7 +85,7 @@ static const struct TimecodeCommand timecode_commands[] = {
     {"TIMECODE_30", 0x10},
     {"TIMECODE_31", 0x20},
     {"TIMECODE_32", 0x40},
-    {"TIMECODE_33", 0x80}
+    {"TIMECODE_33", 0x00}
 };
 
 static const int timecode_command_count = sizeof(timecode_commands) / sizeof(timecode_commands[0]);
@@ -124,7 +124,7 @@ static time_t timecode_start_time = 0;
 static int cmd_sent_counter = 0;
 static int command_duration_ms = COMMAND_DURATION_MS_DEFAULT;
 static int debug_mode = 0;
-static int debug2_mode = 0;
+static int debug_full = 0;
 static int no_accumulate = 0;
 #define MAX_ACTIVE_TIMECODES 64
 static struct {
@@ -384,6 +384,12 @@ static void process_timecodes(int32_t elapsed_ms) {
             timecode_sending = (byte7 != 0) ? 1 : 0;
             if (timecodes[current_timecode_index].offset_ms == 0) {
                 log_event("Старт");
+                if (active_timecode_count < MAX_ACTIVE_TIMECODES) {
+                    active_timecodes[active_timecode_count].name = "START_BIT7";
+                    active_timecodes[active_timecode_count].lifetime_ms = 0x7FFFFFFF;
+                    active_timecodes[active_timecode_count].byte7 = 0x80;
+                    active_timecode_count++;
+                }
             }
         }
     }
@@ -439,7 +445,7 @@ int main(int argc, char* argv[]) {
             printf("  -l, --log-console    Дублировать логи в консоль\n");
             printf("  -n, --no-log         Отключить логирование пакетов\n");
             printf("  -d, --debug          Включить отладочный вывод\n");
-            printf("  -d2, --debug2        Вывод текущей команды byte7 4 раза/сек\n");
+            printf("  -df, --debug-full    Расширенный отладочный вывод 4 раза/сек\n");
             printf("  -na, --no-accumulate Не суммировать маски светодиодов\n");
             printf("  -f <Гц>              Частота отправки пакетов (0 = по триггеру)\n");
             printf("  -p <мс>              Длительность горения светодиодов в мс\n");
@@ -483,8 +489,8 @@ int main(int argc, char* argv[]) {
             send_enabled = 1;
         } else if (strcmp(argv[i], "--debug") == 0 || strcmp(argv[i], "-d") == 0) {
             debug_mode = 1;
-        } else if (strcmp(argv[i], "--debug2") == 0 || strcmp(argv[i], "-d2") == 0) {
-            debug2_mode = 1;
+        } else if (strcmp(argv[i], "--debug-full") == 0 || strcmp(argv[i], "-df") == 0) {
+            debug_full = 1;
         } else if (strcmp(argv[i], "--no-accumulate") == 0 || strcmp(argv[i], "-na") == 0) {
             no_accumulate = 1;
         } else if (strcmp(argv[i], "-tc") == 0 && (i + 1) < argc) {
@@ -645,12 +651,16 @@ int main(int argc, char* argv[]) {
                 printf("\n");
                 last_debug_print = now;
             }
-            if (debug2_mode && active_timecode_count > 0) {
+            if (debug_full && active_timecode_count > 0) {
                 struct timespec ts;
                 clock_gettime(CLOCK_MONOTONIC, &ts);
                 int tick = ts.tv_nsec / 250000000;
                 if (tick != last_debug_byte7_print) {
-                    printf("[DEBUG2] byte7=0x%02X, count=%d, lt0=%d\n", calc_active_byte7(), active_timecode_count, active_timecode_count > 0 ? active_timecodes[0].lifetime_ms : 0);
+                    printf("[DEBUG-FULL] byte7=0x%02X, count=%d", calc_active_byte7(), active_timecode_count);
+                    for (int ai = 0; ai < active_timecode_count; ai++) {
+                        printf(" | %s:0x%02X:%dms", active_timecodes[ai].name, active_timecodes[ai].byte7, active_timecodes[ai].lifetime_ms);
+                    }
+                    printf("\n");
                     last_debug_byte7_print = tick;
                 }
             }
