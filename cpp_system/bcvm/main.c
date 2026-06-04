@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.37"
+#define PROGRAM_VERSION "1.0.38"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -487,6 +487,11 @@ int main(int argc, char* argv[]) {
             immediate_start = 1;
         } else if (strcmp(argv[i], "-s") == 0) {
             send_enabled = 1;
+            timecode_active = 1;
+            timecode_start_time = time(NULL);
+            timecode_elapsed_ms = first_timecode_offset_ms;
+            current_timecode_index = -1;
+            active_timecode_count = 0;
         } else if (strcmp(argv[i], "--debug") == 0 || strcmp(argv[i], "-d") == 0) {
             debug_mode = 1;
         } else if (strcmp(argv[i], "--debug-full") == 0 || strcmp(argv[i], "-df") == 0) {
