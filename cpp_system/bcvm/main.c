@@ -353,30 +353,14 @@ static void build_precalc(void) {
     int32_t off_times[8] = {0};
     int32_t base_ms = 0;
     if (timecode_count > 0) base_ms = timecodes[0].offset_ms;
-
-    int start_reached = 0; // флаг: достигнут ли таймкод 0 (старт)
-
     for (int i = 0; i < timecode_count; i++) {
-        int32_t t = timecodes[i].offset_ms - base_ms;
-
-        // проверяем, достигли ли мы таймкода со смещением 0 (старт)
-        if (!start_reached && timecodes[i].offset_ms >= 0) {
-            start_reached = 1;
-        }
-
         uint8_t byte7 = get_timecode_byte7(timecodes[i].name);
-
-        // добавляем старший бит только после старта
-        if (start_reached) {
-            byte7 |= 0x80;
-        }
-
-        if (byte7 != (start_reached ? 0x80 : 0)) {
+        // Не добавляем 0x80 автоматически - бит 7 должен контролироваться только таймкодами
+        int32_t t = timecodes[i].offset_ms - base_ms;
+        if (byte7 != 0x00) {
             accum |= byte7;
             for (int b = 0; b < 8; b++) {
-                if (byte7 & (1 << b)) {
-                    off_times[b] = t + command_duration_ms;
-                }
+                if (byte7 & (1 << b)) off_times[b] = t + command_duration_ms;
             }
             if (cmd_play_count < MAX_PRECALC) {
                 precalc_masks[cmd_play_count] = accum;
@@ -384,31 +368,39 @@ static void build_precalc(void) {
                 cmd_play_count++;
             }
         }
-
-        // Проверяем выключение битов только для ВРЕМЕННЫХ точек выключения
         for (int b = 0; b < 8; b++) {
             if ((accum & (1 << b)) && off_times[b] != 0 && t >= off_times[b]) {
                 accum &= ~(1 << b);
                 off_times[b] = 0;
-                // Используем off_times[b] - command_duration_ms для корректного времени
-                int32_t off_time = t;
                 if (cmd_play_count < MAX_PRECALC) {
                     precalc_masks[cmd_play_count] = accum;
-                    precalc_times[cmd_play_count] = off_time;
+                    precalc_times[cmd_play_count] = t;
                     cmd_play_count++;
                 }
             }
         }
     }
-    
-    // Добавить финальное выключение всех диодов после последнего таймкода
-    if (timecode_count > 0 && cmd_play_count > 0 && accum != 0) {
-        int32_t final_time = timecodes[timecode_count - 1].offset_ms - base_ms + command_duration_ms + 1000;
-        if (cmd_play_count < MAX_PRECALC) {
-            precalc_masks[cmd_play_count] = 0x00;
-            precalc_times[cmd_play_count] = final_time;
-            cmd_play_count++;
+    if (debug_mode) {
+        printf("\n=== Предварительный расчёт масок ===\n");
+        for (int i = 0; i < cmd_play_count; i++) {
+            uint8_t mask = precalc_masks[i];
+            char bitmask[9] = {0};
+            for (int b = 7; b >= 0; b--) {
+                bitmask[7 - b] = (mask & (1 << b)) ? '1' : '0';
+            }
+            printf("  t=%d мс: 0x%02X (%s)\n", precalc_times[i], mask, bitmask);
         }
+        
+        printf("Применить? (y/n): ");
+        fflush(stdout);
+        char c = getchar();
+        if (c != 'y' && c != 'Y') {
+            cmd_play_count = 0;
+            printf("Отменено.\n");
+        } else {
+            printf("Принято.\n");
+        }
+        while (getchar() != '\n') {}
     }
 }
 
@@ -731,11 +723,11 @@ int main(int argc, char* argv[]) {
                         cmd_accumulated_byte7 = precalc_masks[cmd_play_index];
                         cmd_play_index++;
                     }
-                    // Если прошли все прекалькулированные маски — сбросить диоды
-                    if (cmd_play_index >= cmd_play_count) {
-                        cmd_accumulated_byte7 = 0x00;
-                    }
                     byte7_value = cmd_accumulated_byte7;
+                    // Если маска 0x00 (все диоды должны погаснуть) - сбрасываем бит 7 явно
+                    if (byte7_value == 0x00) {
+                        byte7_value = 0x00;
+                    }
                 }
                 }
 
