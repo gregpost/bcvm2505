@@ -353,14 +353,30 @@ static void build_precalc(void) {
     int32_t off_times[8] = {0};
     int32_t base_ms = 0;
     if (timecode_count > 0) base_ms = timecodes[0].offset_ms;
+
+    int start_reached = 0; // флаг: достигнут ли таймкод 0 (старт)
+
     for (int i = 0; i < timecode_count; i++) {
-        uint8_t byte7 = get_timecode_byte7(timecodes[i].name);
-        byte7 |= 0x80;
         int32_t t = timecodes[i].offset_ms - base_ms;
-        if (byte7 != 0x80) {
+
+        // проверяем, достигли ли мы таймкода со смещением 0 (старт)
+        if (!start_reached && timecodes[i].offset_ms >= 0) {
+            start_reached = 1;
+        }
+
+        uint8_t byte7 = get_timecode_byte7(timecodes[i].name);
+
+        // добавляем старший бит только после старта
+        if (start_reached) {
+            byte7 |= 0x80;
+        }
+
+        if (byte7 != (start_reached ? 0x80 : 0)) {
             accum |= byte7;
             for (int b = 0; b < 8; b++) {
-                if (byte7 & (1 << b)) off_times[b] = t + command_duration_ms;
+                if (byte7 & (1 << b)) {
+                    off_times[b] = t + command_duration_ms;
+                }
             }
             if (cmd_play_count < MAX_PRECALC) {
                 precalc_masks[cmd_play_count] = accum;
@@ -368,39 +384,18 @@ static void build_precalc(void) {
                 cmd_play_count++;
             }
         }
+
         for (int b = 0; b < 8; b++) {
             if ((accum & (1 << b)) && off_times[b] != 0 && t >= off_times[b]) {
                 accum &= ~(1 << b);
                 off_times[b] = 0;
                 if (cmd_play_count < MAX_PRECALC) {
                     precalc_masks[cmd_play_count] = accum;
-                    precalc_times[cmd_play_count] = t;
-                    cmd_play_count++;
+            precalc_times[cmd_play_count] = t;
+            cmd_play_count++;
                 }
             }
         }
-    }
-    if (debug_mode) {
-        printf("\n=== Предварительный расчёт масок ===\n");
-        for (int i = 0; i < cmd_play_count; i++) {
-            uint8_t mask = precalc_masks[i];
-            char bitmask[9] = {0};
-            for (int b = 7; b >= 0; b--) {
-                bitmask[7 - b] = (mask & (1 << b)) ? '1' : '0';
-            }
-            printf("  t=%d мс: 0x%02X (%s)\n", precalc_times[i], mask, bitmask);
-        }
-        
-        printf("Применить? (y/n): ");
-        fflush(stdout);
-        char c = getchar();
-        if (c != 'y' && c != 'Y') {
-            cmd_play_count = 0;
-            printf("Отменено.\n");
-        } else {
-            printf("Принято.\n");
-        }
-        while (getchar() != '\n') {}
     }
 }
 
