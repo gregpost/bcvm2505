@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.29"
+#define PROGRAM_VERSION "1.0.30"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -53,39 +53,39 @@ struct TimecodeCommand {
 };
 
 static const struct TimecodeCommand timecode_commands[] = {
-    {"START_HELIUM_PURGE_A", 0x01},
-    {"START_HELIUM_PURGE_B", 0x02},
-    {"IGNITE_PYRO_CANDLES_ENGINES_9_TO_12", 0x03},
-    {"IGNITE_PYRO_CANDLES_ENGINES_1_TO_8", 0x04},
-    {"FIRE_STARTING_CHAMBER_ENGINES_9_TO_12", 0x05},
-    {"FIRE_STARTING_CHAMBER_ENGINES_1_TO_8", 0x06},
-    {"LIFT_OFF_CONTACT", 0x07},
-    {"SAFETY_SYSTEM_ACTIVATION", 0x08},
-    {"EXPAND_SAZ_PARAMETERS", 0x09},
-    {"ROLL_PROGRAM_BEGIN", 0x0A},
-    {"ROLL_PROGRAM_END", 0x0B},
-    {"PITCH_PROGRAM_BEGIN", 0x0C},
-    {"PITCH_PROGRAM_END", 0x0D},
-    {"THRUST_DEREGULATION", 0x0E},
-    {"DISABLE_SAZ", 0x0F},
-    {"CLOSE_MAIN_VALVES_ENGINES_9_TO_12", 0x10},
-    {"CLOSE_MAIN_VALVES_ENGINES_8_TO_12", 0x11},
-    {"HELIUM_PURGE_NK3VK_ENGINE", 0x12},
-    {"SEPARATE_BLOCKS_A_AND_B", 0x13},
-    {"IGNITE_PYRO_CANDLE", 0x14},
-    {"OPEN_OXIDIZER_AND_FUEL_VALVES", 0x15},
-    {"FAIRING_SEPARATION", 0x16},
-    {"TRANSITION_TO_FINAL_THRUST_STAGE", 0x17},
-    {"SHUTDOWN_ENGINE_BLOCK_B", 0x18},
-    {"ENABLE_POSTFIRE_PURGE", 0x19},
-    {"DISABLE_POSTFIRE_PURGE", 0x1A},
-    {"SOOS_ACTIVATION", 0x1B},
-    {"COMBUSTION_CHAMBER_PURGE", 0x1C},
-    {"SECOND_IGNITE_PYRO_CANDLE", 0x1D},
-    {"SECOND_OPEN_OXIDIZER_AND_FUEL_VALVES", 0x1E},
-    {"DEACTIVATE_SOOS", 0x1F},
-    {"TRANSITION_TO_FINAL_THRUST_STAGE_AGAIN", 0x20},
-    {"SHUTDOWN_ENGINE_BLOCK_B_AGAIN", 0x21}
+    {"TIMECODE_1", 0x00},
+    {"TIMECODE_2", 0x01},
+    {"TIMECODE_3", 0x03},
+    {"TIMECODE_4", 0x07},
+    {"TIMECODE_5", 0x0F},
+    {"TIMECODE_6", 0x1F},
+    {"TIMECODE_7", 0x3F},
+    {"TIMECODE_8", 0x7F},
+    {"TIMECODE_9", 0xFF},
+    {"TIMECODE_10", 0xFE},
+    {"TIMECODE_11", 0xFC},
+    {"TIMECODE_12", 0xF8},
+    {"TIMECODE_13", 0xF0},
+    {"TIMECODE_14", 0xE0},
+    {"TIMECODE_15", 0xC0},
+    {"TIMECODE_16", 0x80},
+    {"TIMECODE_17", 0x00},
+    {"TIMECODE_18", 0x80},
+    {"TIMECODE_19", 0xC0},
+    {"TIMECODE_20", 0xE0},
+    {"TIMECODE_21", 0xF0},
+    {"TIMECODE_22", 0xF8},
+    {"TIMECODE_23", 0xFC},
+    {"TIMECODE_24", 0xFE},
+    {"TIMECODE_25", 0xFF},
+    {"TIMECODE_26", 0x7F},
+    {"TIMECODE_27", 0x3F},
+    {"TIMECODE_28", 0x1F},
+    {"TIMECODE_29", 0x0F},
+    {"TIMECODE_30", 0x07},
+    {"TIMECODE_31", 0x03},
+    {"TIMECODE_32", 0x01},
+    {"TIMECODE_33", 0x00}
 };
 
 static const int timecode_command_count = sizeof(timecode_commands) / sizeof(timecode_commands[0]);
@@ -114,7 +114,7 @@ static int timecode_count = 0;
 static int timecode_active = 0;
 static int32_t timecode_elapsed_ms = 0;
 static int current_timecode_index = -1;
-static const char* timecode_file = "timecodes.ini";
+static const char* timecode_file = NULL;
 static int32_t schedule_delay_ms = 0;
 static int timecode_sending = 0;
 static int msb_set = 0;
@@ -197,12 +197,33 @@ static void print_countdown(time_t first_tc_time, int32_t ms_to_first) {
 
 static uint8_t get_timecode_byte7(const char* name);
 
-static void load_timecodes(void) {
+static const struct Timecode default_timecodes[] = {
+    {"TIMECODE_1", 0},
+    {"TIMECODE_2", 100},
+    {"TIMECODE_3", 200},
+    {"TIMECODE_4", 300},
+    {"TIMECODE_5", 400},
+    {"TIMECODE_6", 500}
+};
+static const int default_timecode_count = sizeof(default_timecodes) / sizeof(default_timecodes[0]);
+
+void load_timecodes(void) {
     printf("Чтение файла таймкодов: %s\n", timecode_file);
     if (log_file) {
         fprintf(log_file, "Чтение файла таймкодов: %s\n", timecode_file);
         fflush(log_file);
     }
+    if (!timecode_file) {
+        printf("Использование встроенных таймкодов по умолчанию (%d шт)\n", default_timecode_count);
+        for (int i = 0; i < default_timecode_count; i++) {
+            strncpy(timecodes[i].name, default_timecodes[i].name, MAX_TIMECODE_NAME - 1);
+            timecodes[i].offset_ms = default_timecodes[i].offset_ms;
+        }
+        timecode_count = default_timecode_count;
+        first_timecode_offset_ms = default_timecodes[0].offset_ms;
+        goto print_timecodes;
+    }
+    
     FILE* f = fopen(timecode_file, "r");
     if (!f) {
         printf("Файл таймкодов не найден: %s\n", timecode_file);
@@ -235,13 +256,12 @@ static void load_timecodes(void) {
         }
     }
     fclose(f);
-
+print_timecodes:
     printf("Загружено таймкодов: %d\n", timecode_count);
     if (log_file) {
         fprintf(log_file, "Загружено таймкодов: %d\n", timecode_count);
         fflush(log_file);
     }
-
     printf("\n=== Полный список таймкодов ===\n");
     if (log_file) fprintf(log_file, "\n=== Полный список таймкодов ===\n");
     for (int i = 0; i < timecode_count; i++) {
@@ -394,6 +414,8 @@ int main(int argc, char* argv[]) {
             send_enabled = 1;
             printf("  --debug             Включить отладочный вывод\n");
             printf("  --debug2            Вывод текущей команды byte7 4 раза/сек\n");
+            timecode_file = argv[++i];
+            } else if (strcmp(argv[i], "-tc") == 0 && (i + 1) < argc) {
             timecode_file = argv[++i];
         }
     }
