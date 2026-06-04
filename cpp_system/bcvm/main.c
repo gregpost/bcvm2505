@@ -442,8 +442,19 @@ static void update_active_timecodes(void) {
 
 static uint8_t calc_active_byte7(void) {
     uint8_t result = 0;
+    int has_bit7 = 0;
     for (int i = 0; i < active_timecode_count; i++) {
-        result |= active_timecodes[i].byte7;
+        if (active_timecodes[i].byte7 == 0x80) {
+            has_bit7 = 1;
+        } else {
+            result |= active_timecodes[i].byte7;
+        }
+    }
+    if (has_bit7) {
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        int32_t ms = (int32_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+        if ((ms / 250) % 2) result |= 0x80;
     }
     return result;
 }
