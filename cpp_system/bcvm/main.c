@@ -661,9 +661,12 @@ int main(int argc, char* argv[]) {
                     if (msb_set) new_byte7 |= 0x80;
                     if (new_byte7 != 0) {
                         if (no_accumulate) {
+                            uint8_t old_accum = cmd_accumulated_byte7;
                             cmd_accumulated_byte7 = new_byte7;
                             for (int b = 0; b < 8; b++) {
-                                cmd_byte7_start[b] = (new_byte7 & (1 << b)) ? time(NULL) : 0;
+                                if ((new_byte7 & (1 << b)) && !(old_accum & (1 << b))) {
+                                    cmd_byte7_start[b] = time(NULL);
+                                }
                             }
                         } else {
                             uint8_t old_accum = cmd_accumulated_byte7;
