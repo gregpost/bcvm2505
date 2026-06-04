@@ -655,10 +655,11 @@ int main(int argc, char* argv[]) {
                     uint8_t new_byte7 = get_timecode_byte7(timecodes[current_timecode_index].name);
                     if (msb_set) new_byte7 |= 0x80;
                     if (new_byte7 != 0) {
+                        uint8_t old_accum = cmd_accumulated_byte7;
                         cmd_accumulated_byte7 |= new_byte7;
                         for (int b = 0; b < 8; b++) {
-                            if (new_byte7 & (1 << b)) {
-                                cmd_byte7_start[b] = now;
+                            if ((new_byte7 & (1 << b)) && !(old_accum & (1 << b))) {
+                                cmd_byte7_start[b] = time(NULL);
                             }
                         }
                     }
