@@ -128,6 +128,7 @@ static uint8_t cmd_accumulated_byte7 = 0;
 static time_t cmd_byte7_start[8] = {0};
 static int debug_mode = 0;
 static int debug2_mode = 0;
+static int no_accumulate = 0;
 static time_t last_debug_print = 0;
 static time_t last_debug_byte7_print = 0;
 static int test_mode = 0;
@@ -399,6 +400,7 @@ int main(int argc, char* argv[]) {
             printf("  --no-log            Отключить логирование пакетов\n");
             printf("  --debug             Включить отладочный вывод\n");
             printf("  --debug2            Вывод текущей команды byte7 4 раза/сек\n");
+            printf("  --no-accumulate     Не суммировать маски светодиодов\n");
             printf("  -f <Гц>             Частота отправки пакетов (0 = по триггеру)\n");
             printf("  -p <сек>            Длительность фазы 1 паттерна\n");
             printf("  -c <октет>          Последний октет IP для команд (192.168.17.X)\n");
@@ -439,10 +441,13 @@ int main(int argc, char* argv[]) {
             immediate_start = 1;
         } else if (strcmp(argv[i], "-s") == 0) {
             send_enabled = 1;
-            printf("  --debug             Включить отладочный вывод\n");
-            printf("  --debug2            Вывод текущей команды byte7 4 раза/сек\n");
-            timecode_file = argv[++i];
-            } else if (strcmp(argv[i], "-tc") == 0 && (i + 1) < argc) {
+        } else if (strcmp(argv[i], "--debug") == 0) {
+            debug_mode = 1;
+        } else if (strcmp(argv[i], "--debug2") == 0) {
+            debug2_mode = 1;
+        } else if (strcmp(argv[i], "--no-accumulate") == 0) {
+            no_accumulate = 1;
+        } else if (strcmp(argv[i], "-tc") == 0 && (i + 1) < argc) {
             timecode_file = argv[++i];
         }
     }
@@ -655,11 +660,18 @@ int main(int argc, char* argv[]) {
                     uint8_t new_byte7 = get_timecode_byte7(timecodes[current_timecode_index].name);
                     if (msb_set) new_byte7 |= 0x80;
                     if (new_byte7 != 0) {
-                        uint8_t old_accum = cmd_accumulated_byte7;
-                        cmd_accumulated_byte7 |= new_byte7;
-                        for (int b = 0; b < 8; b++) {
-                            if ((new_byte7 & (1 << b)) && !(old_accum & (1 << b))) {
-                                cmd_byte7_start[b] = time(NULL);
+                        if (no_accumulate) {
+                            cmd_accumulated_byte7 = new_byte7;
+                            for (int b = 0; b < 8; b++) {
+                                cmd_byte7_start[b] = (new_byte7 & (1 << b)) ? time(NULL) : 0;
+                            }
+                        } else {
+                            uint8_t old_accum = cmd_accumulated_byte7;
+                            cmd_accumulated_byte7 |= new_byte7;
+                            for (int b = 0; b < 8; b++) {
+                                if ((new_byte7 & (1 << b)) && !(old_accum & (1 << b))) {
+                                    cmd_byte7_start[b] = time(NULL);
+                                }
                             }
                         }
                     }
