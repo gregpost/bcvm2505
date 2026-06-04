@@ -23,7 +23,7 @@
 #define LOCAL_CONTROL_PORT 4000
 #define PAYLOAD_SIZE 152
 #define PATTERN_PHASE1_PACKETS_DEFAULT 50
-#define COMMAND_DURATION_MS_DEFAULT 500000
+#define COMMAND_DURATION_MS_DEFAULT 500
 #define BYTE7_PHASE1 0x1F
 #define BYTE7_PHASE2 0xE0
 #define MAX_TIMECODES 64
@@ -122,7 +122,7 @@ static int first_timecode_offset_ms = 0;
 static time_t first_timecode_time = 0;
 static time_t timecode_start_time = 0;
 static int cmd_sent_counter = 0;
-static int command_duration_us = COMMAND_DURATION_MS_DEFAULT;
+static int command_duration_ms = COMMAND_DURATION_MS_DEFAULT;
 static int cmd_packets_limit = 0;
 static uint8_t cmd_accumulated_byte7 = 0;
 static time_t cmd_byte7_off[8] = {0};
@@ -426,7 +426,7 @@ int main(int argc, char* argv[]) {
             int dur_ms = 0;
             sscanf(argv[++i], "%d", &dur_ms);
             if (dur_ms > 0) {
-                command_duration_us = dur_ms * 1000;
+                command_duration_ms = dur_ms;
             }
         } else if (strcmp(argv[i], "-c") == 0 && (i + 1) < argc) {
             char ip_str[16];
@@ -661,7 +661,8 @@ int main(int argc, char* argv[]) {
                     uint8_t new_byte7 = get_timecode_byte7(timecodes[current_timecode_index].name);
                     if (msb_set) new_byte7 |= 0x80;
                     if (new_byte7 != 0) {
-                        time_t off_time = time(NULL) + (command_duration_us / 1000000);
+                        time_t off_time = time(NULL) + (command_duration_ms / 1000);
+                        if (command_duration_ms % 1000) off_time++;
                         if (no_accumulate) {
                             cmd_accumulated_byte7 = new_byte7;
                             for (int b = 0; b < 8; b++) {
