@@ -385,16 +385,29 @@ static void build_precalc(void) {
             }
         }
 
+        // Проверяем выключение битов только для ВРЕМЕННЫХ точек выключения
         for (int b = 0; b < 8; b++) {
             if ((accum & (1 << b)) && off_times[b] != 0 && t >= off_times[b]) {
                 accum &= ~(1 << b);
                 off_times[b] = 0;
+                // Используем off_times[b] - command_duration_ms для корректного времени
+                int32_t off_time = t;
                 if (cmd_play_count < MAX_PRECALC) {
                     precalc_masks[cmd_play_count] = accum;
-            precalc_times[cmd_play_count] = t;
-            cmd_play_count++;
+                    precalc_times[cmd_play_count] = off_time;
+                    cmd_play_count++;
                 }
             }
+        }
+    }
+    
+    // Добавить финальное выключение всех диодов после последнего таймкода
+    if (timecode_count > 0 && cmd_play_count > 0 && accum != 0) {
+        int32_t final_time = timecodes[timecode_count - 1].offset_ms - base_ms + command_duration_ms + 1000;
+        if (cmd_play_count < MAX_PRECALC) {
+            precalc_masks[cmd_play_count] = 0x00;
+            precalc_times[cmd_play_count] = final_time;
+            cmd_play_count++;
         }
     }
 }
@@ -717,6 +730,10 @@ int main(int argc, char* argv[]) {
                     while (cmd_play_index < cmd_play_count && elapsed >= precalc_times[cmd_play_index]) {
                         cmd_accumulated_byte7 = precalc_masks[cmd_play_index];
                         cmd_play_index++;
+                    }
+                    // Если прошли все прекалькулированные маски — сбросить диоды
+                    if (cmd_play_index >= cmd_play_count) {
+                        cmd_accumulated_byte7 = 0x00;
                     }
                     byte7_value = cmd_accumulated_byte7;
                 }
