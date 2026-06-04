@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.39"
+#define PROGRAM_VERSION "1.0.40"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -48,11 +48,11 @@ struct Timecode {
 };
 
 struct TimecodeCommand {
-    const char* name;
+    char name[MAX_TIMECODE_NAME];
     uint8_t byte7;
 };
 
-static const struct TimecodeCommand timecode_commands[] = {
+static struct TimecodeCommand timecode_commands[] = {
     {"TIMECODE_1",  0x00},
     {"TIMECODE_2",  0x01},
     {"TIMECODE_3",  0x02},
@@ -88,7 +88,7 @@ static const struct TimecodeCommand timecode_commands[] = {
     {"TIMECODE_33", 0x00}
 };
 
-static const int timecode_command_count = sizeof(timecode_commands) / sizeof(timecode_commands[0]);
+static int timecode_command_count = sizeof(timecode_commands) / sizeof(timecode_commands[0]);
 
 static volatile sig_atomic_t running = 1;
 static volatile sig_atomic_t send_enabled = 0;
@@ -115,6 +115,7 @@ static int timecode_active = 0;
 static int32_t timecode_elapsed_ms = 0;
 static int current_timecode_index = -1;
 static const char* timecode_file = NULL;
+static const char* commands_file = NULL;
 static int32_t schedule_delay_ms = 0;
 static int timecode_sending = 0;
 static int msb_set = 0;
@@ -240,12 +241,15 @@ static const struct Timecode default_timecodes[] = {
 };
 static const int default_timecode_count = sizeof(default_timecodes) / sizeof(default_timecodes[0]);
 
+static void load_commands_from_file(const char* filename);
+
 void load_timecodes(void) {
     printf("Чтение файла таймкодов: %s\n", timecode_file);
     if (log_file) {
         fprintf(log_file, "Чтение файла таймкодов: %s\n", timecode_file);
         fflush(log_file);
     }
+    if (commands_file) load_commands_from_file(commands_file);
     if (!timecode_file) {
         printf("Использование встроенных таймкодов по умолчанию (%d шт)\n", default_timecode_count);
         for (int i = 0; i < default_timecode_count; i++) {
@@ -344,6 +348,35 @@ static uint8_t get_timecode_byte7(const char* name) {
 }
 
 static uint8_t calc_active_byte7(void);
+
+static void load_commands_from_file(const char* filename) {
+    FILE* f = fopen(filename, "r");
+    if (!f) {
+        printf("Файл команд не найден: %s, использую встроенный словарь\n", filename);
+        return;
+    }
+    char line[MAX_LINE];
+    int count = 0;
+    while (fgets(line, sizeof(line), f) && count < MAX_TIMECODES) {
+        size_t len = strlen(line);
+        if (len > 0 && line[len-1] == '\n') line[len-1] = '\0';
+        char name[MAX_TIMECODE_NAME];
+        int byte7;
+        if (sscanf(line, " %63[^=]= %x", name, &byte7) == 2) {
+            size_t name_len = strlen(name);
+            while (name_len > 0 && name[name_len-1] == ' ') {
+                name[name_len-1] = '\0';
+                name_len--;
+            }
+            strncpy(timecode_commands[count].name, name, MAX_TIMECODE_NAME - 1);
+            timecode_commands[count].byte7 = (uint8_t)byte7;
+            count++;
+        }
+    }
+    fclose(f);
+    timecode_command_count = count;
+    printf("Загружено команд из файла: %d\n", count);
+}
 
 static void process_timecodes(int32_t elapsed_ms) {
     int found = -1;
@@ -449,6 +482,7 @@ int main(int argc, char* argv[]) {
             printf("  -i                   Немедленный старт по команде\n");
             printf("  -s                   Включить отправку при старте\n");
             printf("  -tc <файл>           Файл таймкодов\n");
+            printf("  -cc <файл>           Файл словаря команд (timecode=byte7)\n");
             fclose(log_file);
             return 0;
         }
@@ -496,6 +530,8 @@ int main(int argc, char* argv[]) {
             no_accumulate = 1;
         } else if (strcmp(argv[i], "-tc") == 0 && (i + 1) < argc) {
             timecode_file = argv[++i];
+        } else if (strcmp(argv[i], "-cc") == 0 && (i + 1) < argc) {
+            commands_file = argv[++i];
         }
     }
 
