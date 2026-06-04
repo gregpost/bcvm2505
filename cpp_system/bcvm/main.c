@@ -96,12 +96,12 @@ static int command_duration_ms = COMMAND_DURATION_MS_DEFAULT;
 static int cmd_packets_limit = 0;
 static uint8_t cmd_accumulated_byte7 = 0;
 static int debug_mode = 0;
-        } else if (strcmp(argv[i], "-s") == 0) {
-            send_enabled = 1;
-            printf("  --debug             Включить отладочный вывод\n");
-            printf("  --debug2            Вывод текущей команды byte7 4 раза/сек\n");
-            timecode_file = argv[++i];
-        }
+static int debug2_mode = 0;
+static time_t last_debug_print = 0;
+static time_t last_debug_byte7_print = 0;
+static int test_mode = 0;
+static int test_byte7_toggle = 0;
+static uint32_t test_packet_counter = 0;
 
 void signal_handler(int sig) {
     (void)sig;
