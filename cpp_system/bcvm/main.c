@@ -395,26 +395,26 @@ int main(int argc, char* argv[]) {
             printf("yav_client v%s\n\n", PROGRAM_VERSION);
             printf("Использование: yav_client [опции]\n\n");
             printf("Опции:\n");
-            printf("  --help, -h          Показать эту справку\n");
-            printf("  --log-console       Дублировать логи в консоль\n");
-            printf("  --no-log            Отключить логирование пакетов\n");
-            printf("  --debug             Включить отладочный вывод\n");
-            printf("  --debug2            Вывод текущей команды byte7 4 раза/сек\n");
-            printf("  --no-accumulate     Не суммировать маски светодиодов\n");
-            printf("  -f <Гц>             Частота отправки пакетов (0 = по триггеру)\n");
-            printf("  -p <сек>            Длительность фазы 1 паттерна\n");
-            printf("  -c <октет>          Последний октет IP для команд (192.168.17.X)\n");
-            printf("  -i                  Немедленный старт по команде\n");
-            printf("  -s                  Включить отправку при старте\n");
-            printf("  -tc <файл>          Файл таймкодов (по умолчанию timecodes.ini)\n");
+            printf("  -h, --help           Показать эту справку\n");
+            printf("  -l, --log-console    Дублировать логи в консоль\n");
+            printf("  -n, --no-log         Отключить логирование пакетов\n");
+            printf("  -d, --debug          Включить отладочный вывод\n");
+            printf("  -d2, --debug2        Вывод текущей команды byte7 4 раза/сек\n");
+            printf("  -na, --no-accumulate Не суммировать маски светодиодов\n");
+            printf("  -f <Гц>              Частота отправки пакетов (0 = по триггеру)\n");
+            printf("  -p <мс>              Длительность горения светодиодов в мс\n");
+            printf("  -c <октет>           Последний октет IP для команд (192.168.17.X)\n");
+            printf("  -i                   Немедленный старт по команде\n");
+            printf("  -s                   Включить отправку при старте\n");
+            printf("  -tc <файл>           Файл таймкодов\n");
             fclose(log_file);
             return 0;
         }
     }
     for (i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--log-console") == 0) {
+        if (strcmp(argv[i], "--log-console") == 0 || strcmp(argv[i], "-l") == 0) {
             log_to_console = 1;
-        } else if (strcmp(argv[i], "--no-log") == 0) {
+        } else if (strcmp(argv[i], "--no-log") == 0 || strcmp(argv[i], "-n") == 0) {
             no_log = 1;
         } else if (strcmp(argv[i], "-f") == 0 && (i + 1) < argc) {
             int freq_hz = 0;
@@ -441,11 +441,11 @@ int main(int argc, char* argv[]) {
             immediate_start = 1;
         } else if (strcmp(argv[i], "-s") == 0) {
             send_enabled = 1;
-        } else if (strcmp(argv[i], "--debug") == 0) {
+        } else if (strcmp(argv[i], "--debug") == 0 || strcmp(argv[i], "-d") == 0) {
             debug_mode = 1;
-        } else if (strcmp(argv[i], "--debug2") == 0) {
+        } else if (strcmp(argv[i], "--debug2") == 0 || strcmp(argv[i], "-d2") == 0) {
             debug2_mode = 1;
-        } else if (strcmp(argv[i], "--no-accumulate") == 0) {
+        } else if (strcmp(argv[i], "--no-accumulate") == 0 || strcmp(argv[i], "-na") == 0) {
             no_accumulate = 1;
         } else if (strcmp(argv[i], "-tc") == 0 && (i + 1) < argc) {
             timecode_file = argv[++i];
