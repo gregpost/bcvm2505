@@ -125,7 +125,7 @@ static int cmd_sent_counter = 0;
 static int command_duration_us = COMMAND_DURATION_MS_DEFAULT;
 static int cmd_packets_limit = 0;
 static uint8_t cmd_accumulated_byte7 = 0;
-static time_t cmd_byte7_start[8] = {0};
+static time_t cmd_byte7_off[8] = {0};
 static int debug_mode = 0;
 static int debug2_mode = 0;
 static int no_accumulate = 0;
@@ -568,6 +568,7 @@ int main(int argc, char* argv[]) {
             timecode_elapsed_ms = first_timecode_offset_ms;
             current_timecode_index = -1;
             msb_set = 0;
+            memset(cmd_byte7_off, 0, sizeof(cmd_byte7_off));
         }
 
         if (!send_enabled && !scheduled_start && !countdown_mode && (now - last_idle_print) >= 1) {
@@ -660,20 +661,17 @@ int main(int argc, char* argv[]) {
                     uint8_t new_byte7 = get_timecode_byte7(timecodes[current_timecode_index].name);
                     if (msb_set) new_byte7 |= 0x80;
                     if (new_byte7 != 0) {
+                        time_t off_time = time(NULL) + (command_duration_us / 1000000);
                         if (no_accumulate) {
-                            uint8_t old_accum = cmd_accumulated_byte7;
                             cmd_accumulated_byte7 = new_byte7;
                             for (int b = 0; b < 8; b++) {
-                                if ((new_byte7 & (1 << b)) && !(old_accum & (1 << b))) {
-                                    cmd_byte7_start[b] = time(NULL);
-                                }
+                                cmd_byte7_off[b] = (new_byte7 & (1 << b)) ? off_time : 0;
                             }
                         } else {
-                            uint8_t old_accum = cmd_accumulated_byte7;
                             cmd_accumulated_byte7 |= new_byte7;
                             for (int b = 0; b < 8; b++) {
-                                if ((new_byte7 & (1 << b)) && !(old_accum & (1 << b))) {
-                                    cmd_byte7_start[b] = time(NULL);
+                                if (new_byte7 & (1 << b)) {
+                                    cmd_byte7_off[b] = off_time;
                                 }
                             }
                         }
@@ -682,11 +680,9 @@ int main(int argc, char* argv[]) {
                 {
                     time_t now_ts = time(NULL);
                     for (int b = 0; b < 8; b++) {
-                        if ((cmd_accumulated_byte7 & (1 << b)) && cmd_byte7_start[b] != 0) {
-                            if ((now_ts - cmd_byte7_start[b]) * 1000000 >= command_duration_us) {
-                                cmd_accumulated_byte7 &= ~(1 << b);
-                                cmd_byte7_start[b] = 0;
-                            }
+                        if ((cmd_accumulated_byte7 & (1 << b)) && cmd_byte7_off[b] != 0 && now_ts >= cmd_byte7_off[b]) {
+                            cmd_accumulated_byte7 &= ~(1 << b);
+                            cmd_byte7_off[b] = 0;
                         }
                     }
                     byte7_value = cmd_accumulated_byte7;
@@ -762,6 +758,7 @@ int main(int argc, char* argv[]) {
                     timecode_sending = 0;
                     has_last_pkt = 0;
                     msb_set = 0;
+                    memset(cmd_byte7_off, 0, sizeof(cmd_byte7_off));
                     log_event("Остановка");
                 } else if (cmd == 3) {
                     if (immediate_start) {
