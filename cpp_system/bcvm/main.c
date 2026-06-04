@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.31"
+#define PROGRAM_VERSION "1.0.34"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -123,17 +123,18 @@ static time_t first_timecode_time = 0;
 static time_t timecode_start_time = 0;
 static int cmd_sent_counter = 0;
 static int command_duration_ms = COMMAND_DURATION_MS_DEFAULT;
-static uint8_t cmd_accumulated_byte7 = 0;
-static int cmd_play_index = 0;
-static int cmd_play_count = 0;
-#define MAX_PRECALC 256
-static uint8_t precalc_masks[MAX_PRECALC];
-static int32_t precalc_times[MAX_PRECALC];
 static int debug_mode = 0;
 static int debug2_mode = 0;
 static int no_accumulate = 0;
-static int precalc_mode = 0;
+#define MAX_ACTIVE_TIMECODES 64
+static struct {
+    const char* name;
+    int32_t lifetime_ms;
+    uint8_t byte7;
+} active_timecodes[MAX_ACTIVE_TIMECODES];
+static int active_timecode_count = 0;
 static time_t last_debug_print = 0;
+static time_t last_active_debug_print = 0;
 static time_t last_debug_byte7_print = 0;
 static int test_mode = 0;
 static int test_byte7_toggle = 0;
@@ -345,64 +346,7 @@ static uint8_t get_timecode_byte7(const char* name) {
     return 0;
 }
 
-static void build_precalc(void) {
-    cmd_play_count = 0;
-    cmd_play_index = 0;
-    cmd_accumulated_byte7 = 0;
-    uint8_t accum = 0;
-    int32_t off_times[8] = {0};
-    int32_t base_ms = 0;
-    if (timecode_count > 0) base_ms = timecodes[0].offset_ms;
-    for (int i = 0; i < timecode_count; i++) {
-        uint8_t byte7 = get_timecode_byte7(timecodes[i].name);
-        // Не добавляем 0x80 автоматически - бит 7 должен контролироваться только таймкодами
-        int32_t t = timecodes[i].offset_ms - base_ms;
-        if (byte7 != 0x00) {
-            accum |= byte7;
-            for (int b = 0; b < 8; b++) {
-                if (byte7 & (1 << b)) off_times[b] = t + command_duration_ms;
-            }
-            if (cmd_play_count < MAX_PRECALC) {
-                precalc_masks[cmd_play_count] = accum;
-                precalc_times[cmd_play_count] = t;
-                cmd_play_count++;
-            }
-        }
-        for (int b = 0; b < 8; b++) {
-            if ((accum & (1 << b)) && off_times[b] != 0 && t >= off_times[b]) {
-                accum &= ~(1 << b);
-                off_times[b] = 0;
-                if (cmd_play_count < MAX_PRECALC) {
-                    precalc_masks[cmd_play_count] = accum;
-                    precalc_times[cmd_play_count] = t;
-                    cmd_play_count++;
-                }
-            }
-        }
-    }
-    if (debug_mode) {
-        printf("\n=== Предварительный расчёт масок ===\n");
-        for (int i = 0; i < cmd_play_count; i++) {
-            uint8_t mask = precalc_masks[i];
-            char bitmask[9] = {0};
-            for (int b = 7; b >= 0; b--) {
-                bitmask[7 - b] = (mask & (1 << b)) ? '1' : '0';
-            }
-            printf("  t=%d мс: 0x%02X (%s)\n", precalc_times[i], mask, bitmask);
-        }
-        
-        printf("Применить? (y/n): ");
-        fflush(stdout);
-        char c = getchar();
-        if (c != 'y' && c != 'Y') {
-            cmd_play_count = 0;
-            printf("Отменено.\n");
-        } else {
-            printf("Принято.\n");
-        }
-        while (getchar() != '\n') {}
-    }
-}
+static uint8_t calc_active_byte7(void);
 
 static void process_timecodes(int32_t elapsed_ms) {
     int found = -1;
@@ -422,6 +366,17 @@ static void process_timecodes(int32_t elapsed_ms) {
             uint8_t byte7 = get_timecode_byte7(timecodes[current_timecode_index].name);
             if (byte7 != 0) {
                 snprintf(msg, sizeof(msg), "Таймкод: %s (%d ms) | байт7: 0x%02X", timecodes[current_timecode_index].name, timecodes[current_timecode_index].offset_ms, byte7);
+                if (active_timecode_count < MAX_ACTIVE_TIMECODES) {
+                    active_timecodes[active_timecode_count].name = timecodes[current_timecode_index].name;
+                    active_timecodes[active_timecode_count].lifetime_ms = command_duration_ms;
+                    active_timecodes[active_timecode_count].byte7 = byte7;
+                    active_timecode_count++;
+                    if (debug_mode) {
+                        printf("[DEBUG] ADD timecode: %s byte7=0x%02X lifetime=%d ms, active_count=%d, new_mask=0x%02X\n",
+                               timecodes[current_timecode_index].name, byte7, command_duration_ms,
+                               active_timecode_count, calc_active_byte7());
+                    }
+                }
             } else {
                 snprintf(msg, sizeof(msg), "Таймкод: %s (%d ms) | команды нет", timecodes[current_timecode_index].name, timecodes[current_timecode_index].offset_ms);
             }
@@ -432,6 +387,28 @@ static void process_timecodes(int32_t elapsed_ms) {
             }
         }
     }
+}
+
+static void update_active_timecodes(void) {
+    int new_count = 0;
+    for (int i = 0; i < active_timecode_count; i++) {
+        active_timecodes[i].lifetime_ms -= 10;
+        if (active_timecodes[i].lifetime_ms > 0) {
+            active_timecodes[new_count++] = active_timecodes[i];
+        } else if (debug_mode) {
+            printf("[DEBUG] EXPIRED timecode: %s, new_mask=0x%02X\n",
+                   active_timecodes[i].name, calc_active_byte7() & ~active_timecodes[i].byte7);
+        }
+    }
+    active_timecode_count = new_count;
+}
+
+static uint8_t calc_active_byte7(void) {
+    uint8_t result = 0;
+    for (int i = 0; i < active_timecode_count; i++) {
+        result |= active_timecodes[i].byte7;
+    }
+    return result;
 }
 
 int main(int argc, char* argv[]) {
@@ -618,7 +595,6 @@ int main(int argc, char* argv[]) {
     while (running) {
         time_t now = time(NULL);
         if (scheduled_start && now >= schedule_time) {
-            build_precalc();
             send_enabled = 1;
             scheduled_start = 0;
             countdown_mode = 0;
@@ -629,6 +605,7 @@ int main(int argc, char* argv[]) {
             timecode_elapsed_ms = first_timecode_offset_ms;
             current_timecode_index = -1;
             msb_set = 0;
+            active_timecode_count = 0;
         }
 
         if (!send_enabled && !scheduled_start && !countdown_mode && (now - last_idle_print) >= 1) {
@@ -668,12 +645,12 @@ int main(int argc, char* argv[]) {
                 printf("\n");
                 last_debug_print = now;
             }
-            if (debug2_mode && cmd_play_count > 0) {
+            if (debug2_mode && active_timecode_count > 0) {
                 struct timespec ts;
                 clock_gettime(CLOCK_MONOTONIC, &ts);
                 int tick = ts.tv_nsec / 250000000;
                 if (tick != last_debug_byte7_print) {
-                    printf("[DEBUG2] byte7=0x%02X, index=%d/%d\n", cmd_accumulated_byte7, cmd_play_index, cmd_play_count);
+                    printf("[DEBUG2] byte7=0x%02X, count=%d, lt0=%d\n", calc_active_byte7(), active_timecode_count, active_timecode_count > 0 ? active_timecodes[0].lifetime_ms : 0);
                     last_debug_byte7_print = tick;
                 }
             }
@@ -688,6 +665,18 @@ int main(int argc, char* argv[]) {
             inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
 
             if (strcmp(from_ip, TRIGGER_IP) != 0) continue;
+
+            update_active_timecodes();
+
+            if (debug_mode && (now - last_active_debug_print) >= 1) {
+                printf("[DEBUG] === Active timecodes (%d) ===\n", active_timecode_count);
+                for (int ai = 0; ai < active_timecode_count; ai++) {
+                    printf("[DEBUG]   %d: %s byte7=0x%02X lifetime=%d ms\n",
+                           ai, active_timecodes[ai].name, active_timecodes[ai].byte7, active_timecodes[ai].lifetime_ms);
+                }
+                printf("[DEBUG] calc_active_byte7=0x%02X\n", calc_active_byte7());
+                last_active_debug_print = now;
+            }
 
             if (test_mode) {
                 test_packet_counter++;
@@ -714,21 +703,10 @@ int main(int argc, char* argv[]) {
                 if (test_mode) {
                     byte7_value = test_byte7_toggle ? 1 : 0;
                 } else {
+                    byte7_value = calc_active_byte7();
                     if (timecode_active && timecode_elapsed_ms >= 0) {
                         msb_set = 1;
                     }
-                if (cmd_play_count > 0) {
-                    int32_t elapsed = (int32_t)(now - timecode_start_time) * 1000;
-                    while (cmd_play_index < cmd_play_count && elapsed >= precalc_times[cmd_play_index]) {
-                        cmd_accumulated_byte7 = precalc_masks[cmd_play_index];
-                        cmd_play_index++;
-                    }
-                    byte7_value = cmd_accumulated_byte7;
-                    // Если маска 0x00 (все диоды должны погаснуть) - сбрасываем бит 7 явно
-                    if (byte7_value == 0x00) {
-                        byte7_value = 0x00;
-                    }
-                }
                 }
 
                 fill_response_packet(&last_response_pkt, trigger_tact, byte7_value);
@@ -800,12 +778,10 @@ int main(int argc, char* argv[]) {
                     timecode_sending = 0;
                     has_last_pkt = 0;
                     msb_set = 0;
-                    cmd_play_count = 0;
-                    cmd_play_index = 0;
+                    active_timecode_count = 0;
                     log_event("Остановка");
                 } else if (cmd == 3) {
                     if (immediate_start) {
-                        build_precalc();
                         send_enabled = 1;
                         scheduled_start = 0;
                         countdown_mode = 0;
@@ -817,6 +793,7 @@ int main(int argc, char* argv[]) {
                         timecode_start_time = now;
                         current_timecode_index = -1;
                         msb_set = 0;
+                        active_timecode_count = 0;
                     } else {
                         time_t now = time(NULL);
                         struct tm tm_now;
@@ -840,7 +817,6 @@ int main(int argc, char* argv[]) {
                             printf("Запланирован первый таймкод на %02d:%02d:%02d (старт на %02d:%02d:%02d)\n",
                                    hour, minute, second, hour, minute, second);
                         } else {
-                            build_precalc();
                             send_enabled = 1;
                             scheduled_start = 0;
                             countdown_mode = 0;
@@ -852,6 +828,7 @@ int main(int argc, char* argv[]) {
                             timecode_start_time = now;
                             current_timecode_index = -1;
                             msb_set = 0;
+                            active_timecode_count = 0;
                             printf("\n");
                         }
                     }
