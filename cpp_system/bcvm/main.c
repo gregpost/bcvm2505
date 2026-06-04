@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.40"
+#define PROGRAM_VERSION "1.0.41"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -700,7 +700,12 @@ int main(int argc, char* argv[]) {
                 clock_gettime(CLOCK_MONOTONIC, &ts);
                 int tick = ts.tv_nsec / 250000000;
                 if (tick != last_debug_byte7_print) {
-                    printf("[DEBUG-FULL] byte7=0x%02X, count=%d", calc_active_byte7(), active_timecode_count);
+                    struct timespec ts_now;
+                    clock_gettime(CLOCK_MONOTONIC, &ts_now);
+                    long elapsed_from_start = (now - timecode_start_time) * 1000 + first_timecode_offset_ms;
+                    printf("[DEBUG-FULL] t=%ld.%03ld elapsed=%ld ms byte7=0x%02X, count=%d",
+                           ts_now.tv_sec, ts_now.tv_nsec / 1000000, elapsed_from_start,
+                           calc_active_byte7(), active_timecode_count);
                     for (int ai = 0; ai < active_timecode_count; ai++) {
                         printf(" | %s:0x%02X:%dms", active_timecodes[ai].name, active_timecodes[ai].byte7, active_timecodes[ai].lifetime_ms);
                     }
@@ -765,6 +770,12 @@ int main(int argc, char* argv[]) {
 
                 fill_response_packet(&last_response_pkt, trigger_tact, byte7_value);
                 has_last_pkt = 1;
+                if (debug_full) {
+                    struct timespec ts_send;
+                    clock_gettime(CLOCK_MONOTONIC, &ts_send);
+                    printf("[DEBUG-FULL] SEND byte7=0x%02X at %ld.%03ld\n",
+                           byte7_value, ts_send.tv_sec, ts_send.tv_nsec / 1000000);
+                }
 
                 if (freq_interval_us == 0) {
                     sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
