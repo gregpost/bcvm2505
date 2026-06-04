@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.26"
+#define PROGRAM_VERSION "1.0.28"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -96,8 +96,12 @@ static int command_duration_ms = COMMAND_DURATION_MS_DEFAULT;
 static int cmd_packets_limit = 0;
 static uint8_t cmd_accumulated_byte7 = 0;
 static int debug_mode = 0;
-static time_t last_debug_print = 0;
-static time_t last_debug_byte7_print = 0;
+        } else if (strcmp(argv[i], "-s") == 0) {
+            send_enabled = 1;
+            printf("  --debug             Включить отладочный вывод\n");
+            printf("  --debug2            Вывод текущей команды byte7 4 раза/сек\n");
+            timecode_file = argv[++i];
+        }
 
 void signal_handler(int sig) {
     (void)sig;
@@ -316,6 +320,7 @@ int main(int argc, char* argv[]) {
             printf("  --log-console       Дублировать логи в консоль\n");
             printf("  --no-log            Отключить логирование пакетов\n");
             printf("  --debug             Включить отладочный вывод\n");
+            printf("  --debug2            Вывод текущей команды byte7 4 раза/сек\n");
             printf("  -f <Гц>             Частота отправки пакетов (0 = по триггеру)\n");
             printf("  -p <сек>            Длительность фазы 1 паттерна\n");
             printf("  -c <октет>          Последний октет IP для команд (192.168.17.X)\n");
@@ -356,9 +361,8 @@ int main(int argc, char* argv[]) {
             immediate_start = 1;
         } else if (strcmp(argv[i], "-s") == 0) {
             send_enabled = 1;
-        } else if (strcmp(argv[i], "--debug") == 0) {
-            debug_mode = 1;
-        } else if (strcmp(argv[i], "-tc") == 0 && (i + 1) < argc) {
+            printf("  --debug             Включить отладочный вывод\n");
+            printf("  --debug2            Вывод текущей команды byte7 4 раза/сек\n");
             timecode_file = argv[++i];
         }
     }
@@ -510,22 +514,21 @@ int main(int argc, char* argv[]) {
         if (timecode_active) {
             timecode_elapsed_ms = first_timecode_offset_ms + (int32_t)(now - timecode_start_time) * 1000;
             process_timecodes(timecode_elapsed_ms);
-            if (debug_mode) {
-                if ((now - last_debug_print) >= 1) {
-                    printf("[DEBUG] elapsed_ms=%d, index=%d", timecode_elapsed_ms, current_timecode_index);
-                    if (current_timecode_index >= 0) {
-                        printf(", tc=%s (%d ms)", timecodes[current_timecode_index].name, timecodes[current_timecode_index].offset_ms);
-                    }
-                    printf("\n");
-                    last_debug_print = now;
+            if (debug_mode && (now - last_debug_print) >= 1) {
+                printf("[DEBUG] elapsed_ms=%d, index=%d", timecode_elapsed_ms, current_timecode_index);
+                if (current_timecode_index >= 0) {
+                    printf(", tc=%s (%d ms)", timecodes[current_timecode_index].name, timecodes[current_timecode_index].offset_ms);
                 }
-                if (cmd_active && (now - last_debug_byte7_print) >= 0 || last_debug_byte7_print == 0) {
-                    struct timespec ts;
-                    clock_gettime(CLOCK_MONOTONIC, &ts);
-                    if (ts.tv_nsec / 250000000 != last_debug_byte7_print % 4) {
-                        printf("[DEBUG] byte7=0x%02X, cmd_sent=%d/%d\n", cmd_accumulated_byte7, cmd_sent_counter, cmd_packets_limit);
-                        last_debug_byte7_print = ts.tv_nsec / 250000000;
-                    }
+                printf("\n");
+                last_debug_print = now;
+            }
+            if (debug2_mode && cmd_active) {
+                struct timespec ts;
+                clock_gettime(CLOCK_MONOTONIC, &ts);
+                int tick = ts.tv_nsec / 250000000;
+                if (tick != last_debug_byte7_print) {
+                    printf("[DEBUG2] byte7=0x%02X, cmd_sent=%d/%d\n", cmd_accumulated_byte7, cmd_sent_counter, cmd_packets_limit);
+                    last_debug_byte7_print = tick;
                 }
             }
         }
@@ -539,6 +542,13 @@ int main(int argc, char* argv[]) {
             inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
 
             if (strcmp(from_ip, TRIGGER_IP) != 0) continue;
+
+            if (test_mode) {
+                test_packet_counter++;
+                if (test_packet_counter % 100 == 0) {
+                    test_byte7_toggle = !test_byte7_toggle;
+                }
+            }
 
             if (!countdown_mode && !timecode_active) {
                 if (recvd >= 100) {
@@ -557,10 +567,13 @@ int main(int argc, char* argv[]) {
 
             if (send_enabled) {
                 uint8_t byte7_value = 0;
-                if (timecode_active && timecode_elapsed_ms >= 0) {
-                    msb_set = 1;
-                }
-                if (timecode_active && timecode_sending) {
+                if (test_mode) {
+                    byte7_value = test_byte7_toggle ? 1 : 0;
+                } else {
+                    if (timecode_active && timecode_elapsed_ms >= 0) {
+                        msb_set = 1;
+                    }
+                    if (timecode_active && timecode_sending) {
                     uint8_t new_byte7 = get_timecode_byte7(timecodes[current_timecode_index].name);
                     if (msb_set) new_byte7 |= 0x80;
                     if (new_byte7 != 0) {
@@ -577,6 +590,7 @@ int main(int argc, char* argv[]) {
                         cmd_accumulated_byte7 = 0;
                     }
                     byte7_value = cmd_accumulated_byte7;
+                    }
                 }
 
                 fill_response_packet(&last_response_pkt, trigger_tact, byte7_value);
