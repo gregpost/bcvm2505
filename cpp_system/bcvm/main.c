@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.38"
+#define PROGRAM_VERSION "1.0.39"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -254,42 +254,39 @@ void load_timecodes(void) {
         }
         timecode_count = default_timecode_count;
         first_timecode_offset_ms = default_timecodes[0].offset_ms;
-        goto print_timecodes;
-    }
-    
-    FILE* f = fopen(timecode_file, "r");
-    if (!f) {
-        printf("Файл таймкодов не найден: %s\n", timecode_file);
-        if (log_file) {
-            fprintf(log_file, "Файл таймкодов не найден: %s\n", timecode_file);
-            fflush(log_file);
-        }
-        return;
-    }
-    char line[MAX_LINE];
-    timecode_count = 0;
-    first_timecode_offset_ms = 0;
-    while (fgets(line, sizeof(line), f) && timecode_count < MAX_TIMECODES) {
-        // trim newline
-        size_t len = strlen(line);
-        if (len > 0 && line[len-1] == '\n') line[len-1] = '\0';
-        char name[MAX_TIMECODE_NAME];
-        int32_t offset;
-        if (sscanf(line, " %63[^=]= %d", name, &offset) == 2) {
-            // обрезаем пробелы справа
-            size_t name_len = strlen(name);
-            while (name_len > 0 && name[name_len-1] == ' ') {
-                name[name_len-1] = '\0';
-                name_len--;
+    } else {
+        FILE* f = fopen(timecode_file, "r");
+        if (!f) {
+            printf("Файл таймкодов не найден: %s\n", timecode_file);
+            if (log_file) {
+                fprintf(log_file, "Файл таймкодов не найден: %s\n", timecode_file);
+                fflush(log_file);
             }
-            strncpy(timecodes[timecode_count].name, name, MAX_TIMECODE_NAME - 1);
-            timecodes[timecode_count].offset_ms = offset;
-            if (timecode_count == 0) first_timecode_offset_ms = offset;
-            timecode_count++;
+            return;
         }
+        char line[MAX_LINE];
+        timecode_count = 0;
+        first_timecode_offset_ms = 0;
+        while (fgets(line, sizeof(line), f) && timecode_count < MAX_TIMECODES) {
+            size_t len = strlen(line);
+            if (len > 0 && line[len-1] == '\n') line[len-1] = '\0';
+            char name[MAX_TIMECODE_NAME];
+            int32_t offset;
+            if (sscanf(line, " %63[^=]= %d", name, &offset) == 2) {
+                size_t name_len = strlen(name);
+                while (name_len > 0 && name[name_len-1] == ' ') {
+                    name[name_len-1] = '\0';
+                    name_len--;
+                }
+                strncpy(timecodes[timecode_count].name, name, MAX_TIMECODE_NAME - 1);
+                timecodes[timecode_count].offset_ms = offset;
+                if (timecode_count == 0) first_timecode_offset_ms = offset;
+                timecode_count++;
+            }
+        }
+        fclose(f);
     }
-    fclose(f);
-print_timecodes:
+
     printf("Загружено таймкодов: %d\n", timecode_count);
     if (log_file) {
         fprintf(log_file, "Загружено таймкодов: %d\n", timecode_count);
@@ -434,7 +431,6 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     setvbuf(log_file, NULL, _IONBF, 0);
-    load_timecodes();
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
@@ -501,6 +497,13 @@ int main(int argc, char* argv[]) {
         } else if (strcmp(argv[i], "-tc") == 0 && (i + 1) < argc) {
             timecode_file = argv[++i];
         }
+    }
+
+    load_timecodes();
+    if (timecode_file && timecode_count == 0) {
+        fprintf(stderr, "Error: failed to load timecodes from %s\n", timecode_file);
+        fclose(log_file);
+        return 1;
     }
 
     signal(SIGINT, signal_handler);
