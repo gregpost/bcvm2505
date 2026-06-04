@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.0.28"
+#define PROGRAM_VERSION "1.0.29"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -550,11 +550,9 @@ int main(int argc, char* argv[]) {
                 }
             }
 
-            if (!countdown_mode && !timecode_active) {
-                if (recvd >= 100) {
-                    log_bytes(log_file, 100, buffer);
-                    if (log_to_console) log_bytes(stdout, 100, buffer);
-                }
+            if (recvd >= 100) {
+                log_bytes(log_file, 100, buffer);
+                if (log_to_console) log_bytes(stdout, 100, buffer);
             }
 
             if (recvd < 4) continue;
@@ -600,10 +598,8 @@ int main(int argc, char* argv[]) {
                     sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
                            (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
 
-                    if (!timecode_active) {
-                        log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
-                        if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
-                    }
+                log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+                if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
                 }
             }
         }
@@ -614,10 +610,8 @@ int main(int argc, char* argv[]) {
                 sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
                        (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
 
-                if (!timecode_active) {
-                    log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
-                    if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
-                }
+            log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+            if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
 
                 usleep(freq_interval_us);
             }
