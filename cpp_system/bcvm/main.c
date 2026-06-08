@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.4.0"
+#define PROGRAM_VERSION "1.5.2"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -128,6 +128,7 @@ static time_t first_timecode_time = 0;
 static time_t timecode_start_time = 0;
 static struct timespec timecode_start_mono;
 static struct timespec program_start_mono;
+static struct timespec journal_start_mono;
 static uint32_t packet_counter = 0;
 #define MAX_JOURNAL_ENTRIES 1000000
 static char journal[MAX_JOURNAL_ENTRIES][256];
@@ -168,8 +169,26 @@ void signal_handler(int sig) {
     if (save_timecodes_enabled && journal_count > 0 && save_timecodes_file) {
         FILE* jf = fopen(save_timecodes_file, "w");
         if (jf) {
-            for (int i = 0; i < journal_count; i++) {
-                fprintf(jf, "%s\n", journal[i]);
+            int i = 0;
+            while (i < journal_count) {
+                int first_of_group = i;
+                const char* first_line = journal[i];
+                const char* state_start = strstr(first_line, "State: ");
+                int j = i;
+                while (j + 1 < journal_count) {
+                    const char* next_state_start = strstr(journal[j + 1], "State: ");
+                    if (!state_start || !next_state_start) break;
+                    if (strcmp(state_start, next_state_start) != 0) break;
+                    j++;
+                }
+                if (j > first_of_group) {
+                    fprintf(jf, "%s\n", journal[first_of_group]);
+                    fprintf(jf, "...\n");
+                    fprintf(jf, "%s\n", journal[j]);
+                } else {
+                    fprintf(jf, "%s\n", journal[i]);
+                }
+                i = j + 1;
             }
             fclose(jf);
             printf("Журнал сохранён в %s (%d записей)\n", save_timecodes_file, journal_count);
@@ -217,7 +236,9 @@ static void log_packet_received(void) {
     time_t now = time(NULL);
     struct tm utc_tm;
     gmtime_r(&now, &utc_tm);
-    long long elapsed_ms = get_program_elapsed_ms();
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    long long elapsed_ms = (ts.tv_sec - journal_start_mono.tv_sec) * 1000LL + (ts.tv_nsec - journal_start_mono.tv_nsec) / 1000000;
     const char* state = get_system_state();
     char msg[256];
     snprintf(msg, sizeof(msg), "PACKET#%u Elapsed: %lld ms UTC: [%04d-%02d-%02d %02d:%02d:%02d] State: %s",
@@ -541,6 +562,7 @@ int main(int argc, char* argv[]) {
            utc_tm->tm_hour, utc_tm->tm_min, utc_tm->tm_sec);
 
     clock_gettime(CLOCK_MONOTONIC, &program_start_mono);
+    clock_gettime(CLOCK_MONOTONIC, &journal_start_mono);
     log_file = fopen("log.txt", "w");
     if (!log_file) {
         fprintf(stderr, "Cannot open log.txt for writing\n");
@@ -961,6 +983,7 @@ int main(int argc, char* argv[]) {
                 printf("\n=== Конец файла ===\n\n");
                 parse_timecode_data((const char*)buffer, recvd);
                 if (timecode_count > 0) {
+                    clock_gettime(CLOCK_MONOTONIC, &journal_start_mono);
                     printf("Принято таймкодов по UDP: %d\n", timecode_count);
                     if (start_time_parsed) {
                         printf("Время старта: %02d:%02d:%02d UTC\n", start_hour, start_min, start_sec);
