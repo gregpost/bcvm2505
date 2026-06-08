@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.2.0"
+#define PROGRAM_VERSION "1.2.1"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -889,6 +889,9 @@ int main(int argc, char* argv[]) {
             if (allowed_control_ip != 0 && from_addr.sin_addr.s_addr != allowed_control_ip) continue;
 
             if (recvd > 0) {
+                printf("\n=== Принятый файл таймкодов (UDP) ===\n");
+                fwrite(buffer, 1, recvd, stdout);
+                printf("\n=== Конец файла ===\n\n");
                 parse_timecode_data((const char*)buffer, recvd);
                 if (timecode_count > 0) {
                     printf("Принято таймкодов по UDP: %d\n", timecode_count);
