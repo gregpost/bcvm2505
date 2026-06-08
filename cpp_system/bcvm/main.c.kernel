@@ -1,0 +1,527 @@
+// file: main.c
+// UDP trigger handler with dynamic source filtering, scheduled start, timecode file, and alternating byte7 pattern
+
+#include <linux/module.h>           // module_init, module_exit, MODULE_LICENSE
+#include <linux/kernel.h>           // printk, ARRAY_SIZE, abs
+#include <linux/net.h>              // sock_create_kern, sock_release, kernel_sendmsg, kernel_recvmsg
+#include <net/net_namespace.h>      // init_net
+#include <linux/in.h>               // sockaddr_in, htons, INADDR_ANY
+#include <uapi/linux/byteorder/little_endian.h>  // htonl, ntohl
+#include <linux/inet.h>             // in_aton
+#include <linux/inetdevice.h>       // inet_ifa
+#include <linux/uio.h>              // kvec
+#include <linux/delay.h>            // msleep, usleep_range
+#include <linux/ktime.h>            // ktime_get, ktime_ms_delta
+#include <linux/string.h>           // memset, strcmp, strncpy
+#include <linux/slab.h>             // kmalloc, kfree
+#include <linux/kthread.h>          // kthread_create, kthread_stop
+#include <linux/sched.h>            // wake_up_process
+#include <linux/errno.h>            // EIO, ENOMEM
+#include <linux/timekeeping.h>      // ktime_get_real_seconds
+#include <linux/time.h>             // tm, time_to_tm
+#include <linux/err.h>              // IS_ERR, PTR_ERR
+
+#define PROGRAM_VERSION "1.1.1"
+#define BUFFER_SIZE 65536
+#define TRIGGER_IP "192.168.17.240"
+#define LOCAL_TRIGGER_PORT 100
+#define REMOTE_TRIGGER_PORT 200
+#define TARGET_IP "192.168.17.230"
+#define LOCAL_TARGET_PORT 200
+#define REMOTE_TARGET_PORT 101
+#define LOCAL_CONTROL_PORT 4000
+#define PAYLOAD_SIZE 152
+#define PATTERN_PHASE1_PACKETS_DEFAULT 50
+#define COMMAND_DURATION_MS_DEFAULT 500
+#define BYTE7_PHASE1 0x1F
+#define BYTE7_PHASE2 0xE0
+#define MAX_TIMECODES 64
+#define MAX_TIMECODE_NAME 128
+#define MAX_LINE 256
+
+struct YVToYLSPacket {
+    uint8_t  yls_index;
+    uint8_t  command;
+    uint32_t counter;
+    uint8_t  yps_mask_BKHO_A;
+    uint8_t  yps_mask[12];
+    int16_t  ykp_angel[12][2];
+    uint8_t  yaz_data[12];
+    uint32_t trigger_number;
+    uint8_t  reserv[69];
+} __attribute__((packed));
+
+struct Timecode {
+    char name[MAX_TIMECODE_NAME];
+    int32_t offset_ms;
+};
+
+struct TimecodeCommand {
+    char name[MAX_TIMECODE_NAME];
+    uint8_t byte7;
+};
+
+static struct TimecodeCommand timecode_commands[] = {
+    {"TIMECODE_1",  0x00},
+    {"TIMECODE_2",  0x01},
+    {"TIMECODE_3",  0x02},
+    {"TIMECODE_4",  0x04},
+    {"TIMECODE_5",  0x08},
+    {"TIMECODE_6",  0x10},
+    {"TIMECODE_7",  0x20},
+    {"TIMECODE_8",  0x40},
+    {"TIMECODE_9",  0x00},
+    {"TIMECODE_10", 0x01},
+    {"TIMECODE_11", 0x02},
+    {"TIMECODE_12", 0x04},
+    {"TIMECODE_13", 0x08},
+    {"TIMECODE_14", 0x10},
+    {"TIMECODE_15", 0x20},
+    {"TIMECODE_16", 0x40},
+    {"TIMECODE_17", 0x00},
+    {"TIMECODE_18", 0x01},
+    {"TIMECODE_19", 0x02},
+    {"TIMECODE_20", 0x04},
+    {"TIMECODE_21", 0x08},
+    {"TIMECODE_22", 0x10},
+    {"TIMECODE_23", 0x20},
+    {"TIMECODE_24", 0x40},
+    {"TIMECODE_25", 0x00},
+    {"TIMECODE_26", 0x01},
+    {"TIMECODE_27", 0x02},
+    {"TIMECODE_28", 0x04},
+    {"TIMECODE_29", 0x08},
+    {"TIMECODE_30", 0x10},
+    {"TIMECODE_31", 0x20},
+    {"TIMECODE_32", 0x40},
+    {"TIMECODE_33", 0x00}
+};
+
+static int timecode_command_count = ARRAY_SIZE(timecode_commands);
+
+static int running = 1;
+static int send_enabled = 0;
+static int scheduled_start = 0;
+static time64_t schedule_time = 0;
+static int log_to_console = 0;
+static int no_log = 0;
+static int freq_interval_us = 0;
+static uint32_t allowed_control_ip = 0;
+static int immediate_start = 0;
+static int pattern_phase = 0;
+static int pattern_packet_count = 0;
+static int pattern_phase1_duration = PATTERN_PHASE1_PACKETS_DEFAULT;
+static int countdown_mode = 0;
+static time64_t last_countdown_print = 0;
+static time64_t last_idle_print = 0;
+static struct socket *recv_sock = NULL;
+static struct socket *send_sock = NULL;
+static struct socket *control_sock = NULL;
+static struct sockaddr_in target_remote_addr;
+
+static struct Timecode timecodes[MAX_TIMECODES];
+static int timecode_count = 0;
+static int timecode_active = 0;
+static int32_t timecode_elapsed_ms = 0;
+static int current_timecode_index = -1;
+static const char* timecode_file = NULL;
+static const char* commands_file = NULL;
+static int32_t schedule_delay_ms = 0;
+static int timecode_sending = 0;
+static int msb_set = 0;
+static int first_timecode_offset_ms = 0;
+static time64_t first_timecode_time = 0;
+static time64_t timecode_start_time = 0;
+static ktime_t timecode_start_mono;
+static int cmd_sent_counter = 0;
+static int command_duration_ms = COMMAND_DURATION_MS_DEFAULT;
+static int debug_mode = 0;
+static int debug_full = 0;
+static int no_accumulate = 0;
+static int has_last_pkt = 0;
+static uint32_t trigger_counter = 0;
+static struct YVToYLSPacket last_response_pkt;
+#define MAX_ACTIVE_TIMECODES 64
+static struct {
+    const char* name;
+    int32_t lifetime_ms;
+    uint8_t byte7;
+} active_timecodes[MAX_ACTIVE_TIMECODES];
+static int active_timecode_count = 0;
+static time64_t last_debug_print = 0;
+static time64_t last_active_debug_print = 0;
+static time64_t last_debug_byte7_print = 0;
+static int test_mode = 0;
+static int test_byte7_toggle = 0;
+static uint32_t test_packet_counter = 0;
+
+static struct task_struct *main_thread = NULL;
+
+static int send_packet(struct socket *sock, struct YVToYLSPacket *pkt) {
+    struct kvec vec;
+    struct msghdr msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.msg_name = &target_remote_addr;
+    msg.msg_namelen = sizeof(target_remote_addr);
+    vec.iov_base = pkt;
+    vec.iov_len = sizeof(*pkt);
+    return kernel_sendmsg(sock, &msg, &vec, 1, sizeof(*pkt));
+}
+
+void fill_response_packet(struct YVToYLSPacket* pkt, uint32_t trigger_tact, uint8_t byte7_value) {
+    memset(pkt, 0, sizeof(*pkt));
+    pkt->yls_index = 1;
+    pkt->command = 8;
+    pkt->counter = htonl(trigger_tact);
+    pkt->yps_mask_BKHO_A = 0xFF;
+    pkt->yps_mask[0] = byte7_value;
+    pkt->trigger_number = htonl(trigger_tact);
+}
+
+static inline void log_bytes(uint16_t size, const uint8_t *data) {
+    if (no_log) return;
+    printk(KERN_INFO "yav: %04u: %03u %03u %03u %03u %03u %03u %03u %03u %03u %03u %03u\n",
+           size, data[0], data[1], data[2], data[3], data[4],
+           data[5], data[6], data[7], data[8], data[9], data[10]);
+}
+
+static void log_event(const char *msg) {
+    time_t now = ktime_get_real_seconds();
+    struct tm utc_tm;
+    time_to_tm(now, 0, &utc_tm);
+    printk(KERN_INFO "yav: [%04ld-%02d-%02d %02d:%02d:%02d UTC] %s\n",
+           (long)utc_tm.tm_year + 1900, utc_tm.tm_mon + 1, utc_tm.tm_mday,
+           utc_tm.tm_hour, utc_tm.tm_min, utc_tm.tm_sec, msg);
+}
+
+static void print_countdown(time64_t first_tc_time, int32_t ms_to_first) {
+    time_t now = ktime_get_real_seconds();
+    time_t diff = (time_t)(first_tc_time - now);
+    struct tm utc_now, utc_tc;
+    time_to_tm(now, 0, &utc_now);
+    time_to_tm((time_t)first_tc_time, 0, &utc_tc);
+    printk(KERN_INFO "yav: [%04ld-%02d-%02d %02d:%02d:%02d UTC] До первого таймкода: %ld.%03d сек | Первый таймкод UTC: %04ld-%02d-%02d %02d:%02d:%02d\n",
+           (long)utc_now.tm_year + 1900, utc_now.tm_mon + 1, utc_now.tm_mday,
+           utc_now.tm_hour, utc_now.tm_min, utc_now.tm_sec,
+           diff, abs(ms_to_first) % 1000,
+           (long)utc_tc.tm_year + 1900, utc_tc.tm_mon + 1, utc_tc.tm_mday,
+           utc_tc.tm_hour, utc_tc.tm_min, utc_tc.tm_sec);
+}
+
+static uint8_t get_timecode_byte7(const char* name);
+
+static const struct Timecode default_timecodes[] = {
+    {"TIMECODE_1", -5000},
+    {"TIMECODE_2", -4000},
+    {"TIMECODE_3", -3000},
+    {"TIMECODE_4", -2000},
+    {"TIMECODE_5", -1000},
+    {"TIMECODE_6", 0},
+    {"TIMECODE_7", 1000},
+    {"TIMECODE_8", 2000},
+    {"TIMECODE_9", 3000},
+    {"TIMECODE_10", 4000},
+    {"TIMECODE_11", 5000},
+    {"TIMECODE_12", 6000},
+    {"TIMECODE_13", 7000},
+    {"TIMECODE_14", 8000},
+    {"TIMECODE_15", 9000},
+    {"TIMECODE_16", 10000},
+    {"TIMECODE_17", 11000},
+    {"TIMECODE_18", 12000},
+    {"TIMECODE_19", 13000},
+    {"TIMECODE_20", 14000},
+    {"TIMECODE_21", 15000},
+    {"TIMECODE_22", 16000},
+    {"TIMECODE_23", 17000},
+    {"TIMECODE_24", 18000},
+    {"TIMECODE_25", 19000},
+    {"TIMECODE_26", 20000},
+    {"TIMECODE_27", 21000},
+    {"TIMECODE_28", 22000},
+    {"TIMECODE_29", 23000},
+    {"TIMECODE_30", 24000},
+    {"TIMECODE_31", 25000},
+    {"TIMECODE_32", 26000},
+    {"TIMECODE_33", 27000}
+};
+static const int default_timecode_count = sizeof(default_timecodes) / sizeof(default_timecodes[0]);
+
+static void load_commands_from_file(const char* filename);
+
+static void load_timecodes(void) {
+    int i;
+    if (!timecode_file) {
+        printk(KERN_INFO "yav: Использование встроенных таймкодов (%d шт)\n", default_timecode_count);
+        for (i = 0; i < default_timecode_count; i++) {
+            strncpy(timecodes[i].name, default_timecodes[i].name, MAX_TIMECODE_NAME - 1);
+            timecodes[i].offset_ms = default_timecodes[i].offset_ms;
+        }
+        timecode_count = default_timecode_count;
+        first_timecode_offset_ms = default_timecodes[0].offset_ms;
+    }
+    printk(KERN_INFO "yav: Загружено таймкодов: %d\n", timecode_count);
+    if (timecode_count > 0)
+        printk(KERN_INFO "yav: Стартовый таймкод: %s | %d мс\n",
+               timecodes[0].name, timecodes[0].offset_ms);
+}
+
+static int has_timecode_commands(void) {
+    int i;
+    for (i = 0; i < timecode_count; i++) {
+        if (get_timecode_byte7(timecodes[i].name) != 0) return 1;
+    }
+    return 0;
+}
+
+static uint8_t get_timecode_byte7(const char* name) {
+    int i;
+    for (i = 0; i < timecode_command_count; i++) {
+        if (strcmp(timecode_commands[i].name, name) == 0) return timecode_commands[i].byte7;
+    }
+    return 0;
+}
+
+static uint8_t calc_active_byte7(void);
+
+/* commands file loading removed — use built-in dictionary only */
+
+static void process_timecodes(int32_t elapsed_ms) {
+    int found = -1;
+    int i;
+    for (i = 0; i < timecode_count; i++) {
+        if (elapsed_ms >= timecodes[i].offset_ms) {
+            if (i + 1 >= timecode_count || elapsed_ms < timecodes[i + 1].offset_ms) {
+                found = i; break;
+            }
+        } else {
+            break;
+        }
+    }
+    while (current_timecode_index < found) {
+        current_timecode_index++;
+        if (current_timecode_index >= 0) {
+            uint8_t byte7 = get_timecode_byte7(timecodes[current_timecode_index].name);
+            if (byte7 != 0) {
+                printk(KERN_INFO "yav: Таймкод: %s (%d ms) | байт7: 0x%02X\n",
+                       timecodes[current_timecode_index].name,
+                       timecodes[current_timecode_index].offset_ms, byte7);
+                if (active_timecode_count < MAX_ACTIVE_TIMECODES) {
+                    active_timecodes[active_timecode_count].name = timecodes[current_timecode_index].name;
+                    active_timecodes[active_timecode_count].lifetime_ms = command_duration_ms;
+                    active_timecodes[active_timecode_count].byte7 = byte7;
+                    active_timecode_count++;
+                    if (debug_mode)
+                        printk(KERN_DEBUG "yav: ADD timecode: %s byte7=0x%02X lifetime=%d ms, active_count=%d, new_mask=0x%02X\n",
+                               timecodes[current_timecode_index].name, byte7, command_duration_ms,
+                               active_timecode_count, calc_active_byte7());
+                }
+            } else {
+                printk(KERN_INFO "yav: Таймкод: %s (%d ms) | команды нет\n",
+                       timecodes[current_timecode_index].name,
+                       timecodes[current_timecode_index].offset_ms);
+            }
+            timecode_sending = (byte7 != 0) ? 1 : 0;
+            if (timecodes[current_timecode_index].offset_ms == 0) {
+                printk(KERN_INFO "yav: Старт\n");
+                if (active_timecode_count < MAX_ACTIVE_TIMECODES) {
+                    active_timecodes[active_timecode_count].name = "START_BIT7";
+                    active_timecodes[active_timecode_count].lifetime_ms = 0x7FFFFFFF;
+                    active_timecodes[active_timecode_count].byte7 = 0x80;
+                    active_timecode_count++;
+                }
+            }
+        }
+    }
+}
+
+static void update_active_timecodes(void) {
+    int new_count = 0;
+    int i;
+    for (i = 0; i < active_timecode_count; i++) {
+        active_timecodes[i].lifetime_ms -= 10;
+        if (active_timecodes[i].lifetime_ms > 0) {
+            active_timecodes[new_count++] = active_timecodes[i];
+        } else if (debug_mode) {
+            printk(KERN_DEBUG "yav: EXPIRED timecode: %s, new_mask=0x%02X\n",
+                   active_timecodes[i].name, calc_active_byte7() & ~active_timecodes[i].byte7);
+        }
+    }
+    active_timecode_count = new_count;
+}
+
+static uint8_t calc_active_byte7(void) {
+    uint8_t result = 0;
+    int i;
+    for (i = 0; i < active_timecode_count; i++) {
+        result |= active_timecodes[i].byte7;
+    }
+    return result;
+}
+
+static int recv_packet(struct socket *sock, uint8_t *buf, size_t len, struct sockaddr_in *from) {
+    struct kvec vec;
+    struct msghdr msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.msg_name = from;
+    msg.msg_namelen = sizeof(*from);
+    vec.iov_base = buf;
+    vec.iov_len = len;
+    return kernel_recvmsg(sock, &msg, &vec, 1, len, 0);
+}
+
+static struct socket *create_udp_socket(int port) {
+    struct socket *sock;
+    struct sockaddr_in addr;
+    int ret;
+    ret = sock_create_kern(&init_net, AF_INET, SOCK_DGRAM, IPPROTO_UDP, &sock);
+    if (ret < 0) return NULL;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    addr.sin_addr.s_addr = INADDR_ANY;
+    ret = sock->ops->bind(sock, (struct sockaddr *)&addr, sizeof(addr));
+    if (ret < 0) { sock_release(sock); return NULL; }
+    return sock;
+}
+
+static int yav_thread_func(void *data) {
+    uint8_t *buffer;
+    struct sockaddr_in from_addr;
+
+    buffer = kmalloc(BUFFER_SIZE, GFP_KERNEL);
+    if (!buffer) return -ENOMEM;
+
+    send_enabled = 1;
+    timecode_active = 1;
+    timecode_start_mono = ktime_get();
+    timecode_elapsed_ms = first_timecode_offset_ms;
+    current_timecode_index = -1;
+    active_timecode_count = 0;
+
+    while (running && !kthread_should_stop()) {
+        time64_t now = ktime_get_real_seconds();
+        ssize_t recvd;
+        int32_t elapsed;
+
+        if (scheduled_start && now >= schedule_time) {
+            send_enabled = 1;
+            scheduled_start = 0;
+            countdown_mode = 0;
+            timecode_active = 1;
+            timecode_start_mono = ktime_get();
+            timecode_elapsed_ms = first_timecode_offset_ms;
+            current_timecode_index = -1;
+            msb_set = 0;
+            active_timecode_count = 0;
+        }
+
+        if (countdown_mode && (now - last_countdown_print) >= 1) {
+            print_countdown(first_timecode_time, first_timecode_offset_ms - schedule_delay_ms);
+            last_countdown_print = now;
+        }
+
+        recvd = recv_packet(recv_sock, buffer, BUFFER_SIZE, &from_addr);
+        if (recvd < 0) { msleep(10); continue; }
+
+        {
+            if (from_addr.sin_addr.s_addr != in_aton(TRIGGER_IP)) continue;
+        }
+
+        update_active_timecodes();
+
+        if (timecode_active) {
+            ktime_t mono = ktime_get();
+            elapsed = first_timecode_offset_ms + (int32_t)ktime_ms_delta(mono, timecode_start_mono);
+            process_timecodes(elapsed);
+            timecode_elapsed_ms = elapsed;
+        }
+
+        if (debug_mode && (now - last_debug_print) >= 1) {
+            printk(KERN_DEBUG "yav: elapsed_ms=%d, index=%d\n", timecode_elapsed_ms, current_timecode_index);
+            last_debug_print = now;
+        }
+
+        if (recvd >= 4 && send_enabled) {
+            uint32_t trigger_tact = ntohl(*(uint32_t *)buffer);
+            uint8_t byte7_value = calc_active_byte7();
+            trigger_counter++;
+            fill_response_packet(&last_response_pkt, trigger_tact, byte7_value);
+            send_packet(send_sock, &last_response_pkt);
+            if (debug_full)
+                printk(KERN_DEBUG "yav: SEND byte7=0x%02X\n", byte7_value);
+        }
+
+        /* control socket handling */
+        {
+            struct sockaddr_in ctrl_from;
+            ssize_t ctrl_recvd;
+            uint8_t cmd;
+            ctrl_recvd = recv_packet(control_sock, buffer, BUFFER_SIZE, &ctrl_from);
+            if (ctrl_recvd >= 4) {
+                if (allowed_control_ip != 0 && ctrl_from.sin_addr.s_addr != allowed_control_ip) goto skip_ctrl;
+                cmd = buffer[0];
+                if (cmd == 0) {
+                    struct YVToYLSPacket stop_pkt;
+                    fill_response_packet(&stop_pkt, 0, 0);
+                    send_packet(send_sock, &stop_pkt);
+                    send_enabled = 0;
+                    timecode_active = 0;
+                    active_timecode_count = 0;
+                    printk(KERN_INFO "yav: Остановка\n");
+                } else if (cmd == 3) {
+                    send_enabled = 1;
+                    timecode_active = 1;
+                    timecode_start_mono = ktime_get();
+                    timecode_elapsed_ms = first_timecode_offset_ms;
+                    current_timecode_index = -1;
+                    active_timecode_count = 0;
+                    printk(KERN_INFO "yav: Старт по команде\n");
+                }
+            }
+            skip_ctrl:;
+        }
+    }
+
+    kfree(buffer);
+    return 0;
+}
+
+static int __init yav_init(void) {
+    printk(KERN_INFO "yav: v%s loading\n", PROGRAM_VERSION);
+    load_timecodes();
+    recv_sock = create_udp_socket(LOCAL_TRIGGER_PORT);
+    send_sock = create_udp_socket(LOCAL_TARGET_PORT);
+    control_sock = create_udp_socket(LOCAL_CONTROL_PORT);
+    if (!recv_sock || !send_sock || !control_sock) {
+        if (recv_sock) sock_release(recv_sock);
+        if (send_sock) sock_release(send_sock);
+        if (control_sock) sock_release(control_sock);
+        return -EIO;
+    }
+    memset(&target_remote_addr, 0, sizeof(target_remote_addr));
+    target_remote_addr.sin_family = AF_INET;
+    target_remote_addr.sin_port = htons(REMOTE_TARGET_PORT);
+    target_remote_addr.sin_addr.s_addr = in_aton(TARGET_IP);
+    main_thread = kthread_create(yav_thread_func, NULL, "yav_main");
+    if (IS_ERR(main_thread)) {
+        sock_release(recv_sock); sock_release(send_sock); sock_release(control_sock);
+        return PTR_ERR(main_thread);
+    }
+    wake_up_process(main_thread);
+    return 0;
+}
+
+static void __exit yav_exit(void) {
+    running = 0;
+    if (main_thread) kthread_stop(main_thread);
+    if (recv_sock) sock_release(recv_sock);
+    if (send_sock) sock_release(send_sock);
+    if (control_sock) sock_release(control_sock);
+    printk(KERN_INFO "yav: unloaded\n");
+}
+
+module_init(yav_init);
+module_exit(yav_exit);
+MODULE_LICENSE("GPL");
+MODULE_VERSION(PROGRAM_VERSION);
