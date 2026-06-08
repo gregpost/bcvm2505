@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.2.1"
+#define PROGRAM_VERSION "1.4.0"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -127,10 +127,17 @@ static int first_timecode_offset_ms = 0;
 static time_t first_timecode_time = 0;
 static time_t timecode_start_time = 0;
 static struct timespec timecode_start_mono;
+static struct timespec program_start_mono;
+static uint32_t packet_counter = 0;
+#define MAX_JOURNAL_ENTRIES 1000000
+static char journal[MAX_JOURNAL_ENTRIES][256];
+static int journal_count = 0;
 static int cmd_sent_counter = 0;
 static int command_duration_ms = COMMAND_DURATION_MS_DEFAULT;
 static int debug_mode = 0;
 static int debug_full = 0;
+static int save_timecodes_enabled = 0;
+static const char* save_timecodes_file = NULL;
 static int no_accumulate = 0;
 #define MAX_ACTIVE_TIMECODES 64
 static struct {
@@ -158,6 +165,16 @@ void signal_handler(int sig) {
         sendto(send_sock, &stop_pkt, sizeof(stop_pkt), 0,
                (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
     }
+    if (save_timecodes_enabled && journal_count > 0 && save_timecodes_file) {
+        FILE* jf = fopen(save_timecodes_file, "w");
+        if (jf) {
+            for (int i = 0; i < journal_count; i++) {
+                fprintf(jf, "%s\n", journal[i]);
+            }
+            fclose(jf);
+            printf("Журнал сохранён в %s (%d записей)\n", save_timecodes_file, journal_count);
+        }
+    }
     running = 0;
 }
 
@@ -177,6 +194,42 @@ static inline void log_bytes(FILE* out, uint16_t size, const uint8_t* data) {
             size, data[0], data[1], data[2], data[3], data[4],
             data[5], data[6], data[7], data[8], data[9], data[10]);
     fflush(out);
+}
+
+static long long get_program_elapsed_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (ts.tv_sec - program_start_mono.tv_sec) * 1000LL + (ts.tv_nsec - program_start_mono.tv_nsec) / 1000000;
+}
+
+static const char* get_system_state(void) {
+    if (timecode_count == 0) return "ОЖИДАНИЕ_ФАЙЛА";
+    if (!timecode_active) return "ОЖИДАНИЕ_ПЕРВОГО_ТАЙМКОДА";
+    if (current_timecode_index >= 0 && current_timecode_index < timecode_count) {
+        static char state_buf[64];
+        snprintf(state_buf, sizeof(state_buf), "ТАЙМКОД_%s", timecodes[current_timecode_index].name);
+        return state_buf;
+    }
+    return "ОЖИДАНИЕ_ПЕРВОГО_ТАЙМКОДА";
+}
+
+static void log_packet_received(void) {
+    time_t now = time(NULL);
+    struct tm utc_tm;
+    gmtime_r(&now, &utc_tm);
+    long long elapsed_ms = get_program_elapsed_ms();
+    const char* state = get_system_state();
+    char msg[256];
+    snprintf(msg, sizeof(msg), "PACKET#%u Elapsed: %lld ms UTC: [%04d-%02d-%02d %02d:%02d:%02d] State: %s",
+             packet_counter, elapsed_ms,
+             utc_tm.tm_year + 1900, utc_tm.tm_mon + 1, utc_tm.tm_mday,
+             utc_tm.tm_hour, utc_tm.tm_min, utc_tm.tm_sec, state);
+    if (save_timecodes_enabled && journal_count < MAX_JOURNAL_ENTRIES) {
+        strncpy(journal[journal_count], msg, sizeof(journal[journal_count]) - 1);
+        journal[journal_count][sizeof(journal[journal_count]) - 1] = '\0';
+        journal_count++;
+    }
+    if (log_to_console) printf("%s\n", msg);
 }
 
 static void log_event(const char* msg) {
@@ -487,6 +540,7 @@ int main(int argc, char* argv[]) {
            utc_tm->tm_year + 1900, utc_tm->tm_mon + 1, utc_tm->tm_mday,
            utc_tm->tm_hour, utc_tm->tm_min, utc_tm->tm_sec);
 
+    clock_gettime(CLOCK_MONOTONIC, &program_start_mono);
     log_file = fopen("log.txt", "w");
     if (!log_file) {
         fprintf(stderr, "Cannot open log.txt for writing\n");
@@ -505,6 +559,7 @@ int main(int argc, char* argv[]) {
             printf("  -d, --debug          Включить отладочный вывод\n");
             printf("  -df, --debug-full    Расширенный отладочный вывод 4 раза/сек\n");
             printf("  -na, --no-accumulate Не суммировать маски светодиодов\n");
+            printf("  -st, --save-timecodes [файл]  Сохранить журнал пакетов в файл (по умолчанию log.txt)\n");
             printf("  -f <Гц>              Частота отправки пакетов (0 = по триггеру)\n");
             printf("  -p <мс>              Длительность горения светодиодов в мс\n");
             printf("  -c <октет>           Последний октет IP для команд (192.168.17.X)\n");
@@ -561,6 +616,13 @@ int main(int argc, char* argv[]) {
             no_accumulate = 1;
         } else if (strcmp(argv[i], "-tc") == 0 && (i + 1) < argc) {
             timecode_file = argv[++i];
+        } else if (strcmp(argv[i], "--save-timecodes") == 0 || strcmp(argv[i], "-st") == 0) {
+            save_timecodes_enabled = 1;
+            if ((i + 1) < argc && argv[i + 1][0] != '-') {
+                save_timecodes_file = argv[++i];
+            } else {
+                save_timecodes_file = "log.txt";
+            }
         } else if (strcmp(argv[i], "-cc") == 0 && (i + 1) < argc) {
             commands_file = argv[++i];
         }
@@ -782,6 +844,11 @@ int main(int argc, char* argv[]) {
             inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
 
             if (strcmp(from_ip, TRIGGER_IP) != 0) continue;
+
+            if (recvd >= 100) {
+                packet_counter++;
+                log_packet_received();
+            }
 
             update_active_timecodes();
 
