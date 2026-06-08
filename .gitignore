@@ -12,3 +12,4 @@ cpp_system/bcvm/yav_client
 cpp_system/bcvm/yav_client_arm
 linux-*
 .*
+*.o
