@@ -25,7 +25,7 @@
 #define sleep_ms(x) usleep((x) * 1000)
 #endif
 
-#define PROGRAM_VERSION "1.2.1"
+#define PROGRAM_VERSION "1.3.0"
 #define TARGET_IP "192.168.17.246"
 #define LOCAL_PORT 5000
 #define REMOTE_PORT 4000
@@ -41,6 +41,7 @@ static long long start_ms = 0;
 static volatile sig_atomic_t running = 1;
 static time_t schedule_time = 0;
 static int start_hour = -1, start_min = -1, start_sec = -1;
+static int start_delay_ms = -1;
 static char timecodes_names[256][64];
 static int32_t timecodes_offsets[256];
 static int timecode_count = 0;
@@ -83,6 +84,7 @@ static void parse_timecodes(const char* content, size_t len) {
     timecode_count = 0;
     first_offset_ms = 0;
     start_hour = -1; start_min = -1; start_sec = -1;
+    start_delay_ms = -1;
     while (p < end && timecode_count < 256) {
         const char* nl = p;
         while (nl < end && *nl != '\n' && *nl != '\r') nl++;
@@ -93,6 +95,8 @@ static void parse_timecodes(const char* content, size_t len) {
             line[line_len] = '\0';
             if (strncmp(line, "START_UTC_TIME", 14) == 0) {
                 sscanf(line, " START_UTC_TIME = %d : %d : %d", &start_hour, &start_min, &start_sec);
+            } else if (strncmp(line, "START_DELAY_MS", 14) == 0) {
+                sscanf(line, " START_DELAY_MS = %d", &start_delay_ms);
             } else if (strstr(line, "=")) {
                 char name[64];
                 int32_t offset;
@@ -214,27 +218,34 @@ int main(int argc, char* argv[]) {
     parse_timecodes(content, file_size);
     
     time_t now = time(NULL);
-    struct tm tm_now;
-#ifdef _WIN32
-    gmtime_s(&tm_now, &now);
-#else
-    gmtime_r(&now, &tm_now);
-#endif
-    if (start_hour != -1) {
-        tm_now.tm_hour = start_hour;
-        tm_now.tm_min = start_min;
-        tm_now.tm_sec = start_sec;
+    if (start_delay_ms >= 0) {
+        schedule_time = now + start_delay_ms / 1000;
+        if (start_delay_ms % 1000) schedule_time++;
+        printf("Запланирован старт через %d мс (в %02d:%02d:%02d UTC)\n",
+               start_delay_ms,
+               gmtime(&schedule_time)->tm_hour, gmtime(&schedule_time)->tm_min, gmtime(&schedule_time)->tm_sec);
     } else {
-        tm_now.tm_sec += 3;
+        struct tm tm_now;
+#ifdef _WIN32
+        gmtime_s(&tm_now, &now);
+#else
+        gmtime_r(&now, &tm_now);
+#endif
+        if (start_hour != -1) {
+            tm_now.tm_hour = start_hour;
+            tm_now.tm_min = start_min;
+            tm_now.tm_sec = start_sec;
+        } else {
+            tm_now.tm_sec += 3;
+        }
+        schedule_time = mktime(&tm_now);
+        if (schedule_time <= now) schedule_time = now + 3;
+        printf("Запланирован старт на %02d:%02d:%02d UTC (через %lld сек)\n",
+               start_hour != -1 ? start_hour : tm_now.tm_hour,
+               start_min != -1 ? start_min : tm_now.tm_min,
+               start_sec != -1 ? start_sec : tm_now.tm_sec,
+               (long long)(schedule_time - now));
     }
-    schedule_time = mktime(&tm_now);
-    if (schedule_time <= now) schedule_time = now + 3;
-    
-    printf("Запланирован старт на %02d:%02d:%02d UTC (через %lld сек)\n",
-           start_hour != -1 ? start_hour : tm_now.tm_hour,
-           start_min != -1 ? start_min : tm_now.tm_min,
-           start_sec != -1 ? start_sec : tm_now.tm_sec,
-           (long long)(schedule_time - now));
     
     add_journal_entry("ОЖИДАНИЕ_ПЕРВОГО_ТАЙМКОДА");
     
