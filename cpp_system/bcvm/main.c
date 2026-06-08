@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.5.2"
+#define PROGRAM_VERSION "1.6.0"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -120,6 +120,7 @@ static int start_hour = -1;
 static int start_min = -1;
 static int start_sec = -1;
 static int start_time_parsed = 0;
+static int start_delay_ms = -1;
 static int32_t schedule_delay_ms = 0;
 static int timecode_sending = 0;
 static int msb_set = 0;
@@ -327,6 +328,7 @@ static void parse_timecode_data(const char* data, ssize_t len) {
     timecode_count = 0;
     first_timecode_offset_ms = 0;
     start_time_parsed = 0;
+    start_delay_ms = -1;
     const char* p = data;
     const char* end = data + len;
     char line[MAX_LINE];
@@ -344,6 +346,8 @@ static void parse_timecode_data(const char* data, ssize_t len) {
                     start_hour = h; start_min = m; start_sec = s;
                     start_time_parsed = 1;
                 }
+            } else if (strncmp(line, "START_DELAY_MS", 14) == 0) {
+                sscanf(line, " START_DELAY_MS = %d", &start_delay_ms);
             } else {
                 char name[MAX_TIMECODE_NAME];
                 int32_t offset;
@@ -395,9 +399,13 @@ void load_timecodes(void) {
     if (start_time_parsed) {
         printf("Время старта из конфига: %02d:%02d:%02d UTC\n", start_hour, start_min, start_sec);
     }
+    if (start_delay_ms >= 0) {
+        printf("Задержка старта из конфига: %d мс\n", start_delay_ms);
+    }
     if (log_file) {
         fprintf(log_file, "Загружено таймкодов: %d\n", timecode_count);
         if (start_time_parsed) fprintf(log_file, "Время старта из конфига: %02d:%02d:%02d UTC\n", start_hour, start_min, start_sec);
+        if (start_delay_ms >= 0) fprintf(log_file, "Задержка старта из конфига: %d мс\n", start_delay_ms);
         fflush(log_file);
     }
     printf("\n=== Полный список таймкодов ===\n");
@@ -658,21 +666,27 @@ int main(int argc, char* argv[]) {
     }
     if (timecode_file && timecode_count > 0) {
         time_t now = time(NULL);
-        struct tm tm_now;
-        gmtime_r(&now, &tm_now);
-        if (start_time_parsed) {
-            tm_now.tm_hour = start_hour;
-            tm_now.tm_min = start_min;
-            tm_now.tm_sec = start_sec;
+        if (start_delay_ms >= 0) {
+            schedule_time = now + start_delay_ms / 1000;
+            if (start_delay_ms % 1000) schedule_time++;
+            schedule_delay_ms = start_delay_ms;
         } else {
-            tm_now.tm_sec += 10;
-        }
-        schedule_time = mktime(&tm_now);
-        if (schedule_time <= now) {
-            schedule_time = now + 10;
+            struct tm tm_now;
+            gmtime_r(&now, &tm_now);
+            if (start_time_parsed) {
+                tm_now.tm_hour = start_hour;
+                tm_now.tm_min = start_min;
+                tm_now.tm_sec = start_sec;
+            } else {
+                tm_now.tm_sec += 10;
+            }
+            schedule_time = mktime(&tm_now);
+            if (schedule_time <= now) {
+                schedule_time = now + 10;
+            }
+            schedule_delay_ms = (schedule_time - now) * 1000;
         }
         first_timecode_time = schedule_time;
-        schedule_delay_ms = (schedule_time - now) * 1000;
         scheduled_start = 1;
         countdown_mode = 1;
         last_countdown_print = 0;
@@ -988,22 +1002,31 @@ int main(int argc, char* argv[]) {
                     if (start_time_parsed) {
                         printf("Время старта: %02d:%02d:%02d UTC\n", start_hour, start_min, start_sec);
                     }
-                    time_t now2 = time(NULL);
-                    struct tm tm_now;
-                    gmtime_r(&now2, &tm_now);
-                    if (start_time_parsed) {
-                        tm_now.tm_hour = start_hour;
-                        tm_now.tm_min = start_min;
-                        tm_now.tm_sec = start_sec;
-                    } else {
-                        tm_now.tm_sec += 10;
+                    if (start_delay_ms >= 0) {
+                        printf("Задержка старта: %d мс\n", start_delay_ms);
                     }
-                    schedule_time = mktime(&tm_now);
-                    if (schedule_time <= now2) {
-                        schedule_time = now2 + 10;
+                    time_t now2 = time(NULL);
+                    if (start_delay_ms >= 0) {
+                        schedule_time = now2 + start_delay_ms / 1000;
+                        if (start_delay_ms % 1000) schedule_time++;
+                        schedule_delay_ms = start_delay_ms;
+                    } else {
+                        struct tm tm_now;
+                        gmtime_r(&now2, &tm_now);
+                        if (start_time_parsed) {
+                            tm_now.tm_hour = start_hour;
+                            tm_now.tm_min = start_min;
+                            tm_now.tm_sec = start_sec;
+                        } else {
+                            tm_now.tm_sec += 10;
+                        }
+                        schedule_time = mktime(&tm_now);
+                        if (schedule_time <= now2) {
+                            schedule_time = now2 + 10;
+                        }
+                        schedule_delay_ms = (schedule_time - now2) * 1000;
                     }
                     first_timecode_time = schedule_time;
-                    schedule_delay_ms = (schedule_time - now2) * 1000;
                     scheduled_start = 1;
                     countdown_mode = 1;
                     last_countdown_print = 0;
