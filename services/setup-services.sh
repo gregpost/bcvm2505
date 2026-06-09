@@ -1,6 +1,6 @@
 TIC_IP="192.168.17.246/24"
 IFACE="eth0"
-BIN_PATH="/home/yav"
+BIN_PATH="/home/yav_client"
 BIN_ARGS="-cc /home/commands.ini"
 GATEWAY_IP="192.168.17.230"
 
@@ -10,8 +10,8 @@ cat > /root/prepare-and-run.sh << "EOF"
 IFACE="eth0"
 IP_ADDR="192.168.17.246/24"
 GATEWAY_IP="192.168.17.230"
-BIN_PATH="/home/yav"
-BIN_ARGS="-cc /home/commands.ini"
+BIN_PATH="/home/yav_client"
+BIN_ARGS="-cc /home/commands.ini -st log2.txt"
 
 # Логируем в консоль (через echo, systemd перенаправит в journal)
 echo "$(date): Запуск prepare-and-run.sh"
