@@ -11,7 +11,7 @@
 #include <poll.h>                   // pollfd, poll, POLLIN
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.6.11"
+#define PROGRAM_VERSION "1.6.12"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -326,8 +326,8 @@ static void parse_timecode_data(const char* data, ssize_t len) {
                         name_len--;
                     }
                     strncpy(timecodes[timecode_count].name, name, MAX_TIMECODE_NAME - 1);
-                    timecodes[timecode_count].offset_ms = offset;
-                    if (timecode_count == 0) first_timecode_offset_packets = offset;
+                    timecodes[timecode_count].offset_ms = offset / 10;
+                    if (timecode_count == 0) first_timecode_offset_packets = offset / 10;
                     timecode_count++;
                 }
             }
