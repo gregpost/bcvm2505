@@ -25,7 +25,7 @@
 #define sleep_ms(x) usleep((x) * 1000)
 #endif
 
-#define PROGRAM_VERSION "1.3.0"
+#define PROGRAM_VERSION "1.4.0"
 #define TARGET_IP "192.168.17.246"
 #define LOCAL_PORT 5000
 #define REMOTE_PORT 4000
@@ -129,6 +129,23 @@ static void add_journal_entry(const char* state) {
     long long elapsed_ms = GetTickCount64() - start_ms;
 #else
     long long elapsed_ms = get_mono_ms() - start_ms;
+#endif
+    snprintf(journal[journal_count], MAX_LINE,
+             "Elapsed: %lld ms UTC: [%04d-%02d-%02d %02d:%02d:%02d] State: %s",
+             elapsed_ms,
+             utc_tm.tm_year + 1900, utc_tm.tm_mon + 1, utc_tm.tm_mday,
+             utc_tm.tm_hour, utc_tm.tm_min, utc_tm.tm_sec, state);
+    journal_count++;
+}
+
+static void add_journal_entry_ms(const char* state, long long elapsed_ms) {
+    if (!save_journal || journal_count >= MAX_JOURNAL_ENTRIES) return;
+    time_t now = time(NULL);
+    struct tm utc_tm;
+#ifdef _WIN32
+    gmtime_s(&utc_tm, &now);
+#else
+    gmtime_r(&now, &utc_tm);
 #endif
     snprintf(journal[journal_count], MAX_LINE,
              "Elapsed: %lld ms UTC: [%04d-%02d-%02d %02d:%02d:%02d] State: %s",
@@ -288,6 +305,7 @@ int main(int argc, char* argv[]) {
     
     const char* last_state = NULL;
     time_t last_console_print = 0;
+    long long last_journal_ms = -1;
     while (running) {
         time_t now_t = time(NULL);
         if (now_t < schedule_time) {
@@ -322,6 +340,27 @@ int main(int argc, char* argv[]) {
                    utc_tm.tm_hour, utc_tm.tm_min, utc_tm.tm_sec, state, elapsed_ms);
             last_state = state;
             last_console_print = now_t;
+            last_journal_ms = -1;
+        } else if (save_journal) {
+            long long current_ms = (now_t - schedule_time) * 1000LL;
+            if (last_journal_ms == -1 || current_ms > last_journal_ms) {
+                long long elapsed_abs = current_ms + first_offset_ms;
+                const char* current_state = get_state_for_elapsed((int32_t)elapsed_abs);
+                add_journal_entry_ms(current_state, elapsed_abs);
+                last_journal_ms = current_ms;
+            }
+            if (now_t != last_console_print) {
+                struct tm utc_tm;
+#ifdef _WIN32
+                gmtime_s(&utc_tm, &now_t);
+#else
+                gmtime_r(&now_t, &utc_tm);
+#endif
+                printf("[%04d-%02d-%02d %02d:%02d:%02d UTC] %s (elapsed: %d ms)\n",
+                       utc_tm.tm_year + 1900, utc_tm.tm_mon + 1, utc_tm.tm_mday,
+                       utc_tm.tm_hour, utc_tm.tm_min, utc_tm.tm_sec, state, elapsed_ms);
+                last_console_print = now_t;
+            }
         } else if (now_t != last_console_print) {
             struct tm utc_tm;
 #ifdef _WIN32
