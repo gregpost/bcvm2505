@@ -9,10 +9,9 @@
 #include <unistd.h>                 // close, usleep
 #include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf
 #include <poll.h>                   // pollfd, poll, POLLIN
-#include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.6.4"
+#define PROGRAM_VERSION "1.6.7"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -93,7 +92,7 @@ static int timecode_command_count = sizeof(timecode_commands) / sizeof(timecode_
 static volatile sig_atomic_t running = 1;
 static volatile sig_atomic_t send_enabled = 0;
 static volatile sig_atomic_t scheduled_start = 0;
-static time_t schedule_time = 0;
+static volatile sig_atomic_t timecode_triggered = 0;
 static int log_to_console = 0;
 static int no_log = 0;
 static FILE* log_file = NULL;
@@ -104,39 +103,35 @@ static int pattern_phase = 0;
 static int pattern_packet_count = 0;
 static int pattern_phase1_duration = PATTERN_PHASE1_PACKETS_DEFAULT;
 static int countdown_mode = 0;
-static time_t last_countdown_print = 0;
-static time_t last_idle_print = 0;
+static uint64_t last_countdown_print = 0;
+static uint64_t last_idle_print = 0;
 static int send_sock = -1;
 static struct sockaddr_in target_remote_addr;
+static uint64_t schedule_packet = 0;
+static uint64_t timecode_start_packet = 0;
+static uint64_t program_start_packet = 0;
 
 static struct Timecode timecodes[MAX_TIMECODES];
 static int timecode_count = 0;
 static int timecode_active = 0;
-static int32_t timecode_elapsed_ms = 0;
+static int32_t timecode_elapsed_packets = 0;
 static int current_timecode_index = -1;
 static const char* timecode_file = NULL;
 static int tc_flag = 0;
 static const char* commands_file = NULL;
-static int start_hour = -1;
-static int start_min = -1;
-static int start_sec = -1;
-static int start_time_parsed = 0;
-static int start_delay_ms = -1;
-static int32_t schedule_delay_ms = 0;
+static int64_t start_delay_packets = -1;
+static int64_t schedule_delay_packets = 0;
 static int timecode_sending = 0;
 static int msb_set = 0;
-static int first_timecode_offset_ms = 0;
-static time_t first_timecode_time = 0;
-static time_t timecode_start_time = 0;
-static struct timespec timecode_start_mono;
-static struct timespec program_start_mono;
-static struct timespec journal_start_mono;
+static int64_t first_timecode_offset_packets = 0;
+static uint64_t first_timecode_packet = 0;
+static uint64_t journal_start_packet = 0;
 static uint32_t packet_counter = 0;
 #define MAX_JOURNAL_ENTRIES 1000000
 static char journal[MAX_JOURNAL_ENTRIES][256];
 static int journal_count = 0;
 static int cmd_sent_counter = 0;
-static int command_duration_ms = COMMAND_DURATION_MS_DEFAULT;
+static int command_duration_packets = COMMAND_DURATION_MS_DEFAULT / 10;
 static int debug_mode = 0;
 static int debug_full = 0;
 static int save_timecodes_enabled = 0;
@@ -145,13 +140,13 @@ static int no_accumulate = 0;
 #define MAX_ACTIVE_TIMECODES 64
 static struct {
     const char* name;
-    int32_t lifetime_ms;
+    int32_t lifetime_packets;
     uint8_t byte7;
 } active_timecodes[MAX_ACTIVE_TIMECODES];
 static int active_timecode_count = 0;
-static time_t last_debug_print = 0;
-static time_t last_active_debug_print = 0;
-static time_t last_debug_byte7_print = 0;
+static uint64_t last_debug_print = 0;
+static uint64_t last_active_debug_print = 0;
+static int last_debug_byte7_tick = 0;
 static int test_mode = 0;
 static int test_byte7_toggle = 0;
 static uint32_t test_packet_counter = 0;
@@ -218,10 +213,8 @@ static inline void log_bytes(FILE* out, uint16_t size, const uint8_t* data) {
     fflush(out);
 }
 
-static long long get_program_elapsed_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (ts.tv_sec - program_start_mono.tv_sec) * 1000LL + (ts.tv_nsec - program_start_mono.tv_nsec) / 1000000;
+static uint64_t get_packet_time(void) {
+    return packet_counter;
 }
 
 static const char* get_system_state(void) {
@@ -236,18 +229,11 @@ static const char* get_system_state(void) {
 }
 
 static void log_packet_received(void) {
-    time_t now = time(NULL);
-    struct tm utc_tm;
-    gmtime_r(&now, &utc_tm);
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    long long elapsed_ms = (ts.tv_sec - journal_start_mono.tv_sec) * 1000LL + (ts.tv_nsec - journal_start_mono.tv_nsec) / 1000000;
+    uint64_t elapsed_packets = packet_counter - journal_start_packet;
     const char* state = get_system_state();
     char msg[256];
-    snprintf(msg, sizeof(msg), "PACKET#%u Elapsed: %lld ms UTC: [%04d-%02d-%02d %02d:%02d:%02d] State: %s",
-             packet_counter, elapsed_ms,
-             utc_tm.tm_year + 1900, utc_tm.tm_mon + 1, utc_tm.tm_mday,
-             utc_tm.tm_hour, utc_tm.tm_min, utc_tm.tm_sec, state);
+    snprintf(msg, sizeof(msg), "PACKET#%u Elapsed: %llu packets (%llu ms) State: %s",
+             packet_counter, elapsed_packets, elapsed_packets * 10, state);
     if (save_timecodes_enabled && journal_count < MAX_JOURNAL_ENTRIES) {
         strncpy(journal[journal_count], msg, sizeof(journal[journal_count]) - 1);
         journal[journal_count][sizeof(journal[journal_count]) - 1] = '\0';
@@ -257,69 +243,54 @@ static void log_packet_received(void) {
 }
 
 static void log_event(const char* msg) {
-    time_t now = time(NULL);
-    struct tm utc_tm;
-    gmtime_r(&now, &utc_tm);
-    fprintf(log_file, "[%04d-%02d-%02d %02d:%02d:%02d UTC] %s\n",
-            utc_tm.tm_year + 1900, utc_tm.tm_mon + 1, utc_tm.tm_mday,
-            utc_tm.tm_hour, utc_tm.tm_min, utc_tm.tm_sec, msg);
+    fprintf(log_file, "[PACKET#%u] %s\n", packet_counter, msg);
     fflush(log_file);
-    printf("[%04d-%02d-%02d %02d:%02d:%02d UTC] %s\n",
-           utc_tm.tm_year + 1900, utc_tm.tm_mon + 1, utc_tm.tm_mday,
-           utc_tm.tm_hour, utc_tm.tm_min, utc_tm.tm_sec, msg);
+    printf("[PACKET#%u] %s\n", packet_counter, msg);
 }
 
-static void print_countdown(time_t first_tc_time, int32_t ms_to_first) {
-    time_t now = time(NULL);
-    time_t diff = first_tc_time - now;
-    struct tm utc_now;
-    gmtime_r(&now, &utc_now);
-    struct tm utc_tc;
-    gmtime_r(&first_tc_time, &utc_tc);
-    printf("[%04d-%02d-%02d %02d:%02d:%02d UTC] До первого таймкода: %ld.%03d сек | Первый таймкод UTC: %04d-%02d-%02d %02d:%02d:%02d\n",
-           utc_now.tm_year + 1900, utc_now.tm_mon + 1, utc_now.tm_mday,
-           utc_now.tm_hour, utc_now.tm_min, utc_now.tm_sec,
-           (long)diff, abs(ms_to_first) % 1000,
-           utc_tc.tm_year + 1900, utc_tc.tm_mon + 1, utc_tc.tm_mday,
-           utc_tc.tm_hour, utc_tc.tm_min, utc_tc.tm_sec);
+static void print_countdown(void) {
+    int64_t diff_packets = first_timecode_packet - packet_counter;
+    printf("[PACKET#%u] До первого таймкода: %lld пакетов (%lld.%03lld сек) | Первый таймкод на пакете: %llu\n",
+           packet_counter, diff_packets, diff_packets / 100, (diff_packets % 100) * 10,
+           first_timecode_packet);
 }
 
 static uint8_t get_timecode_byte7(const char* name);
 
 static const struct Timecode default_timecodes[] = {
-    {"TIMECODE_1", -5000},
-    {"TIMECODE_2", -4000},
-    {"TIMECODE_3", -3000},
-    {"TIMECODE_4", -2000},
-    {"TIMECODE_5", -1000},
+    {"TIMECODE_1", -500},
+    {"TIMECODE_2", -400},
+    {"TIMECODE_3", -300},
+    {"TIMECODE_4", -200},
+    {"TIMECODE_5", -100},
     {"TIMECODE_6", 0},
-    {"TIMECODE_7", 1000},
-    {"TIMECODE_8", 2000},
-    {"TIMECODE_9", 3000},
-    {"TIMECODE_10", 4000},
-    {"TIMECODE_11", 5000},
-    {"TIMECODE_12", 6000},
-    {"TIMECODE_13", 7000},
-    {"TIMECODE_14", 8000},
-    {"TIMECODE_15", 9000},
-    {"TIMECODE_16", 10000},
-    {"TIMECODE_17", 11000},
-    {"TIMECODE_18", 12000},
-    {"TIMECODE_19", 13000},
-    {"TIMECODE_20", 14000},
-    {"TIMECODE_21", 15000},
-    {"TIMECODE_22", 16000},
-    {"TIMECODE_23", 17000},
-    {"TIMECODE_24", 18000},
-    {"TIMECODE_25", 19000},
-    {"TIMECODE_26", 20000},
-    {"TIMECODE_27", 21000},
-    {"TIMECODE_28", 22000},
-    {"TIMECODE_29", 23000},
-    {"TIMECODE_30", 24000},
-    {"TIMECODE_31", 25000},
-    {"TIMECODE_32", 26000},
-    {"TIMECODE_33", 27000}
+    {"TIMECODE_7", 100},
+    {"TIMECODE_8", 200},
+    {"TIMECODE_9", 300},
+    {"TIMECODE_10", 400},
+    {"TIMECODE_11", 500},
+    {"TIMECODE_12", 600},
+    {"TIMECODE_13", 700},
+    {"TIMECODE_14", 800},
+    {"TIMECODE_15", 900},
+    {"TIMECODE_16", 1000},
+    {"TIMECODE_17", 1100},
+    {"TIMECODE_18", 1200},
+    {"TIMECODE_19", 1300},
+    {"TIMECODE_20", 1400},
+    {"TIMECODE_21", 1500},
+    {"TIMECODE_22", 1600},
+    {"TIMECODE_23", 1700},
+    {"TIMECODE_24", 1800},
+    {"TIMECODE_25", 1900},
+    {"TIMECODE_26", 2000},
+    {"TIMECODE_27", 2100},
+    {"TIMECODE_28", 2200},
+    {"TIMECODE_29", 2300},
+    {"TIMECODE_30", 2400},
+    {"TIMECODE_31", 2500},
+    {"TIMECODE_32", 2600},
+    {"TIMECODE_33", 2700}
 };
 static const int default_timecode_count = sizeof(default_timecodes) / sizeof(default_timecodes[0]);
 
@@ -328,9 +299,8 @@ static void parse_timecode_data(const char* data, ssize_t len);
 
 static void parse_timecode_data(const char* data, ssize_t len) {
     timecode_count = 0;
-    first_timecode_offset_ms = 0;
-    start_time_parsed = 0;
-    start_delay_ms = -1;
+    first_timecode_offset_packets = 0;
+    start_delay_packets = -1;
     const char* p = data;
     const char* end = data + len;
     char line[MAX_LINE];
@@ -342,14 +312,8 @@ static void parse_timecode_data(const char* data, ssize_t len) {
         if (line_len > 0) {
             memcpy(line, p, line_len);
             line[line_len] = '\0';
-            if (strncmp(line, "START_UTC_TIME", 14) == 0) {
-                int h = -1, m = -1, s = -1;
-                if (sscanf(line, " START_UTC_TIME = %d : %d : %d", &h, &m, &s) == 3) {
-                    start_hour = h; start_min = m; start_sec = s;
-                    start_time_parsed = 1;
-                }
-            } else if (strncmp(line, "START_DELAY_MS", 14) == 0) {
-                sscanf(line, " START_DELAY_MS = %d", &start_delay_ms);
+            if (strncmp(line, "START_DELAY_PACKETS", 20) == 0) {
+                sscanf(line, " START_DELAY_PACKETS = %lld", &start_delay_packets);
             } else {
                 char name[MAX_TIMECODE_NAME];
                 int32_t offset;
@@ -361,7 +325,7 @@ static void parse_timecode_data(const char* data, ssize_t len) {
                     }
                     strncpy(timecodes[timecode_count].name, name, MAX_TIMECODE_NAME - 1);
                     timecodes[timecode_count].offset_ms = offset;
-                    if (timecode_count == 0) first_timecode_offset_ms = offset;
+                    if (timecode_count == 0) first_timecode_offset_packets = offset;
                     timecode_count++;
                 }
             }
@@ -423,44 +387,39 @@ void load_timecodes(void) {
     }
 
     printf("Загружено таймкодов: %d\n", timecode_count);
-    if (start_time_parsed) {
-        printf("Время старта из конфига: %02d:%02d:%02d UTC\n", start_hour, start_min, start_sec);
-    }
-    if (start_delay_ms >= 0) {
-        printf("Задержка старта из конфига: %d мс\n", start_delay_ms);
+    if (start_delay_packets >= 0) {
+        printf("Задержка старта из конфига: %lld пакетов (%lld мс)\n", start_delay_packets, start_delay_packets * 10);
     }
     if (log_file) {
         fprintf(log_file, "Загружено таймкодов: %d\n", timecode_count);
-        if (start_time_parsed) fprintf(log_file, "Время старта из конфига: %02d:%02d:%02d UTC\n", start_hour, start_min, start_sec);
-        if (start_delay_ms >= 0) fprintf(log_file, "Задержка старта из конфига: %d мс\n", start_delay_ms);
+        if (start_delay_packets >= 0) fprintf(log_file, "Задержка старта из конфига: %lld пакетов (%lld мс)\n", start_delay_packets, start_delay_packets * 10);
         fflush(log_file);
     }
     printf("\n=== Полный список таймкодов ===\n");
     if (log_file) fprintf(log_file, "\n=== Полный список таймкодов ===\n");
     for (int i = 0; i < timecode_count; i++) {
-        int32_t ms = timecodes[i].offset_ms;
-        printf("  %2d. %s | %d мс (%d.%03d сек)\n", i + 1, timecodes[i].name, ms, ms / 1000, abs(ms) % 1000);
-        if (log_file) fprintf(log_file, "  %2d. %s | %d мс (%d.%03d сек)\n", i + 1, timecodes[i].name, ms, ms / 1000, abs(ms) % 1000);
+        int32_t packets = timecodes[i].offset_ms;
+        printf("  %2d. %s | %d пакетов (%d.%03d сек)\n", i + 1, timecodes[i].name, packets, packets / 100, abs(packets) % 100 * 10);
+        if (log_file) fprintf(log_file, "  %2d. %s | %d пакетов (%d.%03d сек)\n", i + 1, timecodes[i].name, packets, packets / 100, abs(packets) % 100 * 10);
     }
 
     if (timecode_count > 0) {
-        int32_t ms = timecodes[0].offset_ms;
-        printf("Стартовый таймкод: %s | таймкод: %d мс (%d.%03d сек)\n",
-               timecodes[0].name, ms, ms / 1000, abs(ms) % 1000);
-        fprintf(log_file, "Стартовый таймкод: %s | таймкод: %d мс (%d.%03d сек)\n",
-                timecodes[0].name, ms, ms / 1000, abs(ms) % 1000);
+        int32_t packets = timecodes[0].offset_ms;
+        printf("Стартовый таймкод: %s | таймкод: %d пакетов (%d.%03d сек)\n",
+               timecodes[0].name, packets, packets / 100, abs(packets) % 100 * 10);
+        fprintf(log_file, "Стартовый таймкод: %s | таймкод: %d пакетов (%d.%03d сек)\n",
+                timecodes[0].name, packets, packets / 100, abs(packets) % 100 * 10);
     }
 
-    // выводим только команды, найденные в контейнере
     int found_commands = 0;
     for (int i = 0; i < timecode_count; i++) {
         uint8_t byte7 = get_timecode_byte7(timecodes[i].name);
         if (byte7 != 0) {
-            int32_t ms = timecodes[i].offset_ms;
-            printf("Команда: %s | таймкод: %d мс (%d.%03d сек)\n",
-                   timecodes[i].name, ms, ms / 1000, abs(ms) % 1000);
-            fprintf(log_file, "Команда: %s | таймкод: %d мс (%d.%03d сек)\n",
-                    timecodes[i].name, ms, ms / 1000, abs(ms) % 1000);
+            int32_t packets = timecodes[i].offset_ms;
+            printf("Команда: %s | таймкод: %d пакетов (%d.%03d сек)\n",
+                   timecodes[i].name, packets, packets / 100, abs(packets) % 100 * 10);
+            fprintf(log_file, "Команда: %s | таймкод: %d пакетов (%d.%03d сек)\n",
+                    timecodes[i].name, packets, packets / 100, abs(packets) % 100 * 10);
             found_commands = 1;
         }
     }
@@ -516,11 +475,11 @@ static void load_commands_from_file(const char* filename) {
     printf("Загружено команд из файла: %d\n", count);
 }
 
-static void process_timecodes(int32_t elapsed_ms) {
+static void process_timecodes(int32_t elapsed_packets) {
     int found = -1;
     for (int i = 0; i < timecode_count; i++) {
-        if (elapsed_ms >= timecodes[i].offset_ms) {
-            if (i + 1 >= timecode_count || elapsed_ms < timecodes[i + 1].offset_ms) {
+        if (elapsed_packets >= timecodes[i].offset_ms) {
+            if (i + 1 >= timecode_count || elapsed_packets < timecodes[i + 1].offset_ms) {
                 found = i; break;
             }
         } else {
@@ -533,20 +492,20 @@ static void process_timecodes(int32_t elapsed_ms) {
             char msg[128];
             uint8_t byte7 = get_timecode_byte7(timecodes[current_timecode_index].name);
             if (byte7 != 0) {
-                snprintf(msg, sizeof(msg), "Таймкод: %s (%d ms) | байт7: 0x%02X", timecodes[current_timecode_index].name, timecodes[current_timecode_index].offset_ms, byte7);
+                snprintf(msg, sizeof(msg), "Таймкод: %s (%d packets) | байт7: 0x%02X", timecodes[current_timecode_index].name, timecodes[current_timecode_index].offset_ms, byte7);
                 if (active_timecode_count < MAX_ACTIVE_TIMECODES) {
                     active_timecodes[active_timecode_count].name = timecodes[current_timecode_index].name;
-                    active_timecodes[active_timecode_count].lifetime_ms = command_duration_ms;
+                    active_timecodes[active_timecode_count].lifetime_packets = command_duration_packets;
                     active_timecodes[active_timecode_count].byte7 = byte7;
                     active_timecode_count++;
                     if (debug_mode) {
-                        printf("[DEBUG] ADD timecode: %s byte7=0x%02X lifetime=%d ms, active_count=%d, new_mask=0x%02X\n",
-                               timecodes[current_timecode_index].name, byte7, command_duration_ms,
+                        printf("[DEBUG] ADD timecode: %s byte7=0x%02X lifetime=%d packets, active_count=%d, new_mask=0x%02X\n",
+                               timecodes[current_timecode_index].name, byte7, command_duration_packets,
                                active_timecode_count, calc_active_byte7());
                     }
                 }
             } else {
-                snprintf(msg, sizeof(msg), "Таймкод: %s (%d ms) | команды нет", timecodes[current_timecode_index].name, timecodes[current_timecode_index].offset_ms);
+                snprintf(msg, sizeof(msg), "Таймкод: %s (%d packets) | команды нет", timecodes[current_timecode_index].name, timecodes[current_timecode_index].offset_ms);
             }
             log_event(msg);
             timecode_sending = (byte7 != 0) ? 1 : 0;
@@ -554,7 +513,7 @@ static void process_timecodes(int32_t elapsed_ms) {
                 log_event("Старт");
                 if (active_timecode_count < MAX_ACTIVE_TIMECODES) {
                     active_timecodes[active_timecode_count].name = "START_BIT7";
-                    active_timecodes[active_timecode_count].lifetime_ms = 0x7FFFFFFF;
+                    active_timecodes[active_timecode_count].lifetime_packets = 0x7FFFFFFF;
                     active_timecodes[active_timecode_count].byte7 = 0x80;
                     active_timecode_count++;
                 }
@@ -566,8 +525,8 @@ static void process_timecodes(int32_t elapsed_ms) {
 static void update_active_timecodes(void) {
     int new_count = 0;
     for (int i = 0; i < active_timecode_count; i++) {
-        active_timecodes[i].lifetime_ms -= 10;
-        if (active_timecodes[i].lifetime_ms > 0) {
+        active_timecodes[i].lifetime_packets--;
+        if (active_timecodes[i].lifetime_packets > 0) {
             active_timecodes[new_count++] = active_timecodes[i];
         } else if (debug_mode) {
             printf("[DEBUG] EXPIRED timecode: %s, new_mask=0x%02X\n",
@@ -590,20 +549,14 @@ int main(int argc, char* argv[]) {
 
     printf("yav_client v%s\n", PROGRAM_VERSION);
 
-    time_t startup_time = time(NULL);
-    struct tm* utc_tm = gmtime(&startup_time);
-    printf("Startup UTC: %04d-%02d-%02d %02d:%02d:%02d\n",
-           utc_tm->tm_year + 1900, utc_tm->tm_mon + 1, utc_tm->tm_mday,
-           utc_tm->tm_hour, utc_tm->tm_min, utc_tm->tm_sec);
-
-    clock_gettime(CLOCK_MONOTONIC, &program_start_mono);
-    clock_gettime(CLOCK_MONOTONIC, &journal_start_mono);
+    program_start_packet = 0;
+    journal_start_packet = 0;
     log_file = fopen("log.txt", "w");
     if (!log_file) {
         fprintf(stderr, "Cannot open log.txt for writing\n");
         return 1;
     }
-    setvbuf(log_file, NULL, _IONBF, 0);
+    setvbuf(log_file, NULL, _IONBF, 0);213
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
@@ -614,11 +567,11 @@ int main(int argc, char* argv[]) {
             printf("  -l, --log-console    Дублировать логи в консоль\n");
             printf("  -n, --no-log         Отключить логирование пакетов\n");
             printf("  -d, --debug          Включить отладочный вывод\n");
-            printf("  -df, --debug-full    Расширенный отладочный вывод 4 раза/сек\n");
+            printf("  -df, --debug-full    Расширенный отладочный вывод (каждые 4 пакета)\n");
             printf("  -na, --no-accumulate Не суммировать маски светодиодов\n");
             printf("  -st, --save-timecodes [файл]  Сохранить журнал пакетов в файл (по умолчанию log.txt)\n");
             printf("  -f <Гц>              Частота отправки пакетов (0 = по триггеру)\n");
-            printf("  -p <мс>              Длительность горения светодиодов в мс\n");
+            printf("  -p <пакетов>          Длительность горения светодиодов в пакетах\n");
             printf("  -c <октет>           Последний октет IP для команд (192.168.17.X)\n");
             printf("  -i                   Немедленный старт по команде\n");
             printf("  -s                   Включить отправку при старте\n");
@@ -640,10 +593,10 @@ int main(int argc, char* argv[]) {
                 freq_interval_us = 1000000 / freq_hz;
             }
         } else if (strcmp(argv[i], "-p") == 0 && (i + 1) < argc) {
-            int dur_ms = 0;
-            sscanf(argv[++i], "%d", &dur_ms);
-            if (dur_ms > 0) {
-                command_duration_ms = dur_ms;
+            int dur_packets = 0;
+            sscanf(argv[++i], "%d", &dur_packets);
+            if (dur_packets > 0) {
+                command_duration_packets = dur_packets;
             }
         } else if (strcmp(argv[i], "-c") == 0 && (i + 1) < argc) {
             char ip_str[16];
@@ -659,9 +612,8 @@ int main(int argc, char* argv[]) {
         } else if (strcmp(argv[i], "-s") == 0) {
             send_enabled = 1;
             timecode_active = 1;
-            timecode_start_time = time(NULL);
-            clock_gettime(CLOCK_MONOTONIC, &timecode_start_mono);
-            timecode_elapsed_ms = first_timecode_offset_ms;
+            timecode_start_packet = packet_counter;
+            timecode_elapsed_packets = first_timecode_offset_packets;
             current_timecode_index = -1;
             active_timecode_count = 0;
         } else if (strcmp(argv[i], "--debug") == 0 || strcmp(argv[i], "-d") == 0) {
@@ -693,36 +645,21 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     if (tc_flag && timecode_count > 0) {
-        time_t now = time(NULL);
-        if (start_delay_ms >= 0) {
-            schedule_time = now + start_delay_ms / 1000;
-            if (start_delay_ms % 1000) schedule_time++;
-            schedule_delay_ms = start_delay_ms;
+        if (start_delay_packets >= 0) {
+            schedule_packet = packet_counter + start_delay_packets;
+            schedule_delay_packets = start_delay_packets;
         } else {
-            struct tm tm_now;
-            gmtime_r(&now, &tm_now);
-            if (start_time_parsed) {
-                tm_now.tm_hour = start_hour;
-                tm_now.tm_min = start_min;
-                tm_now.tm_sec = start_sec;
-            } else {
-                tm_now.tm_sec += 10;
-            }
-            schedule_time = mktime(&tm_now);
-            if (schedule_time <= now) {
-                schedule_time = now + 10;
-            }
-            schedule_delay_ms = (schedule_time - now) * 1000;
+            schedule_packet = packet_counter + 1000;
+            schedule_delay_packets = 1000;
         }
-        first_timecode_time = schedule_time;
+        first_timecode_packet = schedule_packet;
         scheduled_start = 1;
         countdown_mode = 1;
         last_countdown_print = 0;
         send_enabled = 0;
         timecode_active = 0;
-        printf("Запланирован старт на %02d:%02d:%02d UTC (через %ld сек)\n",
-               gmtime(&schedule_time)->tm_hour, gmtime(&schedule_time)->tm_min, gmtime(&schedule_time)->tm_sec,
-               schedule_time - now);
+        printf("Запланирован старт на пакете %llu (через %lld пакетов)\n",
+               schedule_packet, schedule_packet - packet_counter);
     }
 
     int recv_sock = socket(AF_INET, SOCK_DGRAM, 0);
@@ -830,71 +767,61 @@ int main(int argc, char* argv[]) {
     int has_last_pkt = 0;
 
     while (running) {
-        time_t now = time(NULL);
-        if (scheduled_start && now >= schedule_time) {
+        if (scheduled_start && packet_counter >= schedule_packet) {
             send_enabled = 1;
             scheduled_start = 0;
             countdown_mode = 0;
             pattern_phase = 0;
             pattern_packet_count = 0;
             timecode_active = 1;
-            timecode_start_time = now;
-            clock_gettime(CLOCK_MONOTONIC, &timecode_start_mono);
-            timecode_elapsed_ms = first_timecode_offset_ms;
+            timecode_start_packet = packet_counter;
+            timecode_elapsed_packets = first_timecode_offset_packets;
             current_timecode_index = -1;
             msb_set = 0;
             active_timecode_count = 0;
         }
 
-        if (!send_enabled && !scheduled_start && !countdown_mode && (now - last_idle_print) >= 1) {
-            struct tm utc_tm;
-            gmtime_r(&now, &utc_tm);
+        if (!send_enabled && !scheduled_start && !countdown_mode && (packet_counter - last_idle_print) >= 100) {
             if (timecode_count > 0) {
-                int32_t ms_to_first = first_timecode_offset_ms;
-                printf("[%04d-%02d-%02d %02d:%02d:%02d UTC] Ожидание команды | до первого таймкода: %d.%03d сек (%d мс)\n",
-                       utc_tm.tm_year + 1900, utc_tm.tm_mon + 1, utc_tm.tm_mday,
-                       utc_tm.tm_hour, utc_tm.tm_min, utc_tm.tm_sec,
-                       ms_to_first / 1000, abs(ms_to_first) % 1000, ms_to_first);
+                int32_t packets_to_first = first_timecode_offset_packets;
+                printf("[PACKET#%u] Ожидание команды | до первого таймкода: %d.%03d сек (%d пакетов)\n",
+                       packet_counter,
+                       packets_to_first / 100, abs(packets_to_first) % 100 * 10, packets_to_first);
             } else {
-                printf("[%04d-%02d-%02d %02d:%02d:%02d UTC] Ожидание команды\n",
-                       utc_tm.tm_year + 1900, utc_tm.tm_mon + 1, utc_tm.tm_mday,
-                       utc_tm.tm_hour, utc_tm.tm_min, utc_tm.tm_sec);
+                printf("[PACKET#%u] Ожидание команды\n", packet_counter);
             }
-            last_idle_print = now;
+            last_idle_print = packet_counter;
         }
 
-        if (countdown_mode && (now - last_countdown_print) >= 1) {
-            int32_t ms_to_first = first_timecode_offset_ms - schedule_delay_ms;
-            print_countdown(first_timecode_time, ms_to_first);
-            last_countdown_print = now;
+        if (countdown_mode && (packet_counter - last_countdown_print) >= 100) {
+            print_countdown();
+            last_countdown_print = packet_counter;
         }
 
         int ret = poll(fds, nfds, (countdown_mode || (!send_enabled && !scheduled_start)) ? 100 : 0);
         if (ret < 0) continue;
 
         if (timecode_active) {
-            if (debug_mode && (now - last_debug_print) >= 1) {
-                printf("[DEBUG] elapsed_ms=%d, index=%d", timecode_elapsed_ms, current_timecode_index);
+            if (debug_mode && (packet_counter - last_debug_print) >= 100) {
+                printf("[DEBUG] elapsed_packets=%d, index=%d", timecode_elapsed_packets, current_timecode_index);
                 if (current_timecode_index >= 0) {
-                    printf(", tc=%s (%d ms)", timecodes[current_timecode_index].name, timecodes[current_timecode_index].offset_ms);
+                    printf(", tc=%s (%d packets)", timecodes[current_timecode_index].name, timecodes[current_timecode_index].offset_ms);
                 }
                 printf("\n");
-                last_debug_print = now;
+                last_debug_print = packet_counter;
             }
             if (debug_full) {
-                struct timespec ts;
-                clock_gettime(CLOCK_MONOTONIC, &ts);
-                int tick = ts.tv_nsec / 250000000;
-                if (tick != last_debug_byte7_print) {
-                    int32_t elapsed = first_timecode_offset_ms + (int32_t)(ts.tv_sec - timecode_start_mono.tv_sec) * 1000 + (ts.tv_nsec - timecode_start_mono.tv_nsec) / 1000000;
-                    printf("[DEBUG-FULL] t=%ld.%03ld elapsed=%d ms byte7=0x%02X, count=%d",
-                           ts.tv_sec, ts.tv_nsec / 1000000, elapsed,
+                int tick = packet_counter % 4;
+                if (tick != last_debug_byte7_tick) {
+                    int32_t elapsed = first_timecode_offset_packets + (int32_t)(packet_counter - timecode_start_packet);
+                    printf("[DEBUG-FULL] packet=%u elapsed=%d packets byte7=0x%02X, count=%d",
+                           packet_counter, elapsed,
                            calc_active_byte7(), active_timecode_count);
                     for (int ai = 0; ai < active_timecode_count; ai++) {
-                        printf(" | %s:0x%02X:%dms", active_timecodes[ai].name, active_timecodes[ai].byte7, active_timecodes[ai].lifetime_ms);
+                        printf(" | %s:0x%02X:%dpackets", active_timecodes[ai].name, active_timecodes[ai].byte7, active_timecodes[ai].lifetime_packets);
                     }
                     printf("\n");
-                    last_debug_byte7_print = tick;
+                    last_debug_byte7_tick = tick;
                 }
             }
         }
@@ -917,20 +844,18 @@ int main(int argc, char* argv[]) {
             update_active_timecodes();
 
             if (timecode_active) {
-                struct timespec ts;
-                clock_gettime(CLOCK_MONOTONIC, &ts);
-                int32_t elapsed = first_timecode_offset_ms + (int32_t)(ts.tv_sec - timecode_start_mono.tv_sec) * 1000 + (ts.tv_nsec - timecode_start_mono.tv_nsec) / 1000000;
+                int32_t elapsed = first_timecode_offset_packets + (int32_t)(packet_counter - timecode_start_packet);
                 process_timecodes(elapsed);
             }
 
-            if (debug_mode && (now - last_active_debug_print) >= 1) {
+            if (debug_mode && (packet_counter - last_active_debug_print) >= 100) {
                 printf("[DEBUG] === Active timecodes (%d) ===\n", active_timecode_count);
                 for (int ai = 0; ai < active_timecode_count; ai++) {
-                    printf("[DEBUG]   %d: %s byte7=0x%02X lifetime=%d ms\n",
-                           ai, active_timecodes[ai].name, active_timecodes[ai].byte7, active_timecodes[ai].lifetime_ms);
+                    printf("[DEBUG]   %d: %s byte7=0x%02X lifetime=%d packets\n",
+                           ai, active_timecodes[ai].name, active_timecodes[ai].byte7, active_timecodes[ai].lifetime_packets);
                 }
                 printf("[DEBUG] calc_active_byte7=0x%02X\n", calc_active_byte7());
-                last_active_debug_print = now;
+                last_active_debug_print = packet_counter;
             }
 
             if (test_mode) {
@@ -959,7 +884,7 @@ int main(int argc, char* argv[]) {
                     byte7_value = test_byte7_toggle ? 1 : 0;
                 } else {
                     byte7_value = calc_active_byte7();
-                    if (timecode_active && timecode_elapsed_ms >= 0) {
+                    if (timecode_active && timecode_elapsed_packets >= 0) {
                         msb_set = 1;
                     }
                 }
@@ -967,11 +892,9 @@ int main(int argc, char* argv[]) {
                 fill_response_packet(&last_response_pkt, trigger_tact, byte7_value);
                 has_last_pkt = 1;
                 if (debug_full) {
-                    struct timespec ts_send;
-                    clock_gettime(CLOCK_MONOTONIC, &ts_send);
-                    int32_t elapsed = first_timecode_offset_ms + (int32_t)(ts_send.tv_sec - timecode_start_mono.tv_sec) * 1000 + (ts_send.tv_nsec - timecode_start_mono.tv_nsec) / 1000000;
-                    printf("[DEBUG-FULL] SEND byte7=0x%02X at %ld.%03ld elapsed=%d ms\n",
-                           byte7_value, ts_send.tv_sec, ts_send.tv_nsec / 1000000, elapsed);
+                    int32_t elapsed = first_timecode_offset_packets + (int32_t)(packet_counter - timecode_start_packet);
+                    printf("[DEBUG-FULL] SEND byte7=0x%02X at packet %u elapsed=%d packets\n",
+                           byte7_value, packet_counter, elapsed);
                 }
 
                 if (freq_interval_us == 0) {
@@ -985,16 +908,12 @@ int main(int argc, char* argv[]) {
         }
 
         if (send_enabled && freq_interval_us > 0 && has_last_pkt) {
-            time_t dup_start = time(NULL);
-            while (time(NULL) - dup_start < 1) {
-                sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
-                       (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
+            sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
+                   (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
 
             log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
             if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
 
-                usleep(freq_interval_us);
-            }
             has_last_pkt = 0;
         }
 
@@ -1025,36 +944,19 @@ int main(int argc, char* argv[]) {
                 printf("\n=== Конец файла ===\n\n");
                 parse_timecode_data((const char*)buffer, recvd);
                 if (timecode_count > 0) {
-                    clock_gettime(CLOCK_MONOTONIC, &journal_start_mono);
+                    journal_start_packet = packet_counter;
                     printf("Принято таймкодов по UDP: %d\n", timecode_count);
-                    if (start_time_parsed) {
-                        printf("Время старта: %02d:%02d:%02d UTC\n", start_hour, start_min, start_sec);
+                    if (start_delay_packets >= 0) {
+                        printf("Задержка старта: %lld пакетов (%lld мс)\n", start_delay_packets, start_delay_packets * 10);
                     }
-                    if (start_delay_ms >= 0) {
-                        printf("Задержка старта: %d мс\n", start_delay_ms);
-                    }
-                    time_t now2 = time(NULL);
-                    if (start_delay_ms >= 0) {
-                        schedule_time = now2 + start_delay_ms / 1000;
-                        if (start_delay_ms % 1000) schedule_time++;
-                        schedule_delay_ms = start_delay_ms;
+                    if (start_delay_packets >= 0) {
+                        schedule_packet = packet_counter + start_delay_packets;
+                        schedule_delay_packets = start_delay_packets;
                     } else {
-                        struct tm tm_now;
-                        gmtime_r(&now2, &tm_now);
-                        if (start_time_parsed) {
-                            tm_now.tm_hour = start_hour;
-                            tm_now.tm_min = start_min;
-                            tm_now.tm_sec = start_sec;
-                        } else {
-                            tm_now.tm_sec += 10;
-                        }
-                        schedule_time = mktime(&tm_now);
-                        if (schedule_time <= now2) {
-                            schedule_time = now2 + 10;
-                        }
-                        schedule_delay_ms = (schedule_time - now2) * 1000;
+                        schedule_packet = packet_counter + 1000;
+                        schedule_delay_packets = 1000;
                     }
-                    first_timecode_time = schedule_time;
+                    first_timecode_packet = schedule_packet;
                     scheduled_start = 1;
                     countdown_mode = 1;
                     last_countdown_print = 0;
@@ -1063,9 +965,8 @@ int main(int argc, char* argv[]) {
                     msb_set = 0;
                     active_timecode_count = 0;
                     has_last_pkt = 0;
-                    printf("Запланирован старт на %02d:%02d:%02d UTC (через %ld сек)\n",
-                           gmtime(&schedule_time)->tm_hour, gmtime(&schedule_time)->tm_min, gmtime(&schedule_time)->tm_sec,
-                           schedule_time - now2);
+                    printf("Запланирован старт на пакете %llu (через %lld пакетов)\n",
+                           schedule_packet, schedule_packet - packet_counter);
                 }
             }
         }
