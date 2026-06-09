@@ -11,7 +11,7 @@
 #include <poll.h>                   // pollfd, poll, POLLIN
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.6.8"
+#define PROGRAM_VERSION "1.6.11"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -388,46 +388,48 @@ void load_timecodes(void) {
         timecode_count = 0;
     }
 
-    printf("Загружено таймкодов: %d\n", timecode_count);
+    if (timecode_count > 0 || tc_flag) {
+        printf("Загружено таймкодов: %d\n", timecode_count);
+        if (log_file) {
+            fprintf(log_file, "Загружено таймкодов: %d\n", timecode_count);
+            fflush(log_file);
+        }
+    }
     if (start_delay_packets >= 0) {
         printf("Задержка старта из конфига: %lld пакетов (%lld мс)\n", start_delay_packets, start_delay_packets * 10);
+        if (log_file) fprintf(log_file, "Задержка старта из конфига: %lld пакетов (%lld мс)\n", start_delay_packets, start_delay_packets * 10);
     }
-    if (log_file) {
-        fprintf(log_file, "Загружено таймкодов: %d\n", timecode_count);
-        if (start_delay_packets >= 0) fprintf(log_file, "Задержка старта из конфига: %lld пакетов (%lld мс)\n", start_delay_packets, start_delay_packets * 10);
-        fflush(log_file);
-    }
-    printf("\n=== Полный список таймкодов ===\n");
-    if (log_file) fprintf(log_file, "\n=== Полный список таймкодов ===\n");
-    for (int i = 0; i < timecode_count; i++) {
-        int32_t packets = timecodes[i].offset_ms;
-        printf("  %2d. %s | %d пакетов (%d.%03d сек)\n", i + 1, timecodes[i].name, packets, packets / 100, abs(packets) % 100 * 10);
-        if (log_file) fprintf(log_file, "  %2d. %s | %d пакетов (%d.%03d сек)\n", i + 1, timecodes[i].name, packets, packets / 100, abs(packets) % 100 * 10);
-    }
-
     if (timecode_count > 0) {
+        printf("\n=== Полный список таймкодов ===\n");
+        if (log_file) fprintf(log_file, "\n=== Полный список таймкодов ===\n");
+        for (int i = 0; i < timecode_count; i++) {
+            int32_t packets = timecodes[i].offset_ms;
+            printf("  %2d. %s | %d пакетов (%d.%03d сек)\n", i + 1, timecodes[i].name, packets, packets / 100, abs(packets) % 100 * 10);
+            if (log_file) fprintf(log_file, "  %2d. %s | %d пакетов (%d.%03d сек)\n", i + 1, timecodes[i].name, packets, packets / 100, abs(packets) % 100 * 10);
+        }
+
         int32_t packets = timecodes[0].offset_ms;
         printf("Стартовый таймкод: %s | таймкод: %d пакетов (%d.%03d сек)\n",
                timecodes[0].name, packets, packets / 100, abs(packets) % 100 * 10);
         fprintf(log_file, "Стартовый таймкод: %s | таймкод: %d пакетов (%d.%03d сек)\n",
                 timecodes[0].name, packets, packets / 100, abs(packets) % 100 * 10);
-    }
 
-    int found_commands = 0;
-    for (int i = 0; i < timecode_count; i++) {
-        uint8_t byte7 = get_timecode_byte7(timecodes[i].name);
-        if (byte7 != 0) {
-            int32_t packets = timecodes[i].offset_ms;
-            printf("Команда: %s | таймкод: %d пакетов (%d.%03d сек)\n",
-                   timecodes[i].name, packets, packets / 100, abs(packets) % 100 * 10);
-            fprintf(log_file, "Команда: %s | таймкод: %d пакетов (%d.%03d сек)\n",
-                    timecodes[i].name, packets, packets / 100, abs(packets) % 100 * 10);
-            found_commands = 1;
+        int found_commands = 0;
+        for (int i = 0; i < timecode_count; i++) {
+            uint8_t byte7 = get_timecode_byte7(timecodes[i].name);
+            if (byte7 != 0) {
+                packets = timecodes[i].offset_ms;
+                printf("Команда: %s | таймкод: %d пакетов (%d.%03d сек)\n",
+                       timecodes[i].name, packets, packets / 100, abs(packets) % 100 * 10);
+                fprintf(log_file, "Команда: %s | таймкод: %d пакетов (%d.%03d сек)\n",
+                        timecodes[i].name, packets, packets / 100, abs(packets) % 100 * 10);
+                found_commands = 1;
+            }
         }
-    }
-    if (!found_commands && timecode_count > 0) {
-        fprintf(log_file, "В файле таймкодов не найдено ни одной команды из контейнера\n");
-        printf("В файле таймкодов не найдено ни одной команды из контейнера\n");
+        if (!found_commands) {
+            fprintf(log_file, "В файле таймкодов не найдено ни одной команды из контейнера\n");
+            printf("В файле таймкодов не найдено ни одной команды из контейнера\n");
+        }
     }
     fflush(log_file);
 }
