@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.6.0"
+#define PROGRAM_VERSION "1.6.1"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -370,7 +370,11 @@ static void parse_timecode_data(const char* data, ssize_t len) {
 }
 
 void load_timecodes(void) {
-    if (commands_file) load_commands_from_file(commands_file);
+    if (commands_file) {
+        load_commands_from_file(commands_file);
+    } else {
+        load_commands_from_file("commands.ini");
+    }
     if (timecode_file) {
         printf("Чтение файла таймкодов: %s\n", timecode_file);
         FILE* f = fopen(timecode_file, "r");
@@ -391,8 +395,24 @@ void load_timecodes(void) {
         }
         fclose(f);
     } else {
-        printf("Файл таймкодов не указан, ожидание данных на порту %d\n", LOCAL_CONTROL_PORT);
-        timecode_count = 0;
+        printf("Файл таймкодов не указан, загружаю значения по умолчанию из timecodes.ini\n");
+        FILE* f = fopen("timecodes.ini", "r");
+        if (f) {
+            fseek(f, 0, SEEK_END);
+            long fsize = ftell(f);
+            fseek(f, 0, SEEK_SET);
+            char* fdata = (char*)malloc(fsize + 1);
+            if (fdata) {
+                fread(fdata, 1, fsize, f);
+                fdata[fsize] = '\0';
+                parse_timecode_data(fdata, fsize);
+                free(fdata);
+            }
+            fclose(f);
+        } else {
+            printf("Файл timecodes.ini не найден, ожидание данных на порту %d\n", LOCAL_CONTROL_PORT);
+            timecode_count = 0;
+        }
     }
 
     printf("Загружено таймкодов: %d\n", timecode_count);
