@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.6.2"
+#define PROGRAM_VERSION "1.6.3"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -718,9 +718,6 @@ int main(int argc, char* argv[]) {
                schedule_time - now);
     }
 
-    signal(SIGINT, signal_handler);
-    signal(SIGTERM, signal_handler);
-
     int recv_sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (recv_sock < 0) {
         fprintf(stderr, "recv socket() failed\n");
@@ -768,6 +765,9 @@ int main(int argc, char* argv[]) {
     target_remote_addr.sin_family = AF_INET;
     target_remote_addr.sin_port = htons(REMOTE_TARGET_PORT);
     inet_pton(AF_INET, TARGET_IP, &target_remote_addr.sin_addr);
+
+    signal(SIGINT, signal_handler);
+    signal(SIGTERM, signal_handler);
 
     int control_sock = -1;
     if (!timecode_file) {
