@@ -1,26 +1,30 @@
 // file: main.c
 // Отправка UDP-пакетов с тактовым счетчиком (Windows/Linux)
+// Version: 1.2
 
 #ifdef _WIN32
-    #include <winsock2.h>
-    #include <windows.h>
+    #include <winsock2.h>       // socket, bind, sendto, closesocket, WSAStartup, WSACleanup
+    #include <windows.h>        // Sleep, SetConsoleCtrlHandler
     #pragma comment(lib, "ws2_32.lib")
 #elif defined(__linux__) && (defined(__arm__) || defined(__aarch64__))
-    #include <arpa/inet.h>
-    #include <sys/socket.h>
-    #include <unistd.h>
-    #include <signal.h>
+    #include <arpa/inet.h>      // inet_pton, htons, htonl
+    #include <sys/socket.h>     // socket, bind, sendto, AF_INET, SOCK_DGRAM
+    #include <unistd.h>         // close, usleep
+    #include <signal.h>         // signal, sig_atomic_t
 #endif
 
 #include <stdint.h>
 #include <string.h>
 #include <stdio.h>
 
+#define PROGRAM_VERSION "1.2"
 #define BUFFER_SIZE 100
 #define LOCAL_PORT 200
 #define TARGET_PORT 100
 #define TARGET_IP "192.168.17.246"
 #define SEND_INTERVAL_MS 10
+
+static int verbose = 0;
 
 #ifdef _WIN32
     static volatile int running = 1;
@@ -42,9 +46,23 @@
     }
 #endif
 
+static void print_help(const char *prog) {
+    printf("Usage: %s [-h] [-v]\n", prog);
+    printf("  -h  Show this help\n");
+    printf("  -v  Enable verbose log (packet send details)\n");
+}
+
 static uint32_t tact_counter = 0;
 
-int main() {
+int main(int argc, char *argv[]) {
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-h") == 0) {
+            print_help(argv[0]);
+            return 0;
+        } else if (strcmp(argv[i], "-v") == 0) {
+            verbose = 1;
+        }
+    }
 #ifdef _WIN32
     SetConsoleCtrlHandler(console_handler, TRUE);
     
@@ -107,7 +125,9 @@ int main() {
                           (struct sockaddr*)&target_addr, sizeof(target_addr));
         
         if (sent == BUFFER_SIZE) {
-            printf("Sent packet %u (0x%x)\n", tact_counter, tact_counter);
+            if (verbose || (tact_counter % 1000 == 0)) {
+                printf("Sent packet %u (0x%x)\n", tact_counter, tact_counter);
+            }
         } else {
             fprintf(stderr, "Send failed, sent=%d\n", sent);
         }
@@ -121,7 +141,7 @@ int main() {
 #ifdef _WIN32
         Sleep(SEND_INTERVAL_MS);
 #elif defined(__linux__) && (defined(__arm__) || defined(__aarch64__))
-        usleep(SEND_INTERVAL_MS * 1000);
+        usleep(SEND_INTERVAL_MS * 1000UL);
 #endif
     }
     
