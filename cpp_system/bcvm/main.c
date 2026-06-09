@@ -12,7 +12,7 @@
 #include <time.h>                   // time, localtime, tm, gmtime, mktime
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.6.1"
+#define PROGRAM_VERSION "1.6.2"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -166,6 +166,7 @@ void signal_handler(int sig) {
         stop_pkt.yps_mask[0] = 0;
         sendto(send_sock, &stop_pkt, sizeof(stop_pkt), 0,
                (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
+        usleep(100000);
     }
     if (save_timecodes_enabled && journal_count > 0 && save_timecodes_file) {
         FILE* jf = fopen(save_timecodes_file, "w");
