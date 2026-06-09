@@ -11,7 +11,7 @@
 #include <poll.h>                   // pollfd, poll, POLLIN
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.6.7"
+#define PROGRAM_VERSION "1.6.8"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -312,8 +312,10 @@ static void parse_timecode_data(const char* data, ssize_t len) {
         if (line_len > 0) {
             memcpy(line, p, line_len);
             line[line_len] = '\0';
-            if (strncmp(line, "START_DELAY_PACKETS", 20) == 0) {
-                sscanf(line, " START_DELAY_PACKETS = %lld", &start_delay_packets);
+            if (strncmp(line, "START_DELAY_MS", 14) == 0) {
+                int32_t delay_ms = 0;
+                sscanf(line, " START_DELAY_MS = %d", &delay_ms);
+                start_delay_packets = delay_ms / 10;
             } else {
                 char name[MAX_TIMECODE_NAME];
                 int32_t offset;
@@ -556,7 +558,7 @@ int main(int argc, char* argv[]) {
         fprintf(stderr, "Cannot open log.txt for writing\n");
         return 1;
     }
-    setvbuf(log_file, NULL, _IONBF, 0);213
+    setvbuf(log_file, NULL, _IONBF, 0);
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
