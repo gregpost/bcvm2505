@@ -11,7 +11,7 @@
 #include <poll.h>                   // pollfd, poll, POLLIN
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.6.18"
+#define PROGRAM_VERSION "1.6.20"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -128,6 +128,8 @@ static uint64_t first_timecode_packet = 0;
 static uint64_t journal_start_packet = 0;
 static uint32_t packet_counter = 0;
 static uint32_t current_trigger_tact = 0;
+static int32_t time_offset_sec = 0;
+static const char* time_offset_file = "time_offset.txt";
 #define MAX_JOURNAL_ENTRIES 1000000
 static char journal[MAX_JOURNAL_ENTRIES][256];
 static int journal_count = 0;
@@ -247,8 +249,27 @@ static void log_packet_received(void) {
 }
 
 static void format_time(uint32_t packet_no, char* buf, size_t bufsz) {
-    uint32_t sec = (packet_no / 100) % 86400;
+    int32_t abs_sec = (int32_t)(packet_no / 100) + time_offset_sec;
+    while (abs_sec < 0) abs_sec += 86400;
+    uint32_t sec = (uint32_t)abs_sec % 86400;
     snprintf(buf, bufsz, "%02u:%02u:%02u", sec / 3600, (sec / 60) % 60, sec % 60);
+}
+
+static void save_time_offset(void) {
+    FILE* f = fopen(time_offset_file, "w");
+    if (f) {
+        fprintf(f, "%d\n", time_offset_sec);
+        fclose(f);
+    }
+}
+
+static void load_time_offset(void) {
+    FILE* f = fopen(time_offset_file, "r");
+    if (f) {
+        fscanf(f, "%d", &time_offset_sec);
+        fclose(f);
+        printf("Загружено смещение времени: %d сек\n", time_offset_sec);
+    }
 }
 
 static void log_event(const char* msg) {
@@ -568,6 +589,7 @@ int main(int argc, char* argv[]) {
 
     program_start_packet = 0;
     journal_start_packet = 0;
+    load_time_offset();
     log_file = fopen("log.txt", "w");
     if (!log_file) {
         fprintf(stderr, "Cannot open log.txt for writing\n");
@@ -596,6 +618,7 @@ int main(int argc, char* argv[]) {
             printf("  -cc <файл>           Файл словаря команд (timecode=byte7)\n");
             printf("  -k, --skip <N>       Обрабатывать каждый N-й пакет от 240 хоста (по умолчанию 1)\n");
             printf("  -r, --repeat <N>     Отправлять ответный пакет N раз подряд (по умолчанию 1)\n");
+            printf("  -t, --time <ЧЧ:ММ:СС> Задать текущее время и сохранить смещение\n");
             fclose(log_file);
             return 0;
         }
@@ -664,6 +687,15 @@ int main(int argc, char* argv[]) {
             sscanf(argv[++i], "%d", &val);
             if (val < 1) val = 1;
             send_repeat_count = val;
+        } else if ((strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--time") == 0) && (i + 1) < argc) {
+            int h = 0, m = 0, s = 0;
+            if (sscanf(argv[++i], "%d:%d:%d", &h, &m, &s) == 3 && h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 60) {
+                int32_t target_sec = h * 3600 + m * 60 + s;
+                int32_t current_sec = (int32_t)(current_trigger_tact / 100) % 86400;
+                time_offset_sec = target_sec - current_sec;
+                save_time_offset();
+                printf("Установлено время: %02d:%02d:%02d, смещение: %d сек\n", h, m, s, time_offset_sec);
+            }
         }
     }
 
@@ -908,7 +940,7 @@ int main(int argc, char* argv[]) {
 
             if (recvd < 4) continue;
 
-            uint32_t trigger_tact = ntohl(*(uint32_t*)buffer);
+            uint32_t trigger_tact = (uint32_t)buffer[0] | ((uint32_t)buffer[1] << 8) | ((uint32_t)buffer[2] << 16) | ((uint32_t)buffer[3] << 24);
             current_trigger_tact = trigger_tact;
 
             trigger_counter++;
