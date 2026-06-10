@@ -11,7 +11,7 @@
 #include <poll.h>                   // pollfd, poll, POLLIN
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.6.16"
+#define PROGRAM_VERSION "1.6.18"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -127,6 +127,7 @@ static int64_t first_timecode_offset_packets = 0;
 static uint64_t first_timecode_packet = 0;
 static uint64_t journal_start_packet = 0;
 static uint32_t packet_counter = 0;
+static uint32_t current_trigger_tact = 0;
 #define MAX_JOURNAL_ENTRIES 1000000
 static char journal[MAX_JOURNAL_ENTRIES][256];
 static int journal_count = 0;
@@ -245,14 +246,14 @@ static void log_packet_received(void) {
     if (log_to_console) printf("%s\n", msg);
 }
 
-static void format_time(uint32_t packet, char* buf, size_t bufsz) {
-    uint32_t sec = packet % 86400;
+static void format_time(uint32_t packet_no, char* buf, size_t bufsz) {
+    uint32_t sec = (packet_no / 100) % 86400;
     snprintf(buf, bufsz, "%02u:%02u:%02u", sec / 3600, (sec / 60) % 60, sec % 60);
 }
 
 static void log_event(const char* msg) {
     char tbuf[16];
-    format_time(packet_counter, tbuf, sizeof(tbuf));
+    format_time(current_trigger_tact, tbuf, sizeof(tbuf));
     fprintf(log_file, "[%s PACKET#%u] %s\n", tbuf, packet_counter, msg);
     fflush(log_file);
     printf("[%s PACKET#%u] %s\n", tbuf, packet_counter, msg);
@@ -260,7 +261,7 @@ static void log_event(const char* msg) {
 
 static void print_countdown(void) {
     char tbuf[16];
-    format_time(packet_counter, tbuf, sizeof(tbuf));
+    format_time(current_trigger_tact, tbuf, sizeof(tbuf));
     int64_t diff_packets = first_timecode_packet - packet_counter;
     printf("[%s PACKET#%u] До первого таймкода: %lld пакетов (%lld.%03lld сек) | Первый таймкод на пакете: %llu\n",
            tbuf, packet_counter, diff_packets, diff_packets / 100, (diff_packets % 100) * 10,
@@ -687,7 +688,7 @@ int main(int argc, char* argv[]) {
         send_enabled = 0;
         timecode_active = 0;
         char tbuf[16];
-        format_time(packet_counter, tbuf, sizeof(tbuf));
+        format_time(current_trigger_tact, tbuf, sizeof(tbuf));
         printf("[%s PACKET#%u] Запланирован старт на пакете %llu (через %lld пакетов)\n",
                tbuf, packet_counter, schedule_packet, schedule_packet - packet_counter);
     }
@@ -813,7 +814,7 @@ int main(int argc, char* argv[]) {
 
         if (!send_enabled && !scheduled_start && !countdown_mode && (packet_counter - last_idle_print) >= 100) {
             char tbuf[16];
-            format_time(packet_counter, tbuf, sizeof(tbuf));
+            format_time(current_trigger_tact, tbuf, sizeof(tbuf));
             if (timecode_count > 0) {
                 int32_t packets_to_first = first_timecode_offset_packets;
                 printf("[%s PACKET#%u] Ожидание команды | до первого таймкода: %d.%03d сек (%d пакетов)\n",
@@ -908,6 +909,7 @@ int main(int argc, char* argv[]) {
             if (recvd < 4) continue;
 
             uint32_t trigger_tact = ntohl(*(uint32_t*)buffer);
+            current_trigger_tact = trigger_tact;
 
             trigger_counter++;
 
@@ -1005,7 +1007,7 @@ int main(int argc, char* argv[]) {
                     active_timecode_count = 0;
                     has_last_pkt = 0;
                     char tbuf[16];
-                    format_time(packet_counter, tbuf, sizeof(tbuf));
+                    format_time(current_trigger_tact, tbuf, sizeof(tbuf));
                     printf("[%s PACKET#%u] Запланирован старт на пакете %llu (через %lld пакетов)\n",
                            tbuf, packet_counter, schedule_packet, schedule_packet - packet_counter);
                 }
