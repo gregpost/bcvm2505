@@ -11,7 +11,7 @@
 #include <poll.h>                   // pollfd, poll, POLLIN
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.6.20"
+#define PROGRAM_VERSION "1.6.22"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -129,6 +129,7 @@ static uint64_t journal_start_packet = 0;
 static uint32_t packet_counter = 0;
 static uint32_t current_trigger_tact = 0;
 static int32_t time_offset_sec = 0;
+static int32_t pending_target_sec = -1;
 static const char* time_offset_file = "time_offset.txt";
 #define MAX_JOURNAL_ENTRIES 1000000
 static char journal[MAX_JOURNAL_ENTRIES][256];
@@ -258,7 +259,8 @@ static void format_time(uint32_t packet_no, char* buf, size_t bufsz) {
 static void save_time_offset(void) {
     FILE* f = fopen(time_offset_file, "w");
     if (f) {
-        fprintf(f, "%d\n", time_offset_sec);
+        int32_t sec = (time_offset_sec % 86400 + 86400) % 86400;
+        fprintf(f, "%02d:%02d:%02d\n", sec / 3600, (sec / 60) % 60, sec % 60);
         fclose(f);
     }
 }
@@ -266,9 +268,12 @@ static void save_time_offset(void) {
 static void load_time_offset(void) {
     FILE* f = fopen(time_offset_file, "r");
     if (f) {
-        fscanf(f, "%d", &time_offset_sec);
+        int h = 0, m = 0, s = 0;
+        if (fscanf(f, "%d:%d:%d", &h, &m, &s) == 3) {
+            time_offset_sec = h * 3600 + m * 60 + s;
+            printf("Загружено смещение времени: %02d:%02d:%02d (%d сек)\n", h, m, s, time_offset_sec);
+        }
         fclose(f);
-        printf("Загружено смещение времени: %d сек\n", time_offset_sec);
     }
 }
 
@@ -690,11 +695,9 @@ int main(int argc, char* argv[]) {
         } else if ((strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--time") == 0) && (i + 1) < argc) {
             int h = 0, m = 0, s = 0;
             if (sscanf(argv[++i], "%d:%d:%d", &h, &m, &s) == 3 && h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 60) {
-                int32_t target_sec = h * 3600 + m * 60 + s;
-                int32_t current_sec = (int32_t)(current_trigger_tact / 100) % 86400;
-                time_offset_sec = target_sec - current_sec;
-                save_time_offset();
-                printf("Установлено время: %02d:%02d:%02d, смещение: %d сек\n", h, m, s, time_offset_sec);
+                pending_target_sec = h * 3600 + m * 60 + s;
+                time_offset_sec = 0;
+                printf("Целевое время %02d:%02d:%02d, ожидание первого пакета для привязки\n", h, m, s);
             }
         }
     }
@@ -942,6 +945,18 @@ int main(int argc, char* argv[]) {
 
             uint32_t trigger_tact = (uint32_t)buffer[0] | ((uint32_t)buffer[1] << 8) | ((uint32_t)buffer[2] << 16) | ((uint32_t)buffer[3] << 24);
             current_trigger_tact = trigger_tact;
+
+            if (pending_target_sec >= 0) {
+                time_offset_sec = pending_target_sec - (int32_t)(trigger_tact / 100) % 86400;
+                pending_target_sec = -1;
+                save_time_offset();
+                printf("Привязка времени установлена: пакет %u -> %02d:%02d:%02d, смещение: %d сек\n",
+                       trigger_tact,
+                       (int)((time_offset_sec % 86400 + 86400) % 86400) / 3600,
+                       (int)(((time_offset_sec % 86400 + 86400) % 86400) / 60) % 60,
+                       (int)((time_offset_sec % 86400 + 86400) % 86400) % 60,
+                       time_offset_sec);
+            }
 
             trigger_counter++;
 
