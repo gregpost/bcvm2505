@@ -11,7 +11,7 @@
 #include <poll.h>                   // pollfd, poll, POLLIN
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.6.22"
+#define PROGRAM_VERSION "1.6.23"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -128,7 +128,9 @@ static uint64_t first_timecode_packet = 0;
 static uint64_t journal_start_packet = 0;
 static uint32_t packet_counter = 0;
 static uint32_t current_trigger_tact = 0;
+static uint32_t prev_trigger_tact = 0;
 static int32_t time_offset_sec = 0;
+static int32_t overflow_compensation = 0;
 static int32_t pending_target_sec = -1;
 static const char* time_offset_file = "time_offset.txt";
 #define MAX_JOURNAL_ENTRIES 1000000
@@ -250,9 +252,9 @@ static void log_packet_received(void) {
 }
 
 static void format_time(uint32_t packet_no, char* buf, size_t bufsz) {
-    int32_t abs_sec = (int32_t)(packet_no / 100) + time_offset_sec;
+    int64_t abs_sec = (int64_t)(packet_no / 100) + time_offset_sec + overflow_compensation;
     while (abs_sec < 0) abs_sec += 86400;
-    uint32_t sec = (uint32_t)abs_sec % 86400;
+    uint32_t sec = (uint32_t)(abs_sec % 86400);
     snprintf(buf, bufsz, "%02u:%02u:%02u", sec / 3600, (sec / 60) % 60, sec % 60);
 }
 
@@ -946,16 +948,20 @@ int main(int argc, char* argv[]) {
             uint32_t trigger_tact = (uint32_t)buffer[0] | ((uint32_t)buffer[1] << 8) | ((uint32_t)buffer[2] << 16) | ((uint32_t)buffer[3] << 24);
             current_trigger_tact = trigger_tact;
 
+            if (prev_trigger_tact > 0 && trigger_tact < prev_trigger_tact && (prev_trigger_tact - trigger_tact) > UINT32_MAX / 2) {
+                overflow_compensation += (int32_t)((uint64_t)UINT32_MAX / 100) + 1;
+                printf("Обнаружено переполнение счётчика пакетов, компенсация: +%d сек\n",
+                       (int32_t)((uint64_t)UINT32_MAX / 100) + 1);
+            }
+            prev_trigger_tact = trigger_tact;
+
             if (pending_target_sec >= 0) {
-                time_offset_sec = pending_target_sec - (int32_t)(trigger_tact / 100) % 86400;
+                int64_t abs_sec = (int64_t)(trigger_tact / 100) + overflow_compensation;
+                time_offset_sec = (int32_t)(pending_target_sec - (abs_sec % 86400));
                 pending_target_sec = -1;
                 save_time_offset();
-                printf("Привязка времени установлена: пакет %u -> %02d:%02d:%02d, смещение: %d сек\n",
-                       trigger_tact,
-                       (int)((time_offset_sec % 86400 + 86400) % 86400) / 3600,
-                       (int)(((time_offset_sec % 86400 + 86400) % 86400) / 60) % 60,
-                       (int)((time_offset_sec % 86400 + 86400) % 86400) % 60,
-                       time_offset_sec);
+                printf("Привязка времени установлена: пакет %u, смещение: %d сек\n",
+                       trigger_tact, time_offset_sec);
             }
 
             trigger_counter++;
