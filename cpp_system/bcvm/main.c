@@ -11,7 +11,7 @@
 #include <poll.h>                   // pollfd, poll, POLLIN
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.6.28"
+#define PROGRAM_VERSION "1.6.25"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -123,7 +123,6 @@ static int64_t start_delay_packets = -1;
 static int64_t schedule_delay_packets = 0;
 static int start_time_h = -1, start_time_m = -1, start_time_s = -1;
 static int timecode_sending = 0;
-static int all_timecodes_processed = 0;
 static int msb_set = 0;
 static int64_t first_timecode_offset_packets = 0;
 static uint64_t first_timecode_packet = 0;
@@ -355,17 +354,7 @@ static void parse_timecode_data(const char* data, ssize_t len) {
         if (line_len > 0) {
             memcpy(line, p, line_len);
             line[line_len] = '\0';
-            if (strncmp(line, "SET_UTC_TIME", 12) == 0) {
-                int h = 0, m = 0, s = 0;
-                if (sscanf(line, " SET_UTC_TIME = %d : %d : %d", &h, &m, &s) == 3) {
-                    int32_t target_sec = h * 3600 + m * 60 + s;
-                    int64_t abs_sec = (int64_t)(current_trigger_tact / 100) + overflow_compensation;
-                    time_offset_sec = (int32_t)(target_sec - (abs_sec % 86400));
-                    pending_target_sec = -1;
-                    save_time_offset();
-                    printf("Время установлено: %02d:%02d:%02d, смещение: %d сек\n", h, m, s, time_offset_sec);
-                }
-            } else if (strncmp(line, "START_UTC_TIME", 14) == 0) {
+            if (strncmp(line, "START_UTC_TIME", 14) == 0) {
                 sscanf(line, " START_UTC_TIME = %d : %d : %d", &start_time_h, &start_time_m, &start_time_s);
             } else if (strncmp(line, "START_DELAY_MS", 14) == 0) {
                 int32_t delay_ms = 0;
@@ -547,9 +536,6 @@ static void process_timecodes(int32_t elapsed_packets) {
     }
     while (current_timecode_index < found) {
         current_timecode_index++;
-        if (current_timecode_index >= timecode_count - 1) {
-            all_timecodes_processed = 1;
-        }
         if (current_timecode_index >= 0) {
             char msg[128];
             uint8_t byte7 = get_timecode_byte7(timecodes[current_timecode_index].name);
@@ -1018,11 +1004,7 @@ int main(int argc, char* argv[]) {
                 if (test_mode) {
                     byte7_value = test_byte7_toggle ? 1 : 0;
                 } else {
-                    if (all_timecodes_processed) {
-                        byte7_value = 0;
-                    } else {
-                        byte7_value = calc_active_byte7();
-                    }
+                    byte7_value = calc_active_byte7();
                     if (timecode_active && timecode_elapsed_packets >= 0) {
                         msb_set = 1;
                     }
