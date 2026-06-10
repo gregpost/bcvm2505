@@ -11,7 +11,7 @@
 #include <poll.h>                   // pollfd, poll, POLLIN
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.6.23"
+#define PROGRAM_VERSION "1.6.24"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -242,7 +242,7 @@ static void log_packet_received(void) {
     const char* state = get_system_state();
     char msg[256];
     snprintf(msg, sizeof(msg), "PACKET#%u Elapsed: %llu packets (%llu ms) State: %s",
-             packet_counter, elapsed_packets, elapsed_packets * 10, state);
+             current_trigger_tact, elapsed_packets, elapsed_packets * 10, state);
     if (save_timecodes_enabled && journal_count < MAX_JOURNAL_ENTRIES) {
         strncpy(journal[journal_count], msg, sizeof(journal[journal_count]) - 1);
         journal[journal_count][sizeof(journal[journal_count]) - 1] = '\0';
@@ -282,9 +282,9 @@ static void load_time_offset(void) {
 static void log_event(const char* msg) {
     char tbuf[16];
     format_time(current_trigger_tact, tbuf, sizeof(tbuf));
-    fprintf(log_file, "[%s PACKET#%u] %s\n", tbuf, packet_counter, msg);
+    fprintf(log_file, "[%s PACKET#%u] %s\n", tbuf, current_trigger_tact, msg);
     fflush(log_file);
-    printf("[%s PACKET#%u] %s\n", tbuf, packet_counter, msg);
+    printf("[%s PACKET#%u] %s\n", tbuf, current_trigger_tact, msg);
 }
 
 static void print_countdown(void) {
@@ -292,7 +292,7 @@ static void print_countdown(void) {
     format_time(current_trigger_tact, tbuf, sizeof(tbuf));
     int64_t diff_packets = first_timecode_packet - packet_counter;
     printf("[%s PACKET#%u] До первого таймкода: %lld пакетов (%lld.%03lld сек) | Первый таймкод на пакете: %llu\n",
-           tbuf, packet_counter, diff_packets, diff_packets / 100, (diff_packets % 100) * 10,
+           tbuf, current_trigger_tact, diff_packets, diff_packets / 100, (diff_packets % 100) * 10,
            first_timecode_packet);
 }
 
@@ -727,7 +727,7 @@ int main(int argc, char* argv[]) {
         char tbuf[16];
         format_time(current_trigger_tact, tbuf, sizeof(tbuf));
         printf("[%s PACKET#%u] Запланирован старт на пакете %llu (через %lld пакетов)\n",
-               tbuf, packet_counter, schedule_packet, schedule_packet - packet_counter);
+               tbuf, current_trigger_tact, schedule_packet, schedule_packet - packet_counter);
     }
 
     int recv_sock = socket(AF_INET, SOCK_DGRAM, 0);
@@ -855,10 +855,10 @@ int main(int argc, char* argv[]) {
             if (timecode_count > 0) {
                 int32_t packets_to_first = first_timecode_offset_packets;
                 printf("[%s PACKET#%u] Ожидание команды | до первого таймкода: %d.%03d сек (%d пакетов)\n",
-                       tbuf, packet_counter,
+                       tbuf, current_trigger_tact,
                        packets_to_first / 100, abs(packets_to_first) % 100 * 10, packets_to_first);
             } else {
-                printf("[%s PACKET#%u] Ожидание команды\n", tbuf, packet_counter);
+                printf("[%s PACKET#%u] Ожидание команды\n", tbuf, current_trigger_tact);
             }
             last_idle_print = packet_counter;
         }
@@ -1062,7 +1062,7 @@ int main(int argc, char* argv[]) {
                     char tbuf[16];
                     format_time(current_trigger_tact, tbuf, sizeof(tbuf));
                     printf("[%s PACKET#%u] Запланирован старт на пакете %llu (через %lld пакетов)\n",
-                           tbuf, packet_counter, schedule_packet, schedule_packet - packet_counter);
+                           tbuf, current_trigger_tact, schedule_packet, schedule_packet - packet_counter);
                 }
             }
         }
