@@ -11,7 +11,7 @@
 #include <poll.h>                   // pollfd, poll, POLLIN
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.6.14"
+#define PROGRAM_VERSION "1.6.15"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -152,6 +152,7 @@ static int test_byte7_toggle = 0;
 static uint32_t test_packet_counter = 0;
 static int trigger_skip_count = 1;
 static uint32_t trigger_skip_counter = 0;
+static int send_repeat_count = 1;
 
 void signal_handler(int sig) {
     (void)sig;
@@ -593,6 +594,7 @@ int main(int argc, char* argv[]) {
             printf("  -tc <файл>           Файл таймкодов\n");
             printf("  -cc <файл>           Файл словаря команд (timecode=byte7)\n");
             printf("  -skip <N>            Обрабатывать каждый N-й пакет от 240 хоста (по умолчанию 1)\n");
+            printf("  -repeat <N>          Отправлять ответный пакет N раз подряд (по умолчанию 1)\n");
             fclose(log_file);
             return 0;
         }
@@ -656,6 +658,11 @@ int main(int argc, char* argv[]) {
             sscanf(argv[++i], "%d", &val);
             if (val < 1) val = 1;
             trigger_skip_count = val;
+        } else if (strcmp(argv[i], "-repeat") == 0 && (i + 1) < argc) {
+            int val = 1;
+            sscanf(argv[++i], "%d", &val);
+            if (val < 1) val = 1;
+            send_repeat_count = val;
         }
     }
 
@@ -926,21 +933,25 @@ int main(int argc, char* argv[]) {
                 }
 
                 if (freq_interval_us == 0) {
-                    sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
-                           (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
+                    for (int r = 0; r < send_repeat_count; r++) {
+                        sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
+                               (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
 
-                log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
-                if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+                        log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+                        if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+                    }
                 }
             }
         }
 
         if (send_enabled && freq_interval_us > 0 && has_last_pkt) {
-            sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
-                   (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
+            for (int r = 0; r < send_repeat_count; r++) {
+                sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
+                       (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
 
-            log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
-            if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+                log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+                if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+            }
 
             has_last_pkt = 0;
         }
