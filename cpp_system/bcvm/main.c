@@ -11,7 +11,7 @@
 #include <poll.h>                   // pollfd, poll, POLLIN
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.6.27"
+#define PROGRAM_VERSION "1.6.28"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -298,6 +298,7 @@ static void print_countdown(void) {
 }
 
 static uint8_t get_timecode_byte7(const char* name);
+static int timecode_commands_has_cmd(const char* name);
 
 static const struct Timecode default_timecodes[] = {
     {"TIMECODE_1", -500},
@@ -490,7 +491,14 @@ void load_timecodes(void) {
 
 static int has_timecode_commands(void) {
     for (int i = 0; i < timecode_count; i++) {
-        if (get_timecode_byte7(timecodes[i].name) != 0) return 1;
+        if (timecode_commands_has_cmd(timecodes[i].name)) return 1;
+    }
+    return 0;
+}
+
+static int timecode_commands_has_cmd(const char* name) {
+    for (int i = 0; i < timecode_command_count; i++) {
+        if (strcmp(timecode_commands[i].name, name) == 0) return 1;
     }
     return 0;
 }
@@ -549,16 +557,18 @@ static void process_timecodes(int32_t elapsed_packets) {
         if (current_timecode_index >= 0) {
             char msg[128];
             uint8_t byte7 = get_timecode_byte7(timecodes[current_timecode_index].name);
-            if (byte7 != 0) {
+            int has_cmd = (timecode_commands_has_cmd(timecodes[current_timecode_index].name));
+            if (has_cmd) {
                 snprintf(msg, sizeof(msg), "Таймкод: %s (%d packets) | байт7: 0x%02X", timecodes[current_timecode_index].name, timecodes[current_timecode_index].offset_ms, byte7);
                 if (active_timecode_count < MAX_ACTIVE_TIMECODES) {
                     active_timecodes[active_timecode_count].name = timecodes[current_timecode_index].name;
-                    active_timecodes[active_timecode_count].lifetime_packets = command_duration_packets;
-                    active_timecodes[active_timecode_count].byte7 = byte7;
+                    active_timecodes[active_timecode_count].lifetime_packets = (byte7 == 0x00) ? 0x7FFFFFFF : command_duration_packets;
+                    active_timecodes[active_timecode_count].byte7 = (byte7 == 0x00) ? 0x00 : byte7;
                     active_timecode_count++;
                     if (debug_mode) {
                         printf("[DEBUG] ADD timecode: %s byte7=0x%02X lifetime=%d packets, active_count=%d, new_mask=0x%02X\n",
-                               timecodes[current_timecode_index].name, byte7, command_duration_packets,
+                               timecodes[current_timecode_index].name, (byte7 == 0x00) ? 0x00 : byte7,
+                               (byte7 == 0x00) ? 0x7FFFFFFF : command_duration_packets,
                                active_timecode_count, calc_active_byte7());
                     }
                 }
@@ -566,7 +576,7 @@ static void process_timecodes(int32_t elapsed_packets) {
                 snprintf(msg, sizeof(msg), "Таймкод: %s (%d packets) | команды нет", timecodes[current_timecode_index].name, timecodes[current_timecode_index].offset_ms);
             }
             log_event(msg);
-            timecode_sending = (byte7 != 0) ? 1 : 0;
+            timecode_sending = has_cmd ? 1 : 0;
             if (timecodes[current_timecode_index].offset_ms == 0) {
                 log_event("Старт");
                 if (active_timecode_count < MAX_ACTIVE_TIMECODES) {
@@ -599,6 +609,11 @@ static uint8_t calc_active_byte7(void) {
     for (int i = 0; i < active_timecode_count; i++) {
         result |= active_timecodes[i].byte7;
     }
+    uint8_t stop_mask = 0;
+    for (int i = 0; i < active_timecode_count; i++) {
+        if (active_timecodes[i].byte7 == 0x00) stop_mask = 0x80;
+    }
+    result &= ~stop_mask;
     return result;
 }
 
