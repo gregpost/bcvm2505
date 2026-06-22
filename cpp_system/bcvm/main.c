@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define PROGRAM_VERSION "1.9.4"
+#define PROGRAM_VERSION "1.10.0"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -130,7 +130,6 @@ static int timecode_active = 0;
 static int32_t timecode_elapsed_packets = 0;
 static int current_timecode_index = -1;
 static const char* timecode_file = NULL;
-static int tc_flag = 0;
 static const char* commands_file = NULL;
 static int64_t start_delay_packets = -1;
 static int64_t schedule_delay_packets = 0;
@@ -444,52 +443,10 @@ void load_timecodes(void) {
     } else {
         load_commands_from_file("commands.ini");
     }
-    if (tc_flag) {
-        if (timecode_file) {
-            printf("Чтение файла таймкодов: %s\n", timecode_file);
-            FILE* f = fopen(timecode_file, "r");
-            if (!f) {
-                printf("Файл таймкодов не найден: %s\n", timecode_file);
-                if (log_file) fprintf(log_file, "Файл таймкодов не найден: %s\n", timecode_file);
-                return;
-            }
-            fseek(f, 0, SEEK_END);
-            long fsize = ftell(f);
-            fseek(f, 0, SEEK_SET);
-            char* fdata = (char*)malloc(fsize + 1);
-            if (fdata) {
-                fread(fdata, 1, fsize, f);
-                fdata[fsize] = '\0';
-                parse_timecode_data(fdata, fsize);
-                free(fdata);
-            }
-            fclose(f);
-        } else {
-            printf("Файл таймкодов не указан, загружаю значения по умолчанию из timecodes.ini\n");
-            FILE* f = fopen("timecodes.ini", "r");
-            if (f) {
-                fseek(f, 0, SEEK_END);
-                long fsize = ftell(f);
-                fseek(f, 0, SEEK_SET);
-                char* fdata = (char*)malloc(fsize + 1);
-                if (fdata) {
-                    fread(fdata, 1, fsize, f);
-                    fdata[fsize] = '\0';
-                    parse_timecode_data(fdata, fsize);
-                    free(fdata);
-                }
-                fclose(f);
-            } else {
-                printf("Файл timecodes.ini не найден, ожидание данных на порту %d\n", LOCAL_CONTROL_PORT);
-                timecode_count = 0;
-            }
-        }
-    } else {
-        printf("Флаг -tc не указан, ожидание данных на порту %d\n", LOCAL_CONTROL_PORT);
-        timecode_count = 0;
-    }
+    printf("Ожидание данных на порту %d\n", LOCAL_CONTROL_PORT);
+    timecode_count = 0;
 
-    if (timecode_count > 0 || tc_flag) {
+    if (timecode_count > 0) {
         printf("Загружено таймкодов: %d\n", timecode_count);
         if (log_file) {
             fprintf(log_file, "Загружено таймкодов: %d\n", timecode_count);
@@ -700,7 +657,6 @@ int main(int argc, char* argv[]) {
             printf("  -c <октет>           Последний октет IP для команд (192.168.17.X)\n");
             printf("  -i                   Немедленный старт по команде\n");
             printf("  -s                   Включить отправку при старте\n");
-            printf("  -tc <файл>           Файл таймкодов\n");
             printf("  -cc <файл>           Файл словаря команд (timecode=byte7)\n");
             printf("  -k, --skip <N>       Обрабатывать каждый N-й пакет от 240 хоста (по умолчанию 1)\n");
             printf("  -r, --repeat <N>     Отправлять ответный пакет N раз подряд (по умолчанию 1)\n");
@@ -751,9 +707,6 @@ int main(int argc, char* argv[]) {
             debug_full = 1;
         } else if (strcmp(argv[i], "--no-accumulate") == 0 || strcmp(argv[i], "-na") == 0) {
             no_accumulate = 1;
-        } else if (strcmp(argv[i], "-tc") == 0 && (i + 1) < argc) {
-            timecode_file = argv[++i];
-            tc_flag = 1;
         } else if (strcmp(argv[i], "--save-timecodes") == 0 || strcmp(argv[i], "-st") == 0) {
             save_timecodes_enabled = 1;
             if ((i + 1) < argc && argv[i + 1][0] != '-') {
@@ -786,12 +739,7 @@ int main(int argc, char* argv[]) {
     }
 
     load_timecodes();
-    if (tc_flag && timecode_count == 0) {
-        fprintf(stderr, "Error: failed to load timecodes from %s\n", timecode_file);
-        fclose(log_file);
-        return 1;
-    }
-    if (tc_flag && timecode_count > 0) {
+    if (timecode_count > 0) {
         if (start_time_h >= 0 && start_time_m >= 0 && start_time_s >= 0) {
             int32_t target_sec = start_time_h * 3600 + start_time_m * 60 + start_time_s;
             int64_t abs_sec = (int64_t)(current_trigger_tact / 100) + time_offset_sec + overflow_compensation;
@@ -892,7 +840,7 @@ int main(int argc, char* argv[]) {
     signal(SIGTERM, signal_handler);
 
     int control_sock = -1;
-    if (!tc_flag) {
+    {
         control_sock = socket(AF_INET, SOCK_DGRAM, 0);
         if (control_sock < 0) {
             fprintf(stderr, "control socket() failed\n");
@@ -944,18 +892,16 @@ int main(int argc, char* argv[]) {
     struct sockaddr_in from_addr;
     socklen_t from_len = sizeof(from_addr);
 
-    int nfds = (tc_flag ? 2 : 3) + (tftp_sock >= 0 ? 1 : 0);
+    int nfds = 3 + (tftp_sock >= 0 ? 1 : 0);
     struct pollfd fds[4];
     fds[0].fd = recv_sock;
     fds[0].events = POLLIN;
     fds[1].fd = send_sock;
     fds[1].events = POLLIN;
-    if (!tc_flag) {
-        fds[2].fd = control_sock;
-        fds[2].events = POLLIN;
-    }
+    fds[2].fd = control_sock;
+    fds[2].events = POLLIN;
     if (tftp_sock >= 0) {
-        int tftp_idx = (tc_flag ? 2 : 3);
+        int tftp_idx = 3;
         fds[tftp_idx].fd = tftp_sock;
         fds[tftp_idx].events = POLLIN;
     }
@@ -1176,7 +1122,7 @@ int main(int argc, char* argv[]) {
             }
         }
 
-        if (!tc_flag && fds[2].revents & POLLIN) {
+        if (fds[2].revents & POLLIN) {
             ssize_t recvd = recvfrom(control_sock, buffer, sizeof(buffer), 0,
                                       (struct sockaddr*)&from_addr, &from_len);
             if (recvd <= 0) continue;
@@ -1243,7 +1189,7 @@ int main(int argc, char* argv[]) {
         }
 
         if (tftp_sock >= 0) {
-            int tftp_idx = (tc_flag ? 2 : 3);
+            int tftp_idx = 3;
             if (fds[tftp_idx].revents & POLLIN) {
                 static unsigned char tftp_buf[TFTP_BUF_SIZE];
                 static struct sockaddr_in tftp_client;
@@ -1360,7 +1306,7 @@ int main(int argc, char* argv[]) {
     fclose(log_file);
     close(recv_sock);
     close(send_sock);
-    if (!tc_flag) close(control_sock);
+    close(control_sock);
     if (tftp_sock >= 0) close(tftp_sock);
     return 0;
 }
