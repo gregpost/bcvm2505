@@ -11,7 +11,7 @@
 #include <poll.h>                   // pollfd, poll, POLLIN
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.7.3"
+#define PROGRAM_VERSION "1.8.0"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -103,6 +103,7 @@ static int pattern_phase = 0;
 static int pattern_packet_count = 0;
 static int pattern_phase1_duration = PATTERN_PHASE1_PACKETS_DEFAULT;
 static int countdown_mode = 0;
+static int flight_countdown_mode = 0;
 static uint64_t last_countdown_print = 0;
 static uint64_t last_idle_print = 0;
 static int send_sock = -1;
@@ -295,6 +296,25 @@ static void print_countdown(void) {
     int64_t to_start = schedule_packet - packet_counter;
     printf("[%s] Время до первой команды: %lld сек. Время до старта: %lld сек\n",
            tbuf, (to_first + 99) / 100, (to_start + 99) / 100);
+}
+
+static const char* get_current_command_name(void) {
+    if (current_timecode_index >= 0 && current_timecode_index < timecode_count) {
+        return timecodes[current_timecode_index].name;
+    }
+    if (active_timecode_count > 0) {
+        return active_timecodes[active_timecode_count - 1].name;
+    }
+    return "—";
+}
+
+static void print_flight_countdown(void) {
+    char tbuf[16];
+    format_time(current_trigger_tact, tbuf, sizeof(tbuf));
+    int64_t to_start = schedule_packet - packet_counter;
+    const char* cmd = get_current_command_name();
+    printf("[%s] Команда %s. Время до старта: %lld сек\n",
+           tbuf, cmd, (to_start + 99) / 100);
 }
 
 static uint8_t get_timecode_byte7(const char* name);
@@ -896,6 +916,8 @@ int main(int argc, char* argv[]) {
             send_enabled = 1;
             scheduled_start = 0;
             countdown_mode = 0;
+            flight_countdown_mode = 1;
+            last_countdown_print = 0;
             pattern_phase = 0;
             pattern_packet_count = 0;
             timecode_active = 1;
@@ -915,6 +937,16 @@ int main(int argc, char* argv[]) {
 
         if (countdown_mode && (packet_counter - last_countdown_print) >= 100) {
             print_countdown();
+            last_countdown_print = packet_counter;
+        }
+
+        if (flight_countdown_mode && (packet_counter - last_countdown_print) >= 100) {
+            if (packet_counter >= schedule_packet) {
+                flight_countdown_mode = 0;
+                log_event("СТАРТ");
+            } else {
+                print_flight_countdown();
+            }
             last_countdown_print = packet_counter;
         }
 
