@@ -11,7 +11,7 @@
 #include <poll.h>                   // pollfd, poll, POLLIN
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.7.0"
+#define PROGRAM_VERSION "1.7.2"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -283,18 +283,18 @@ static void load_time_offset(void) {
 static void log_event(const char* msg) {
     char tbuf[16];
     format_time(current_trigger_tact, tbuf, sizeof(tbuf));
-    fprintf(log_file, "[%s PACKET#%u] %s\n", tbuf, current_trigger_tact, msg);
+    fprintf(log_file, "[%s] %s\n", tbuf, msg);
     fflush(log_file);
-    printf("[%s PACKET#%u] %s\n", tbuf, current_trigger_tact, msg);
+    printf("[%s] %s\n", tbuf, msg);
 }
 
 static void print_countdown(void) {
     char tbuf[16];
     format_time(current_trigger_tact, tbuf, sizeof(tbuf));
-    int64_t diff_packets = first_timecode_packet - packet_counter;
-    printf("[%s PACKET#%u] До первого таймкода: %lld пакетов (%lld.%03lld сек) | Первый таймкод на пакете: %llu\n",
-           tbuf, current_trigger_tact, diff_packets, diff_packets / 100, (diff_packets % 100) * 10,
-           first_timecode_packet);
+    int64_t to_first = first_timecode_packet - packet_counter;
+    int64_t to_start = schedule_packet - packet_counter;
+    printf("[%s] Время до первой команды: %lld сек. Время до старта: %lld сек\n",
+           tbuf, (to_first + 99) / 100, (to_start + 99) / 100);
 }
 
 static uint8_t get_timecode_byte7(const char* name);
@@ -755,8 +755,8 @@ int main(int argc, char* argv[]) {
             timecode_active = 0;
             char tbuf[16];
             format_time(current_trigger_tact, tbuf, sizeof(tbuf));
-            printf("[%s PACKET#%u] Запланирован старт на %02d:%02d:%02d (через %d сек)\n",
-                   tbuf, current_trigger_tact, start_time_h, start_time_m, start_time_s, diff_sec);
+            printf("[%s] Запланирован старт на %02d:%02d:%02d (через %d сек)\n",
+                   tbuf, start_time_h, start_time_m, start_time_s, diff_sec);
         } else if (start_delay_packets >= 0) {
             schedule_packet = packet_counter + start_delay_packets;
             schedule_delay_packets = start_delay_packets;
@@ -1015,8 +1015,6 @@ int main(int argc, char* argv[]) {
 
             trigger_counter++;
 
-            // process_timecodes теперь вызывается в основном цикле
-
             if (send_enabled) {
                 uint8_t byte7_value = 0;
                 if (test_mode) {
@@ -1109,8 +1107,8 @@ int main(int argc, char* argv[]) {
                             has_last_pkt = 0;
                             char tbuf[16];
                             format_time(current_trigger_tact, tbuf, sizeof(tbuf));
-                            printf("[%s PACKET#%u] Запланирован старт на %02d:%02d:%02d (через %d сек)\n",
-                                   tbuf, current_trigger_tact, start_time_h, start_time_m, start_time_s, diff_sec);
+                            printf("[%s] Запланирован старт на %02d:%02d:%02d (через %d сек)\n",
+                                   tbuf, start_time_h, start_time_m, start_time_s, diff_sec);
                         } else {
                             printf("\033[31mОшибка: время старта %02d:%02d:%02d уже прошло, пакет игнорирован\033[0m\n",
                                    start_time_h, start_time_m, start_time_s);
