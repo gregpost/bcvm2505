@@ -25,11 +25,16 @@
 #define sleep_ms(x) usleep((x) * 1000)
 #endif
 
-#define PROGRAM_VERSION "1.4.0"
+#define PROGRAM_VERSION "1.4.4"
 #define TARGET_IP "192.168.17.246"
 #define LOCAL_PORT 5000
 #define REMOTE_PORT 4000
 #define DEFAULT_FILE "timecodes.ini"
+#define TFTP_PORT 69
+#define TFTP_WRQ 2
+#define TFTP_DATA 3
+#define TFTP_ACK 4
+#define TFTP_BLOCK_SIZE 512
 #define MAX_LINE 1024
 #define MAX_JOURNAL_ENTRIES 100000
 
@@ -46,6 +51,9 @@ static char timecodes_names[256][64];
 static int32_t timecodes_offsets[256];
 static int timecode_count = 0;
 static int32_t first_offset_ms = 0;
+static int use_tftp = 0;
+static const char* tftp_file = NULL;
+static const char* tftp_remote_path = "/home/cyclogram.ini";
 
 #ifdef _WIN32
 static BOOL WINAPI ctrl_handler(DWORD ctrl_type) {
@@ -155,6 +163,73 @@ static void add_journal_entry_ms(const char* state, long long elapsed_ms) {
     journal_count++;
 }
 
+static int tftp_send_file(const char* server_ip, const char* filepath) {
+#ifdef _WIN32
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return -1;
+#endif
+    FILE* f = fopen(filepath, "rb");
+    if (!f) {
+#ifdef _WIN32
+        WSACleanup();
+#endif
+        return -1;
+    }
+    int sock = socket(AF_INET, SOCK_DGRAM, 0);
+    struct sockaddr_in server;
+    server.sin_family = AF_INET;
+    server.sin_port = htons(TFTP_PORT);
+    server.sin_addr.s_addr = inet_addr(server_ip);
+    int timeout = 5000;
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, (char*)&timeout, sizeof(timeout));
+    uint8_t buf[4 + TFTP_BLOCK_SIZE];
+    const char* fname = tftp_remote_path;
+    if (!fname) {
+        fname = strrchr(filepath, '/');
+        if (!fname) fname = strrchr(filepath, '\\');
+        if (!fname) fname = filepath;
+        else fname++;
+    }
+    int fnlen = strlen(fname);
+    buf[0] = 0; buf[1] = TFTP_WRQ;
+    memcpy(buf + 2, fname, fnlen + 1);
+    memcpy(buf + 2 + fnlen + 1, "octet", 6);
+    sendto(sock, (char*)buf, 2 + fnlen + 1 + 6, 0, (struct sockaddr*)&server, sizeof(server));
+    struct sockaddr_in from;
+    int from_len = sizeof(from);
+    int rr = recvfrom(sock, (char*)buf, sizeof(buf), 0, (struct sockaddr*)&from, &from_len);
+    if (rr < 4 || buf[1] != TFTP_ACK || buf[2] != 0 || buf[3] != 0) {
+        fclose(f);
+        closesocket(sock);
+#ifdef _WIN32
+        WSACleanup();
+#endif
+        return -1;
+    }
+    uint16_t block = 1;
+    long total = 0;
+    while (1) {
+        buf[0] = 0; buf[1] = TFTP_DATA;
+        buf[2] = (block >> 8) & 0xFF;
+        buf[3] = block & 0xFF;
+        int n = fread(buf + 4, 1, TFTP_BLOCK_SIZE, f);
+        sendto(sock, (char*)buf, 4 + n, 0, (struct sockaddr*)&server, sizeof(server));
+        rr = recvfrom(sock, (char*)buf, sizeof(buf), 0, (struct sockaddr*)&from, &from_len);
+        if (rr < 4 || buf[1] != TFTP_ACK) break;
+        uint16_t ack_block = (buf[2] << 8) | buf[3];
+        if (ack_block != block) break;
+        total += n;
+        if (n < TFTP_BLOCK_SIZE) break;
+        block++;
+    }
+    fclose(f);
+    closesocket(sock);
+#ifdef _WIN32
+    WSACleanup();
+#endif
+    return total;
+}
+
 static void save_journal_to_file(void) {
     if (!save_journal || journal_count == 0 || !journal_file) return;
     FILE* jf = fopen(journal_file, "w");
@@ -188,12 +263,35 @@ int main(int argc, char* argv[]) {
     const char* filepath = DEFAULT_FILE;
     int i;
     for (i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "-st") == 0 || strcmp(argv[i], "--save-timecodes") == 0) {
+        if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+            printf("cyclogram_sender v%s\n\n", PROGRAM_VERSION);
+            printf("Usage: %s [options] [file]\n\n", argv[0]);
+            printf("Options:\n");
+            printf("  -h, --help              Show this help\n");
+            printf("  -t, --tftp [file]       Send via TFTP (default file: %s)\n", DEFAULT_FILE);
+            printf("  -o, --output <path>     Remote path for TFTP (default: /home/cyclogram.ini)\n");
+            printf("  -st, --save-timecodes [file]  Save journal (default: log.txt)\n");
+            printf("  file                    File to send (default: %s)\n", DEFAULT_FILE);
+            return 0;
+        } else if (strcmp(argv[i], "-st") == 0 || strcmp(argv[i], "--save-timecodes") == 0) {
             save_journal = 1;
             if ((i + 1) < argc && argv[i + 1][0] != '-') {
                 journal_file = argv[++i];
             } else {
                 journal_file = "log.txt";
+            }
+        } else if (strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--tftp") == 0) {
+            use_tftp = 1;
+            if ((i + 1) < argc && argv[i + 1][0] != '-') {
+                tftp_file = argv[++i];
+                filepath = tftp_file;
+            } else {
+                tftp_file = DEFAULT_FILE;
+                filepath = DEFAULT_FILE;
+            }
+        } else if (strcmp(argv[i], "-o") == 0 || strcmp(argv[i], "--output") == 0) {
+            if ((i + 1) < argc) {
+                tftp_remote_path = argv[++i];
             }
         } else {
             filepath = argv[i];
@@ -290,11 +388,22 @@ int main(int argc, char* argv[]) {
     remote_addr.sin_port = htons(REMOTE_PORT);
     remote_addr.sin_addr.s_addr = inet_addr(TARGET_IP);
     
-    sendto(sock, content, (int)file_size, 0,
-           (struct sockaddr*)&remote_addr, sizeof(remote_addr));
-    
-    printf("Sent %s to %s:%d (%ld bytes)\n",
-           filepath, TARGET_IP, REMOTE_PORT, file_size);
+    if (use_tftp) {
+        const char* tf = tftp_file ? tftp_file : filepath;
+        int sent = tftp_send_file(TARGET_IP, tf);
+        if (sent >= 0) {
+            printf("Sent %s to %s via TFTP (%d bytes)\n", tf, TARGET_IP, sent);
+        } else {
+            fprintf(stderr, "TFTP send failed, falling back to UDP\n");
+            sendto(sock, content, (int)file_size, 0,
+                   (struct sockaddr*)&remote_addr, sizeof(remote_addr));
+            printf("Sent %s to %s:%d via UDP (%ld bytes)\n", filepath, TARGET_IP, REMOTE_PORT, file_size);
+        }
+    } else {
+        sendto(sock, content, (int)file_size, 0,
+               (struct sockaddr*)&remote_addr, sizeof(remote_addr));
+        printf("Sent %s to %s:%d (%ld bytes)\n", filepath, TARGET_IP, REMOTE_PORT, file_size);
+    }
     
 #ifdef _WIN32
     SetConsoleCtrlHandler(ctrl_handler, TRUE);
