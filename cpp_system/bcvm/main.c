@@ -11,7 +11,7 @@
 #include <poll.h>                   // pollfd, poll, POLLIN
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.8.0"
+#define PROGRAM_VERSION "1.8.1"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -299,11 +299,16 @@ static void print_countdown(void) {
 }
 
 static const char* get_current_command_name(void) {
+    if (active_timecode_count > 0) {
+        for (int i = active_timecode_count - 1; i >= 0; i--) {
+            if (active_timecodes[i].byte7 != 0 || strcmp(active_timecodes[i].name, "START_BIT7") != 0) {
+                return active_timecodes[i].name;
+            }
+        }
+        return active_timecodes[active_timecode_count - 1].name;
+    }
     if (current_timecode_index >= 0 && current_timecode_index < timecode_count) {
         return timecodes[current_timecode_index].name;
-    }
-    if (active_timecode_count > 0) {
-        return active_timecodes[active_timecode_count - 1].name;
     }
     return "—";
 }
@@ -598,7 +603,7 @@ static void process_timecodes(int32_t elapsed_packets) {
             log_event(msg);
             timecode_sending = has_cmd ? 1 : 0;
             if (timecodes[current_timecode_index].offset_ms == 0) {
-                log_event("Старт");
+                log_event("СТАРТ");
                 if (active_timecode_count < MAX_ACTIVE_TIMECODES) {
                     active_timecodes[active_timecode_count].name = "START_BIT7";
                     active_timecodes[active_timecode_count].lifetime_packets = 0x7FFFFFFF;
@@ -941,9 +946,8 @@ int main(int argc, char* argv[]) {
         }
 
         if (flight_countdown_mode && (packet_counter - last_countdown_print) >= 100) {
-            if (packet_counter >= schedule_packet) {
+            if (timecode_active && active_timecode_count == 0 && current_timecode_index + 1 >= timecode_count) {
                 flight_countdown_mode = 0;
-                log_event("СТАРТ");
             } else {
                 print_flight_countdown();
             }
