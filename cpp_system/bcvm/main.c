@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define PROGRAM_VERSION "1.9.3"
+#define PROGRAM_VERSION "1.9.4"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -115,6 +115,7 @@ static int pattern_packet_count = 0;
 static int pattern_phase1_duration = PATTERN_PHASE1_PACKETS_DEFAULT;
 static int countdown_mode = 0;
 static int flight_countdown_mode = 0;
+static int stop_activated = 0;
 static uint64_t last_countdown_print = 0;
 static uint64_t last_idle_print = 0;
 static int send_sock = -1;
@@ -331,8 +332,15 @@ static void print_flight_countdown(void) {
     format_time(current_trigger_tact, tbuf, sizeof(tbuf));
     int64_t to_start = schedule_packet - packet_counter;
     const char* cmd = get_current_command_name();
-    printf("[%s] Команда %s. Время до старта: %lld сек\n",
-           tbuf, cmd, (to_start + 99) / 100);
+    int64_t diff = (to_start + 99) / 100;
+    if (stop_activated) {
+        diff = -diff;
+    }
+    if (diff >= 0) {
+        printf("[%s] Команда %s. Время до старта: %lld сек\n", tbuf, cmd, diff);
+    } else {
+        printf("[%s] Команда %s. Время полёта: %lld сек\n", tbuf, cmd, -diff);
+    }
 }
 
 static uint8_t get_timecode_byte7(const char* name);
@@ -623,6 +631,11 @@ static void process_timecodes(int32_t elapsed_packets) {
                     active_timecodes[active_timecode_count].byte7 = 0x80;
                     active_timecode_count++;
                 }
+            }
+            if (byte7 == 0x00 && has_cmd) {
+                stop_activated = 1;
+                flight_countdown_mode = 0;
+                last_idle_print = 0;
             }
         }
     }
@@ -986,6 +999,13 @@ int main(int argc, char* argv[]) {
             last_idle_print = packet_counter;
         }
 
+        if (stop_activated && (packet_counter - last_idle_print) >= 100) {
+            char tbuf[16];
+            format_time(current_trigger_tact, tbuf, sizeof(tbuf));
+            printf("[%s] Ожидание команды\n", tbuf);
+            last_idle_print = packet_counter;
+        }
+
         if (countdown_mode && (packet_counter - last_countdown_print) >= 100) {
             print_countdown();
             last_countdown_print = packet_counter;
@@ -1188,6 +1208,7 @@ int main(int argc, char* argv[]) {
                             msb_set = 0;
                             active_timecode_count = 0;
                             has_last_pkt = 0;
+                            stop_activated = 0;
                             char tbuf[16];
                             format_time(current_trigger_tact, tbuf, sizeof(tbuf));
                             printf("[%s] Запланирован старт (таймкод 0) на %02d:%02d:%02d (через %d сек), первая команда через %lld сек\n",
