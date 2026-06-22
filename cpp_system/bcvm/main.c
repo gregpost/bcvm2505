@@ -11,7 +11,7 @@
 #include <poll.h>                   // pollfd, poll, POLLIN
 #include <stdlib.h>                 // abs
 
-#define PROGRAM_VERSION "1.7.2"
+#define PROGRAM_VERSION "1.7.3"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -755,8 +755,9 @@ int main(int argc, char* argv[]) {
             timecode_active = 0;
             char tbuf[16];
             format_time(current_trigger_tact, tbuf, sizeof(tbuf));
-            printf("[%s] Запланирован старт на %02d:%02d:%02d (через %d сек)\n",
-                   tbuf, start_time_h, start_time_m, start_time_s, diff_sec);
+            printf("[%s] Запланирован старт (таймкод 0) на %02d:%02d:%02d (через %d сек), первая команда через %lld сек\n",
+                   tbuf, start_time_h, start_time_m, start_time_s, diff_sec,
+                   (first_timecode_packet - packet_counter + 99) / 100);
         } else if (start_delay_packets >= 0) {
             schedule_packet = packet_counter + start_delay_packets;
             schedule_delay_packets = start_delay_packets;
@@ -768,8 +769,8 @@ int main(int argc, char* argv[]) {
             timecode_active = 0;
             char tbuf[16];
             format_time(current_trigger_tact, tbuf, sizeof(tbuf));
-            printf("[%s] Запланирован старт через %lld сек, первая команда через %lld сек\n",
-                   tbuf, start_delay_packets / 100, (first_timecode_packet - packet_counter) / 100);
+            printf("[%s] Запланирован старт (таймкод 0) через %lld сек, первая команда через %lld сек\n",
+                   tbuf, start_delay_packets / 100, (first_timecode_packet - packet_counter + 99) / 100);
         } else {
             schedule_packet = packet_counter + 1000;
             schedule_delay_packets = 1000;
@@ -781,8 +782,8 @@ int main(int argc, char* argv[]) {
             timecode_active = 0;
             char tbuf[16];
             format_time(current_trigger_tact, tbuf, sizeof(tbuf));
-            printf("[%s] Запланирован старт через %lld сек, первая команда через %lld сек\n",
-                   tbuf, (int64_t)10, (first_timecode_packet - packet_counter) / 100);
+            printf("[%s] Запланирован старт (таймкод 0) через %lld сек, первая команда через %lld сек\n",
+                   tbuf, (int64_t)10, (first_timecode_packet - packet_counter + 99) / 100);
         }
     }
 
@@ -891,7 +892,7 @@ int main(int argc, char* argv[]) {
     int has_last_pkt = 0;
 
     while (running) {
-        if (scheduled_start && packet_counter >= schedule_packet) {
+        if (scheduled_start && packet_counter >= first_timecode_packet) {
             send_enabled = 1;
             scheduled_start = 0;
             countdown_mode = 0;
@@ -1107,8 +1108,9 @@ int main(int argc, char* argv[]) {
                             has_last_pkt = 0;
                             char tbuf[16];
                             format_time(current_trigger_tact, tbuf, sizeof(tbuf));
-                            printf("[%s] Запланирован старт на %02d:%02d:%02d (через %d сек)\n",
-                                   tbuf, start_time_h, start_time_m, start_time_s, diff_sec);
+                            printf("[%s] Запланирован старт (таймкод 0) на %02d:%02d:%02d (через %d сек), первая команда через %lld сек\n",
+                                   tbuf, start_time_h, start_time_m, start_time_s, diff_sec,
+                                   (first_timecode_packet - packet_counter + 99) / 100);
                         } else {
                             printf("\033[31mОшибка: время старта %02d:%02d:%02d уже прошло, пакет игнорирован\033[0m\n",
                                    start_time_h, start_time_m, start_time_s);
@@ -1128,8 +1130,8 @@ int main(int argc, char* argv[]) {
                         has_last_pkt = 0;
                         char tbuf[16];
                         format_time(current_trigger_tact, tbuf, sizeof(tbuf));
-                        printf("[%s] Запланирован старт через %lld сек, первая команда через %lld сек\n",
-                               tbuf, start_delay_packets / 100, (first_timecode_packet - packet_counter) / 100);
+                        printf("[%s] Запланирован старт (таймкод 0) через %lld сек, первая команда через %lld сек\n",
+                               tbuf, start_delay_packets / 100, (first_timecode_packet - packet_counter + 99) / 100);
                     } else {
                         printf("\033[31mОшибка: не указано время старта (START_UTC_TIME) или задержка (START_DELAY_MS), пакет игнорирован\033[0m\n");
                     }
