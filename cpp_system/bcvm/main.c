@@ -10,8 +10,11 @@
 #include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf
 #include <poll.h>                   // pollfd, poll, POLLIN
 #include <stdlib.h>                 // abs
+#include <fcntl.h>                  // O_RDONLY
+#include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
+#include <libgen.h>                 // basename
 
-#define PROGRAM_VERSION "1.8.1"
+#define PROGRAM_VERSION "1.9.3"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -28,6 +31,14 @@
 #define MAX_TIMECODES 64
 #define MAX_TIMECODE_NAME 128
 #define MAX_LINE 256
+#define TFTP_PORT 69
+#define TFTP_BUF_SIZE 516
+#define TFTP_DATA_SIZE 512
+#define OP_RRQ 1
+#define OP_WRQ 2
+#define OP_DATA 3
+#define OP_ACK 4
+#define OP_ERROR 5
 
 struct YVToYLSPacket {
     uint8_t  yls_index;
@@ -161,6 +172,8 @@ static uint32_t test_packet_counter = 0;
 static int trigger_skip_count = 1;
 static uint32_t trigger_skip_counter = 0;
 static int send_repeat_count = 1;
+static int tftp_sock = -1;
+static int tftp_enabled = 0;
 
 void signal_handler(int sig) {
     (void)sig;
@@ -747,6 +760,8 @@ int main(int argc, char* argv[]) {
             sscanf(argv[++i], "%d", &val);
             if (val < 1) val = 1;
             send_repeat_count = val;
+        } else if (strcmp(argv[i], "--tftp") == 0) {
+            tftp_enabled = 1;
         } else if ((strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--time") == 0) && (i + 1) < argc) {
             int h = 0, m = 0, s = 0;
             if (sscanf(argv[++i], "%d:%d:%d", &h, &m, &s) == 3 && h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 60) {
@@ -886,12 +901,38 @@ int main(int argc, char* argv[]) {
         }
     }
 
+    if (tftp_enabled) {
+        tftp_sock = socket(AF_INET, SOCK_DGRAM, 0);
+        if (tftp_sock >= 0) {
+            int opt_tftp = 1;
+            setsockopt(tftp_sock, SOL_SOCKET, SO_REUSEADDR, &opt_tftp, sizeof(opt_tftp));
+            struct sockaddr_in tftp_addr;
+            memset(&tftp_addr, 0, sizeof(tftp_addr));
+            tftp_addr.sin_family = AF_INET;
+            tftp_addr.sin_port = htons(TFTP_PORT);
+            tftp_addr.sin_addr.s_addr = INADDR_ANY;
+            if (bind(tftp_sock, (struct sockaddr*)&tftp_addr, sizeof(tftp_addr)) < 0) {
+                fprintf(stderr, "TFTP bind() failed on port %d\n", TFTP_PORT);
+                close(tftp_sock);
+                tftp_sock = -1;
+            } else {
+                struct timeval tv_tftp = {2, 0};
+                setsockopt(tftp_sock, SOL_SOCKET, SO_RCVTIMEO, &tv_tftp, sizeof(tv_tftp));
+                printf("TFTP сервер запущен на порту %d\n", TFTP_PORT);
+                fprintf(log_file, "TFTP сервер запущен на порту %d\n", TFTP_PORT);
+                fflush(log_file);
+            }
+        } else {
+            fprintf(stderr, "TFTP socket() failed\n");
+        }
+    }
+
     uint8_t buffer[BUFFER_SIZE];
     struct sockaddr_in from_addr;
     socklen_t from_len = sizeof(from_addr);
 
-    int nfds = tc_flag ? 2 : 3;
-    struct pollfd fds[3];
+    int nfds = (tc_flag ? 2 : 3) + (tftp_sock >= 0 ? 1 : 0);
+    struct pollfd fds[4];
     fds[0].fd = recv_sock;
     fds[0].events = POLLIN;
     fds[1].fd = send_sock;
@@ -899,6 +940,11 @@ int main(int argc, char* argv[]) {
     if (!tc_flag) {
         fds[2].fd = control_sock;
         fds[2].events = POLLIN;
+    }
+    if (tftp_sock >= 0) {
+        int tftp_idx = (tc_flag ? 2 : 3);
+        fds[tftp_idx].fd = tftp_sock;
+        fds[tftp_idx].events = POLLIN;
     }
 
     fprintf(log_file, "Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n",
@@ -954,7 +1000,7 @@ int main(int argc, char* argv[]) {
             last_countdown_print = packet_counter;
         }
 
-        int ret = poll(fds, nfds, (countdown_mode || (!send_enabled && !scheduled_start)) ? 100 : 0);
+        int ret = poll(fds, nfds, 10);
         if (ret < 0) continue;
 
         if (timecode_active) {
@@ -1174,11 +1220,126 @@ int main(int argc, char* argv[]) {
                 }
             }
         }
+
+        if (tftp_sock >= 0) {
+            int tftp_idx = (tc_flag ? 2 : 3);
+            if (fds[tftp_idx].revents & POLLIN) {
+                static unsigned char tftp_buf[TFTP_BUF_SIZE];
+                static struct sockaddr_in tftp_client;
+                static socklen_t tftp_client_len;
+                static unsigned char tftp_ack[4];
+                static int tftp_expected_block;
+                static FILE* tftp_file;
+                static char tftp_local_name[256];
+                static char* tftp_slash;
+                static int tftp_ch;
+
+                memset(tftp_buf, 0, sizeof(tftp_buf));
+                memset(&tftp_client, 0, sizeof(tftp_client));
+                tftp_client_len = sizeof(tftp_client);
+
+                memset(tftp_buf, 0, sizeof(tftp_buf));
+                memset(&tftp_client, 0, sizeof(tftp_client));
+                tftp_client_len = sizeof(tftp_client);
+
+                int tftp_n = recvfrom(tftp_sock, tftp_buf, sizeof(tftp_buf), 0,
+                                     (struct sockaddr*)&tftp_client, &tftp_client_len);
+                printf("TFTP: recvfrom=%d errno=%d\n", tftp_n, errno);
+                fprintf(log_file, "TFTP: recvfrom=%d errno=%d\n", tftp_n, errno);
+                fflush(log_file);
+
+                if (tftp_n < 4) continue;
+
+                int tftp_op = (tftp_buf[0] << 8) | tftp_buf[1];
+                char* tftp_filename = (char*)(tftp_buf + 2);
+
+                memset(tftp_local_name, 0, sizeof(tftp_local_name));
+                tftp_slash = strrchr(tftp_filename, '/');
+                if (tftp_slash) {
+                    strncpy(tftp_local_name, tftp_slash + 1, sizeof(tftp_local_name) - 1);
+                } else {
+                    strncpy(tftp_local_name, tftp_filename, sizeof(tftp_local_name) - 1);
+                }
+
+                printf("TFTP: '%s' опкод=%d от %s:%d\n",
+                       tftp_filename, tftp_op,
+                       inet_ntoa(tftp_client.sin_addr), ntohs(tftp_client.sin_port));
+                fprintf(log_file, "TFTP: '%s' опкод=%d от %s:%d\n",
+                        tftp_filename, tftp_op,
+                        inet_ntoa(tftp_client.sin_addr), ntohs(tftp_client.sin_port));
+                fflush(log_file);
+
+                if (tftp_op == OP_WRQ) {
+                    tftp_file = fopen(tftp_local_name, "wb");
+                    if (!tftp_file) {
+                        memset(tftp_buf, 0, sizeof(tftp_buf));
+                        tftp_buf[1] = OP_ERROR;
+                        tftp_buf[3] = 2;
+                        strcpy((char*)(tftp_buf + 4), "Access violation");
+                        sendto(tftp_sock, tftp_buf, 21, 0,
+                               (struct sockaddr*)&tftp_client, tftp_client_len);
+                        continue;
+                    }
+
+                    memset(tftp_ack, 0, 4);
+                    tftp_ack[1] = OP_ACK;
+                    sendto(tftp_sock, tftp_ack, 4, 0,
+                           (struct sockaddr*)&tftp_client, tftp_client_len);
+                    printf("TFTP: ACK0 отправлен\n");
+                    fprintf(log_file, "TFTP: ACK0 отправлен\n");
+                    fflush(log_file);
+
+                    tftp_expected_block = 1;
+                    while (1) {
+                        memset(tftp_buf, 0, sizeof(tftp_buf));
+                        memset(&tftp_client, 0, sizeof(tftp_client));
+                        tftp_client_len = sizeof(tftp_client);
+
+                        tftp_n = recvfrom(tftp_sock, tftp_buf, sizeof(tftp_buf), 0,
+                                         (struct sockaddr*)&tftp_client, &tftp_client_len);
+                        if (tftp_n < 4) break;
+
+                        tftp_op = (tftp_buf[0] << 8) | tftp_buf[1];
+                        int tftp_block = (tftp_buf[2] << 8) | tftp_buf[3];
+
+                        if (tftp_op == OP_DATA && tftp_block == tftp_expected_block) {
+                            int data_len = tftp_n - 4;
+                            fwrite(tftp_buf + 4, 1, data_len, tftp_file);
+                            tftp_expected_block++;
+
+                            memset(tftp_ack, 0, 4);
+                            tftp_ack[1] = OP_ACK;
+                            tftp_ack[2] = (tftp_block >> 8) & 0xFF;
+                            tftp_ack[3] = tftp_block & 0xFF;
+                            sendto(tftp_sock, tftp_ack, 4, 0,
+                                   (struct sockaddr*)&tftp_client, tftp_client_len);
+
+                            if (data_len < TFTP_DATA_SIZE) {
+                                fclose(tftp_file);
+                                printf("TFTP: '%s' принят\n", tftp_local_name);
+                                fprintf(log_file, "TFTP: '%s' принят\n", tftp_local_name);
+
+                                printf("\n=== %s ===\n", tftp_local_name);
+                                tftp_file = fopen(tftp_local_name, "rb");
+                                if (tftp_file) {
+                                    while ((tftp_ch = fgetc(tftp_file)) != EOF) putchar(tftp_ch);
+                                    fclose(tftp_file);
+                                }
+                                printf("\n=== КОНЕЦ ===\n\n");
+                                fflush(log_file);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fclose(log_file);
     close(recv_sock);
     close(send_sock);
     if (!tc_flag) close(control_sock);
+    if (tftp_sock >= 0) close(tftp_sock);
     return 0;
 }
