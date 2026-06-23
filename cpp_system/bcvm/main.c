@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define PROGRAM_VERSION "1.10.0"
+#define PROGRAM_VERSION "1.11.0"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -173,7 +173,7 @@ static int trigger_skip_count = 1;
 static uint32_t trigger_skip_counter = 0;
 static int send_repeat_count = 1;
 static int tftp_sock = -1;
-static int tftp_enabled = 0;
+
 
 void signal_handler(int sig) {
     (void)sig;
@@ -726,8 +726,6 @@ int main(int argc, char* argv[]) {
             sscanf(argv[++i], "%d", &val);
             if (val < 1) val = 1;
             send_repeat_count = val;
-        } else if (strcmp(argv[i], "--tftp") == 0) {
-            tftp_enabled = 1;
         } else if ((strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--time") == 0) && (i + 1) < argc) {
             int h = 0, m = 0, s = 0;
             if (sscanf(argv[++i], "%d:%d:%d", &h, &m, &s) == 3 && h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 60) {
@@ -862,30 +860,28 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    if (tftp_enabled) {
-        tftp_sock = socket(AF_INET, SOCK_DGRAM, 0);
-        if (tftp_sock >= 0) {
-            int opt_tftp = 1;
-            setsockopt(tftp_sock, SOL_SOCKET, SO_REUSEADDR, &opt_tftp, sizeof(opt_tftp));
-            struct sockaddr_in tftp_addr;
-            memset(&tftp_addr, 0, sizeof(tftp_addr));
-            tftp_addr.sin_family = AF_INET;
-            tftp_addr.sin_port = htons(TFTP_PORT);
-            tftp_addr.sin_addr.s_addr = INADDR_ANY;
-            if (bind(tftp_sock, (struct sockaddr*)&tftp_addr, sizeof(tftp_addr)) < 0) {
-                fprintf(stderr, "TFTP bind() failed on port %d\n", TFTP_PORT);
-                close(tftp_sock);
-                tftp_sock = -1;
-            } else {
-                struct timeval tv_tftp = {2, 0};
-                setsockopt(tftp_sock, SOL_SOCKET, SO_RCVTIMEO, &tv_tftp, sizeof(tv_tftp));
-                printf("TFTP сервер запущен на порту %d\n", TFTP_PORT);
-                fprintf(log_file, "TFTP сервер запущен на порту %d\n", TFTP_PORT);
-                fflush(log_file);
-            }
+    tftp_sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (tftp_sock >= 0) {
+        int opt_tftp = 1;
+        setsockopt(tftp_sock, SOL_SOCKET, SO_REUSEADDR, &opt_tftp, sizeof(opt_tftp));
+        struct sockaddr_in tftp_addr;
+        memset(&tftp_addr, 0, sizeof(tftp_addr));
+        tftp_addr.sin_family = AF_INET;
+        tftp_addr.sin_port = htons(TFTP_PORT);
+        tftp_addr.sin_addr.s_addr = INADDR_ANY;
+        if (bind(tftp_sock, (struct sockaddr*)&tftp_addr, sizeof(tftp_addr)) < 0) {
+            fprintf(stderr, "TFTP bind() failed on port %d\n", TFTP_PORT);
+            close(tftp_sock);
+            tftp_sock = -1;
         } else {
-            fprintf(stderr, "TFTP socket() failed\n");
+            struct timeval tv_tftp = {2, 0};
+            setsockopt(tftp_sock, SOL_SOCKET, SO_RCVTIMEO, &tv_tftp, sizeof(tv_tftp));
+            printf("TFTP сервер запущен на порту %d\n", TFTP_PORT);
+            fprintf(log_file, "TFTP сервер запущен на порту %d\n", TFTP_PORT);
+            fflush(log_file);
         }
+    } else {
+        fprintf(stderr, "TFTP socket() failed\n");
     }
 
     uint8_t buffer[BUFFER_SIZE];
@@ -1286,13 +1282,77 @@ int main(int argc, char* argv[]) {
                                 printf("TFTP: '%s' принят\n", tftp_local_name);
                                 fprintf(log_file, "TFTP: '%s' принят\n", tftp_local_name);
 
-                                printf("\n=== %s ===\n", tftp_local_name);
+                                printf("\n=== Принятый файл таймкодов (TFTP) ===\n");
                                 tftp_file = fopen(tftp_local_name, "rb");
                                 if (tftp_file) {
-                                    while ((tftp_ch = fgetc(tftp_file)) != EOF) putchar(tftp_ch);
+                                    fseek(tftp_file, 0, SEEK_END);
+                                    long fsize = ftell(tftp_file);
+                                    rewind(tftp_file);
+                                    if (fsize > 0 && fsize < 65536) {
+                                        char* tftp_data = (char*)malloc(fsize + 1);
+                                        if (tftp_data) {
+                                            fread(tftp_data, 1, fsize, tftp_file);
+                                            tftp_data[fsize] = '\0';
+                                            printf("%s", tftp_data);
+                                            printf("\n=== Конец файла ===\n\n");
+                                            parse_timecode_data(tftp_data, fsize);
+                                            if (timecode_count > 0) {
+                                                journal_start_packet = packet_counter;
+                                                printf("Принято таймкодов по TFTP: %d\n", timecode_count);
+                                                if (start_time_h >= 0 && start_time_m >= 0 && start_time_s >= 0) {
+                                                    int32_t target_sec = start_time_h * 3600 + start_time_m * 60 + start_time_s;
+                                                    int64_t abs_sec = (int64_t)(current_trigger_tact / 100) + time_offset_sec + overflow_compensation;
+                                                    int32_t current_sec = (int32_t)(abs_sec % 86400);
+                                                    int32_t diff_sec = target_sec - current_sec;
+                                                    if (diff_sec < 0) diff_sec += 86400;
+                                                    if (diff_sec >= 0 && diff_sec < 86400) {
+                                                        schedule_packet = packet_counter + diff_sec * 100;
+                                                        schedule_delay_packets = diff_sec * 100;
+                                                        first_timecode_packet = schedule_packet + first_timecode_offset_packets;
+                                                        scheduled_start = 1;
+                                                        countdown_mode = 1;
+                                                        last_countdown_print = 0;
+                                                        send_enabled = 0;
+                                                        timecode_active = 0;
+                                                        msb_set = 0;
+                                                        active_timecode_count = 0;
+                                                        has_last_pkt = 0;
+                                                        stop_activated = 0;
+                                                        char tbuf[16];
+                                                        format_time(current_trigger_tact, tbuf, sizeof(tbuf));
+                                                        printf("[%s] Запланирован старт (таймкод 0) на %02d:%02d:%02d (через %d сек), первая команда через %lld сек\n",
+                                                               tbuf, start_time_h, start_time_m, start_time_s, diff_sec,
+                                                               (first_timecode_packet - packet_counter + 99) / 100);
+                                                    } else {
+                                                        printf("\033[31mОшибка: время старта %02d:%02d:%02d уже прошло, пакет игнорирован\033[0m\n",
+                                                               start_time_h, start_time_m, start_time_s);
+                                                    }
+                                                } else if (start_delay_packets >= 0) {
+                                                    printf("Задержка старта: %lld пакетов (%lld мс)\n", start_delay_packets, start_delay_packets * 10);
+                                                    schedule_packet = packet_counter + start_delay_packets;
+                                                    schedule_delay_packets = start_delay_packets;
+                                                    first_timecode_packet = schedule_packet + first_timecode_offset_packets;
+                                                    scheduled_start = 1;
+                                                    countdown_mode = 1;
+                                                    last_countdown_print = 0;
+                                                    send_enabled = 0;
+                                                    timecode_active = 0;
+                                                    msb_set = 0;
+                                                    active_timecode_count = 0;
+                                                    has_last_pkt = 0;
+                                                    char tbuf[16];
+                                                    format_time(current_trigger_tact, tbuf, sizeof(tbuf));
+                                                    printf("[%s] Запланирован старт (таймкод 0) через %lld сек, первая команда через %lld сек\n",
+                                                           tbuf, start_delay_packets / 100, (first_timecode_packet - packet_counter + 99) / 100);
+                                                } else {
+                                                    printf("\033[31mОшибка: не указано время старта (START_UTC_TIME) или задержка (START_DELAY_MS), пакет игнорирован\033[0m\n");
+                                                }
+                                            }
+                                            free(tftp_data);
+                                        }
+                                    }
                                     fclose(tftp_file);
                                 }
-                                printf("\n=== КОНЕЦ ===\n\n");
                                 fflush(log_file);
                                 break;
                             }
