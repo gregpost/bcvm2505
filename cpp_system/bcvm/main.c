@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define PROGRAM_VERSION "1.11.0"
+#define PROGRAM_VERSION "1.11.1"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -443,7 +443,7 @@ void load_timecodes(void) {
     } else {
         load_commands_from_file("commands.ini");
     }
-    printf("Ожидание данных на порту %d\n", LOCAL_CONTROL_PORT);
+    printf("Ожидание UDP пакета на порту %d\n", LOCAL_CONTROL_PORT);
     timecode_count = 0;
 
     if (timecode_count > 0) {
