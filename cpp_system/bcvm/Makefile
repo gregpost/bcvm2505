@@ -1,15 +1,19 @@
-# Makefile — cross-compile yav kernel module for ARM
+# Makefile — сборка модуля ядра yav для ARM (Elvees MCom-02)
 obj-m += yav.o
-yav-objs := main.o
+yav-objs := kernel_module.o
 
-KDIR := /mnt/c/Users/root/linux-4.4.237
-CROSS := arm-linux-gnueabihf-
+KDIR := /mnt/c/Users/root/linux-mcom02-4.4.237
+CROSS_COMPILE := arm-linux-gnueabihf-
+ARCH := arm
+
+.PHONY: all clean prepare
 
 all:
-	echo "CONFIG_MODULES=y" >> $(KDIR)/.config
-	$(MAKE) -C $(KDIR) ARCH=arm CROSS_COMPILE=$(CROSS) olddefconfig
-	$(MAKE) -C $(KDIR) ARCH=arm CROSS_COMPILE=$(CROSS) prepare scripts
-	$(MAKE) -C $(KDIR) M=$(PWD) ARCH=arm CROSS_COMPILE=$(CROSS) modules
+	$(MAKE) -C $(KDIR) M=$(CURDIR) ARCH=$(ARCH) CROSS_COMPILE=$(CROSS_COMPILE) modules
+
+prepare:
+	$(MAKE) -C $(KDIR) ARCH=$(ARCH) CROSS_COMPILE=$(CROSS_COMPILE) olddefconfig
+	$(MAKE) -C $(KDIR) ARCH=$(ARCH) CROSS_COMPILE=$(CROSS_COMPILE) prepare scripts
 
 clean:
-	$(MAKE) -C $(KDIR) M=$(PWD) clean
+	$(MAKE) -C $(KDIR) M=$(CURDIR) ARCH=$(ARCH) CROSS_COMPILE=$(CROSS_COMPILE) clean
