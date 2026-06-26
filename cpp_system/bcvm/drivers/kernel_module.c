@@ -1,16 +1,16 @@
-// file: yanp_net.c
+// file: kernel_module.c
 // Kernel module: receive 100B from 240, send 152B to 230, receive 8192B from 230
 
-#include <linux/module.h>           // MODULE_LICENSE, MODULE_AUTHOR, module_init, module_exit
-#include <linux/kernel.h>           // printk
-#include <linux/net.h>              // socket, sockaddr_in, sock_create, kernel_sendmsg, kernel_recvmsg
-#include <linux/in.h>               // struct sockaddr_in, INADDR_ANY, htons
-#include <linux/fs.h>               // file_operations, register_chrdev, unregister_chrdev
-#include <linux/uaccess.h>          // copy_to_user, copy_from_user
-#include <linux/slab.h>             // kmalloc, kfree
-#include <linux/wait.h>             // wait_queue_head_t, DECLARE_WAIT_QUEUE_HEAD, wake_up_interruptible, wait_event_interruptible
-#include <linux/kthread.h>          // kthread_run, kthread_stop
-#include <linux/delay.h>            // msleep
+#include <linux/module.h>
+#include <linux/kernel.h>
+#include <linux/net.h>
+#include <linux/in.h>
+#include <linux/fs.h>
+#include <linux/uaccess.h>
+#include <linux/slab.h>
+#include <linux/wait.h>
+#include <linux/kthread.h>
+#include <linux/delay.h>
 
 #define PROGRAM_VERSION "1.1.0"
 #define DEVICE_NAME_YANP "yanp"
@@ -41,7 +41,8 @@ static DECLARE_WAIT_QUEUE_HEAD(yals_wq);
 static int yanp_open(struct inode *i, struct file *f) { return 0; }
 static int yanp_release(struct inode *i, struct file *f) { return 0; }
 
-static ssize_t yanp_read(struct file *f, char __user *buf, size_t len, loff_t *off) {
+static ssize_t yanp_read(struct file *f, char __user *buf, size_t len, loff_t *off)
+{
     if (wait_event_interruptible(yanp_wq, yanp_ready))
         return -ERESTARTSYS;
     if (len > RCV_BUF_100) len = RCV_BUF_100;
@@ -50,7 +51,8 @@ static ssize_t yanp_read(struct file *f, char __user *buf, size_t len, loff_t *o
     return len;
 }
 
-static ssize_t yav_write(struct file *f, const char __user *buf, size_t len, loff_t *off) {
+static ssize_t yav_write(struct file *f, const char __user *buf, size_t len, loff_t *off)
+{
     if (len > SND_BUF_152) len = SND_BUF_152;
     if (copy_from_user(yav_data, buf, len)) return -EFAULT;
     yav_ready = 1;
@@ -58,7 +60,8 @@ static ssize_t yav_write(struct file *f, const char __user *buf, size_t len, lof
     return len;
 }
 
-static ssize_t yals_read(struct file *f, char __user *buf, size_t len, loff_t *off) {
+static ssize_t yals_read(struct file *f, char __user *buf, size_t len, loff_t *off)
+{
     if (wait_event_interruptible(yals_wq, yals_ready))
         return -ERESTARTSYS;
     if (len > RCV_BUF_8192) len = RCV_BUF_8192;
@@ -84,36 +87,34 @@ static struct file_operations yals_fops = {
     .read = yals_read,
 };
 
-static int net_thread(void *data) {
+static int net_thread(void *data)
+{
     struct sockaddr_in addr_100, addr_200_src, addr_230;
     struct kvec iov;
     struct msghdr msg;
     int ret;
 
-    // Create recv socket on port 100
     ret = sock_create(AF_INET, SOCK_DGRAM, IPPROTO_UDP, &sock_100);
-    if (ret < 0) { printk(KERN_ERR "sock_create 100 failed\n"); return ret; }
+    if (ret < 0) { pr_err("sock_create 100 failed\n"); return ret; }
 
     memset(&addr_100, 0, sizeof(addr_100));
     addr_100.sin_family = AF_INET;
     addr_100.sin_port = htons(PORT_100);
     addr_100.sin_addr.s_addr = INADDR_ANY;
     ret = sock_100->ops->bind(sock_100, (struct sockaddr *)&addr_100, sizeof(addr_100));
-    if (ret < 0) { printk(KERN_ERR "bind 100 failed\n"); goto out; }
+    if (ret < 0) { pr_err("bind 100 failed\n"); goto out; }
 
-    // Create send socket bound to port 200
     ret = sock_create(AF_INET, SOCK_DGRAM, IPPROTO_UDP, &sock_200);
-    if (ret < 0) { printk(KERN_ERR "sock_create 200 failed\n"); goto out; }
+    if (ret < 0) { pr_err("sock_create 200 failed\n"); goto out; }
 
     memset(&addr_200_src, 0, sizeof(addr_200_src));
     addr_200_src.sin_family = AF_INET;
     addr_200_src.sin_port = htons(PORT_200);
     addr_200_src.sin_addr.s_addr = INADDR_ANY;
     ret = sock_200->ops->bind(sock_200, (struct sockaddr *)&addr_200_src, sizeof(addr_200_src));
-    if (ret < 0) { printk(KERN_ERR "bind 200 failed\n"); goto out; }
+    if (ret < 0) { pr_err("bind 200 failed\n"); goto out; }
 
     while (!kthread_should_stop()) {
-        // 1) Receive 100 bytes from host 240 on port 100
         memset(&msg, 0, sizeof(msg));
         iov.iov_base = yanp_data;
         iov.iov_len = RCV_BUF_100;
@@ -122,13 +123,10 @@ static int net_thread(void *data) {
         yanp_ready = 1;
         wake_up_interruptible(&yanp_wq);
 
-        // Wait for yav data from userspace
-        while (!yav_ready && !kthread_should_stop()) {
+        while (!yav_ready && !kthread_should_stop())
             wait_event_interruptible_timeout(yav_wq, yav_ready, HZ/10);
-        }
         if (kthread_should_stop()) break;
 
-        // 2) Send 152 bytes to host 230 from port 200 to port 101
         memset(&addr_230, 0, sizeof(addr_230));
         addr_230.sin_family = AF_INET;
         addr_230.sin_port = htons(PORT_101);
@@ -141,7 +139,6 @@ static int net_thread(void *data) {
         ret = kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_152);
         yav_ready = 0;
 
-        // 3) Receive 8192 bytes from host 230 on port 200
         memset(&msg, 0, sizeof(msg));
         iov.iov_base = yals_data;
         iov.iov_len = RCV_BUF_8192;
@@ -158,8 +155,11 @@ out:
     return 0;
 }
 
-static int __init yanp_net_init(void) {
-    printk(KERN_INFO "yanp_net v%s\n", PROGRAM_VERSION);
+static int __init yanp_net_init(void)
+{
+    pr_info("` v%s\n", PROGRAM_VERSION);
+
+    
     register_chrdev(0, DEVICE_NAME_YANP, &yanp_fops);
     register_chrdev(0, DEVICE_NAME_YAV, &yav_fops);
     register_chrdev(0, DEVICE_NAME_YALS, &yals_fops);
@@ -167,12 +167,13 @@ static int __init yanp_net_init(void) {
     return 0;
 }
 
-static void __exit yanp_net_exit(void) {
+static void __exit yanp_net_exit(void)
+{
     if (kthread) kthread_stop(kthread);
     unregister_chrdev(0, DEVICE_NAME_YANP);
     unregister_chrdev(0, DEVICE_NAME_YAV);
     unregister_chrdev(0, DEVICE_NAME_YALS);
-    printk(KERN_INFO "yanp_net unloaded\n");
+    pr_info("yanp_net unloaded\n");
 }
 
 module_init(yanp_net_init);

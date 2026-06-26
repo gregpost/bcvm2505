@@ -11,5 +11,6 @@ cpp_system/asn/asn_simulator_arm
 cpp_system/bcvm/yav_client
 cpp_system/bcvm/yav_client_arm
 linux-*
-.*
+.vite
+.vscode
 *.o
