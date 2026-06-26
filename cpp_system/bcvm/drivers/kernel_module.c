@@ -10,7 +10,7 @@
 #include <linux/wait.h>       // DECLARE_WAIT_QUEUE_HEAD, wait_event_interruptible, wake_up_interruptible
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 
-#define PROGRAM_VERSION "1.3.0"
+#define PROGRAM_VERSION "1.4.0"
 #define DEVICE_NAME_YANP_TO_YAV "yanp_to_yav"
 #define DEVICE_NAME_YAV_TO_YALS "yav_to_yals"
 #define DEVICE_NAME_YALS_TO_YAV "yals_to_yav"
@@ -128,6 +128,7 @@ static int net_thread(void *data)
         iov.iov_len = RCV_BUF_100;
         ret = kernel_recvmsg(sock_100, &msg, &iov, 1, RCV_BUF_100, 0);
         if (ret < RCV_BUF_100) continue;
+        pr_info("yav: rcvd 100B from 240\n");
         yanp_to_yav_ready = 1;
         wake_up_interruptible(&yanp_to_yav_wq);
 
@@ -145,6 +146,7 @@ static int net_thread(void *data)
         iov.iov_base = yav_to_yals_buf;
         iov.iov_len = SND_BUF_152;
         kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_152);
+        pr_info("yav: sent 152B to 230\n");
         yav_to_yals_ready = 0;
 
         memset(&msg, 0, sizeof(msg));
@@ -152,6 +154,7 @@ static int net_thread(void *data)
         iov.iov_len = RCV_BUF_8192;
         ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_8192, 0);
         if (ret >= RCV_BUF_8192) {
+            pr_info("yav: rcvd 8192B from 230\n");
             yals_to_yav_ready = 1;
             wake_up_interruptible(&yals_to_yav_wq);
         }
