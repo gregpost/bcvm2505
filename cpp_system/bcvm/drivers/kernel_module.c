@@ -9,9 +9,8 @@
 #include <linux/uaccess.h>    // copy_to_user, copy_from_user
 #include <linux/wait.h>       // DECLARE_WAIT_QUEUE_HEAD, wait_event_interruptible, wake_up_interruptible
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
-#include <linux/delay.h>      // msleep
 
-#define PROGRAM_VERSION "1.2.0"
+#define PROGRAM_VERSION "1.3.0"
 #define DEVICE_NAME_YANP_TO_YAV "yanp_to_yav"
 #define DEVICE_NAME_YAV_TO_YALS "yav_to_yals"
 #define DEVICE_NAME_YALS_TO_YAV "yals_to_yav"
@@ -127,12 +126,8 @@ static int net_thread(void *data)
         memset(&msg, 0, sizeof(msg));
         iov.iov_base = yanp_to_yav_buf;
         iov.iov_len = RCV_BUF_100;
-        ret = kernel_recvmsg(sock_100, &msg, &iov, 1, RCV_BUF_100, MSG_DONTWAIT);
-        if (ret == -EAGAIN) {
-            msleep(10);
-            continue;
-        }
-        if (ret < RCV_BUF_100) { msleep(10); continue; }
+        ret = kernel_recvmsg(sock_100, &msg, &iov, 1, RCV_BUF_100, 0);
+        if (ret < RCV_BUF_100) continue;
         yanp_to_yav_ready = 1;
         wake_up_interruptible(&yanp_to_yav_wq);
 
@@ -149,14 +144,13 @@ static int net_thread(void *data)
         msg.msg_namelen = sizeof(addr_230);
         iov.iov_base = yav_to_yals_buf;
         iov.iov_len = SND_BUF_152;
-        ret = kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_152);
+        kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_152);
         yav_to_yals_ready = 0;
 
         memset(&msg, 0, sizeof(msg));
         iov.iov_base = yals_to_yav_buf;
         iov.iov_len = RCV_BUF_8192;
-        ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_8192, MSG_DONTWAIT);
-        if (ret == -EAGAIN) continue;
+        ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_8192, 0);
         if (ret >= RCV_BUF_8192) {
             yals_to_yav_ready = 1;
             wake_up_interruptible(&yals_to_yav_wq);
