@@ -1,23 +1,22 @@
 // file: kernel_module.c
-// Kernel module: receive 100B from 240, send 152B to 230, receive 8192B from 230
+// yav: 240->100B->yanp_to_yav, userspace->152B->yav_to_yals->230, 230->8192B->yals_to_yav
 
-#include <linux/module.h>
-#include <linux/kernel.h>
-#include <linux/net.h>
-#include <linux/in.h>
-#include <linux/fs.h>
-#include <linux/uaccess.h>
-#include <linux/slab.h>
-#include <linux/wait.h>
-#include <linux/kthread.h>
-#include <linux/delay.h>
+#include <linux/module.h>     // MODULE_LICENSE, MODULE_AUTHOR, module_init, module_exit
+#include <linux/kernel.h>     // pr_info, pr_err
+#include <linux/net.h>        // kernel_recvmsg, kernel_sendmsg, kernel_sock_shutdown
+#include <linux/in.h>         // struct sockaddr_in, INADDR_ANY
+#include <linux/fs.h>         // struct file_operations, register_chrdev, unregister_chrdev
+#include <linux/uaccess.h>    // copy_to_user, copy_from_user
+#include <linux/wait.h>       // DECLARE_WAIT_QUEUE_HEAD, wait_event_interruptible, wake_up_interruptible
+#include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
+#include <linux/delay.h>      // msleep
 
-#define PROGRAM_VERSION "1.1.0"
-#define DEVICE_NAME_YANP "yanp"
-#define DEVICE_NAME_YAV "yav"
-#define DEVICE_NAME_YALS "yals"
-#define HOST_240_IP 0xF011A8C0        // 192.168.17.240 in network byte order
-#define HOST_230_IP 0xE611A8C0        // 192.168.17.230 in network byte order
+#define PROGRAM_VERSION "1.2.0"
+#define DEVICE_NAME_YANP_TO_YAV "yanp_to_yav"
+#define DEVICE_NAME_YAV_TO_YALS "yav_to_yals"
+#define DEVICE_NAME_YALS_TO_YAV "yals_to_yav"
+#define HOST_240_IP 0xF011A8C0        // 192.168.17.240
+#define HOST_230_IP 0xE611A8C0        // 192.168.17.230
 #define PORT_100 100
 #define PORT_101 101
 #define PORT_200 200
@@ -28,63 +27,73 @@
 static struct socket *sock_100 = NULL;
 static struct socket *sock_200 = NULL;
 static struct task_struct *kthread = NULL;
-static char yanp_data[RCV_BUF_100];
-static char yav_data[SND_BUF_152];
-static char yals_data[RCV_BUF_8192];
-static int yanp_ready = 0;
-static int yav_ready = 0;
-static int yals_ready = 0;
-static DECLARE_WAIT_QUEUE_HEAD(yanp_wq);
-static DECLARE_WAIT_QUEUE_HEAD(yav_wq);
-static DECLARE_WAIT_QUEUE_HEAD(yals_wq);
+static char yanp_to_yav_buf[RCV_BUF_100];
+static char yav_to_yals_buf[SND_BUF_152];
+static char yals_to_yav_buf[RCV_BUF_8192];
+static int yanp_to_yav_ready = 0;
+static int yav_to_yals_ready = 0;
+static int yals_to_yav_ready = 0;
+static DECLARE_WAIT_QUEUE_HEAD(yanp_to_yav_wq);
+static DECLARE_WAIT_QUEUE_HEAD(yav_to_yals_wq);
+static DECLARE_WAIT_QUEUE_HEAD(yals_to_yav_wq);
 
-static int yanp_open(struct inode *i, struct file *f) { return 0; }
-static int yanp_release(struct inode *i, struct file *f) { return 0; }
+static int yanp_to_yav_open(struct inode *i, struct file *f) { return 0; }
+static int yanp_to_yav_release(struct inode *i, struct file *f) { return 0; }
 
-static ssize_t yanp_read(struct file *f, char __user *buf, size_t len, loff_t *off)
+static ssize_t yanp_to_yav_read(struct file *f, char __user *buf, size_t len, loff_t *off)
 {
-    if (wait_event_interruptible(yanp_wq, yanp_ready))
+    if (wait_event_interruptible(yanp_to_yav_wq, yanp_to_yav_ready))
         return -ERESTARTSYS;
     if (len > RCV_BUF_100) len = RCV_BUF_100;
-    if (copy_to_user(buf, yanp_data, len)) return -EFAULT;
-    yanp_ready = 0;
+    if (copy_to_user(buf, yanp_to_yav_buf, len)) return -EFAULT;
+    yanp_to_yav_ready = 0;
     return len;
 }
 
-static ssize_t yav_write(struct file *f, const char __user *buf, size_t len, loff_t *off)
+static int yav_to_yals_open(struct inode *i, struct file *f) { return 0; }
+static int yav_to_yals_release(struct inode *i, struct file *f) { return 0; }
+
+static ssize_t yav_to_yals_write(struct file *f, const char __user *buf, size_t len, loff_t *off)
 {
     if (len > SND_BUF_152) len = SND_BUF_152;
-    if (copy_from_user(yav_data, buf, len)) return -EFAULT;
-    yav_ready = 1;
-    wake_up_interruptible(&yav_wq);
+    if (copy_from_user(yav_to_yals_buf, buf, len)) return -EFAULT;
+    yav_to_yals_ready = 1;
+    wake_up_interruptible(&yav_to_yals_wq);
     return len;
 }
 
-static ssize_t yals_read(struct file *f, char __user *buf, size_t len, loff_t *off)
+static int yals_to_yav_open(struct inode *i, struct file *f) { return 0; }
+static int yals_to_yav_release(struct inode *i, struct file *f) { return 0; }
+
+static ssize_t yals_to_yav_read(struct file *f, char __user *buf, size_t len, loff_t *off)
 {
-    if (wait_event_interruptible(yals_wq, yals_ready))
+    if (wait_event_interruptible(yals_to_yav_wq, yals_to_yav_ready))
         return -ERESTARTSYS;
     if (len > RCV_BUF_8192) len = RCV_BUF_8192;
-    if (copy_to_user(buf, yals_data, len)) return -EFAULT;
-    yals_ready = 0;
+    if (copy_to_user(buf, yals_to_yav_buf, len)) return -EFAULT;
+    yals_to_yav_ready = 0;
     return len;
 }
 
-static struct file_operations yanp_fops = {
+static struct file_operations yanp_to_yav_fops = {
     .owner = THIS_MODULE,
-    .open = yanp_open,
-    .release = yanp_release,
-    .read = yanp_read,
+    .open = yanp_to_yav_open,
+    .release = yanp_to_yav_release,
+    .read = yanp_to_yav_read,
 };
 
-static struct file_operations yav_fops = {
+static struct file_operations yav_to_yals_fops = {
     .owner = THIS_MODULE,
-    .write = yav_write,
+    .open = yav_to_yals_open,
+    .release = yav_to_yals_release,
+    .write = yav_to_yals_write,
 };
 
-static struct file_operations yals_fops = {
+static struct file_operations yals_to_yav_fops = {
     .owner = THIS_MODULE,
-    .read = yals_read,
+    .open = yals_to_yav_open,
+    .release = yals_to_yav_release,
+    .read = yals_to_yav_read,
 };
 
 static int net_thread(void *data)
@@ -116,15 +125,19 @@ static int net_thread(void *data)
 
     while (!kthread_should_stop()) {
         memset(&msg, 0, sizeof(msg));
-        iov.iov_base = yanp_data;
+        iov.iov_base = yanp_to_yav_buf;
         iov.iov_len = RCV_BUF_100;
-        ret = kernel_recvmsg(sock_100, &msg, &iov, 1, RCV_BUF_100, 0);
+        ret = kernel_recvmsg(sock_100, &msg, &iov, 1, RCV_BUF_100, MSG_DONTWAIT);
+        if (ret == -EAGAIN) {
+            msleep(10);
+            continue;
+        }
         if (ret < RCV_BUF_100) { msleep(10); continue; }
-        yanp_ready = 1;
-        wake_up_interruptible(&yanp_wq);
+        yanp_to_yav_ready = 1;
+        wake_up_interruptible(&yanp_to_yav_wq);
 
-        while (!yav_ready && !kthread_should_stop())
-            wait_event_interruptible_timeout(yav_wq, yav_ready, HZ/10);
+        while (!yav_to_yals_ready && !kthread_should_stop())
+            wait_event_interruptible_timeout(yav_to_yals_wq, yav_to_yals_ready, HZ/10);
         if (kthread_should_stop()) break;
 
         memset(&addr_230, 0, sizeof(addr_230));
@@ -134,50 +147,49 @@ static int net_thread(void *data)
         memset(&msg, 0, sizeof(msg));
         msg.msg_name = &addr_230;
         msg.msg_namelen = sizeof(addr_230);
-        iov.iov_base = yav_data;
+        iov.iov_base = yav_to_yals_buf;
         iov.iov_len = SND_BUF_152;
         ret = kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_152);
-        yav_ready = 0;
+        yav_to_yals_ready = 0;
 
         memset(&msg, 0, sizeof(msg));
-        iov.iov_base = yals_data;
+        iov.iov_base = yals_to_yav_buf;
         iov.iov_len = RCV_BUF_8192;
-        ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_8192, 0);
+        ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_8192, MSG_DONTWAIT);
+        if (ret == -EAGAIN) continue;
         if (ret >= RCV_BUF_8192) {
-            yals_ready = 1;
-            wake_up_interruptible(&yals_wq);
+            yals_to_yav_ready = 1;
+            wake_up_interruptible(&yals_to_yav_wq);
         }
     }
 
 out:
-    if (sock_100) { sock_release(sock_100); sock_100 = NULL; }
-    if (sock_200) { sock_release(sock_200); sock_200 = NULL; }
+    if (sock_100) { kernel_sock_shutdown(sock_100, SHUT_RDWR); sock_release(sock_100); sock_100 = NULL; }
+    if (sock_200) { kernel_sock_shutdown(sock_200, SHUT_RDWR); sock_release(sock_200); sock_200 = NULL; }
     return 0;
 }
 
-static int __init yanp_net_init(void)
+static int __init yav_init(void)
 {
-    pr_info("` v%s\n", PROGRAM_VERSION);
-
-    
-    register_chrdev(0, DEVICE_NAME_YANP, &yanp_fops);
-    register_chrdev(0, DEVICE_NAME_YAV, &yav_fops);
-    register_chrdev(0, DEVICE_NAME_YALS, &yals_fops);
-    kthread = kthread_run(net_thread, NULL, "yanp_net_thread");
+    pr_info("yav v%s\n", PROGRAM_VERSION);
+    register_chrdev(0, DEVICE_NAME_YANP_TO_YAV, &yanp_to_yav_fops);
+    register_chrdev(0, DEVICE_NAME_YAV_TO_YALS, &yav_to_yals_fops);
+    register_chrdev(0, DEVICE_NAME_YALS_TO_YAV, &yals_to_yav_fops);
+    kthread = kthread_run(net_thread, NULL, "yav_thread");
     return 0;
 }
 
-static void __exit yanp_net_exit(void)
+static void __exit yav_exit(void)
 {
     if (kthread) kthread_stop(kthread);
-    unregister_chrdev(0, DEVICE_NAME_YANP);
-    unregister_chrdev(0, DEVICE_NAME_YAV);
-    unregister_chrdev(0, DEVICE_NAME_YALS);
-    pr_info("yanp_net unloaded\n");
+    unregister_chrdev(0, DEVICE_NAME_YANP_TO_YAV);
+    unregister_chrdev(0, DEVICE_NAME_YAV_TO_YALS);
+    unregister_chrdev(0, DEVICE_NAME_YALS_TO_YAV);
+    pr_info("yav unloaded\n");
 }
 
-module_init(yanp_net_init);
-module_exit(yanp_net_exit);
+module_init(yav_init);
+module_exit(yav_exit);
 
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("elvees");
