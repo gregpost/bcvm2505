@@ -1,17 +1,14 @@
-TIC_IP="192.168.17.246/24"
-IFACE="eth0"
-BIN_PATH="/home/yav_client"
-BIN_ARGS="-cc /home/commands.ini"
-GATEWAY_IP="192.168.17.230"
-
-# Единый скрипт для всех операций
-cat > /root/prepare-and-run.sh << "EOF"
-#!/bin/sh
 IFACE="eth0"
 IP_ADDR="192.168.17.246/24"
 GATEWAY_IP="192.168.17.230"
 BIN_PATH="/home/yav_client"
 BIN_ARGS="-cc /home/commands.ini -st log2.txt"
+
+# Скрипт для настройки сети и запуска приложения
+cat > /root/prepare-and-run.sh << "EOF"
+#!/bin/sh
+IFACE="eth0"
+IP_ADDR="192.168.17.246/24"
 
 # Логируем в консоль (через echo, systemd перенаправит в journal)
 echo "$(date): Запуск prepare-and-run.sh"
@@ -45,46 +42,20 @@ if [ "$CURRENT_IP" != "192.168.17.246" ]; then
     ip addr add "$IP_ADDR" dev "$IFACE"
 fi
 
-# 3. Ожидание доступности шлюза
-echo "$(date): Проверяю шлюз $GATEWAY_IP..."
-for i in 1 2 3 4 5 6 7 8 9 10; do
-    ping -c 1 -W 1 $GATEWAY_IP > /dev/null 2>&1 && break
-    sleep 1
-done
-
-# 4. Запуск приложения
-echo "$(date): Запуск приложения $BIN_PATH $BIN_ARGS"
-exec $BIN_PATH $BIN_ARGS
+# Держим скрипт активным
+while true; do sleep 3600; done
 EOF
 
 chmod +x /root/prepare-and-run.sh
 
-# Создаём сервис ensure-ip (страховка)
+# Создаём сервис ensure-ip
 cat > /etc/systemd/system/ensure-ip.service << "EOF"
 [Unit]
-Description=Ensure static IP is set
+Description=Ensure static IP and MAC are set
 After=network.target
-Before=tic.service
-
-[Service]
-Type=oneshot
-ExecStart=/bin/sh -c 'sleep 2; ip addr flush dev eth0 2>/dev/null; ip addr add 192.168.17.246/24 dev eth0; ip link set eth0 up'
-RemainAfterExit=yes
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-# Главный сервис (логи идут в консоль/journal)
-cat > /etc/systemd/system/tic.service << "EOF"
-[Unit]
-Description=TIC unified service (MAC + IP + app)
-After=network.target ensure-ip.service
-Requires=network.target
 
 [Service]
 Type=simple
-ExecStartPre=/bin/sh -c 'sleep 3'
 ExecStart=/root/prepare-and-run.sh
 Restart=always
 RestartSec=5
@@ -107,29 +78,22 @@ systemctl stop NetworkManager 2>/dev/null
 systemctl disable NetworkManager 2>/dev/null
 systemctl mask NetworkManager 2>/dev/null
 
-# Включаем новые сервисы
-systemctl enable ensure-ip.service tic.service
-
 # Принудительно устанавливаем IP сейчас
 ip addr flush dev eth0 2>/dev/null
 ip addr add 192.168.17.246/24 dev eth0
 ip link set eth0 up
 
-# Перезагружаем systemd
-systemctl daemon-reload
-
-# Запускаем сервис
-systemctl restart tic.service
+# Включаем и запускаем сервис
+systemctl enable ensure-ip.service
+systemctl restart ensure-ip.service
 
 echo "========================================="
-echo "Единый сервис tic успешно установлен"
-echo "Опции запуска: $BIN_ARGS"
-echo "Логи приложения отправляются в консоль (journald)"
+echo "Сервис ensure-ip успешно установлен и запущен"
 echo "========================================="
 
 # Проверка статуса
 sleep 2
-systemctl status tic.service --no-pager
+systemctl status ensure-ip.service --no-pager
 echo "========================================="
 echo "Последние строки лога (journal):"
-journalctl -u tic.service -n 10 --no-pager
+journalctl -u ensure-ip.service -n 10 --no-pager
