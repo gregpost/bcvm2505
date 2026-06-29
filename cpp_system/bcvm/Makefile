@@ -3,13 +3,13 @@
 
 CROSS_COMPILE ?= /mnt/c/Users/root/Desktop/data/YaV/buildroot-main/buildroot/output/host/bin/arm-none-linux-gnueabihf-
 CC = $(CROSS_COMPILE)gcc
-CFLAGS = -Wall -Wextra -O2 -static
+CFLAGS = -Wall -Wextra -O2 -static -fno-use-linker-plugin
 BINDIR = bin
 
 TARGETS = timecode_udp_receiver timecode_tftp_receiver timecode_processor yals_reader
 
-.PHONY: all clean
-
+.PHONY: all cleanё
+`
 all: $(BINDIR) $(addprefix $(BINDIR)/,$(TARGETS))
 
 $(BINDIR):
