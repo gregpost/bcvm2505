@@ -9,7 +9,7 @@
 #include <fcntl.h>          // O_RDWR
 #include <signal.h>         // signal, sig_atomic_t, SIGINT, SIGTERM
 
-#define PROGRAM_VERSION "1.0.0"
+#define PROGRAM_VERSION "1.0.1"
 #define DEVICE_TIMECODES_UDP "/dev/timecodes_udp"
 #define DEVICE_TIMECODES_TFTP "/dev/timecodes_tftp"
 #define DEVICE_YAV_TO_YALS "/dev/yav_to_yals"
@@ -80,7 +80,8 @@ static int parse_timecodes(const char* data, ssize_t len, struct Timecode* tcs)
             if (sscanf(line, " %127[^=]= %d", name, &offset) == 2) {
                 size_t nlen = strlen(name);
                 while (nlen > 0 && name[nlen-1] == ' ') name[--nlen] = '\0';
-                strncpy(tcs[count].name, name, MAX_NAME - 1);
+                size_t nl = strlen(name); if (nl >= MAX_NAME) nl = MAX_NAME - 1;
+                memcpy(tcs[count].name, name, nl); tcs[count].name[nl] = '\0';
                 tcs[count].offset_packets = offset / 10;
                 count++;
             }
@@ -166,7 +167,7 @@ static void process_and_send(const char* data, ssize_t len, int yals_fd)
 
         uint8_t pkt[PAYLOAD_SIZE];
         build_packet(pkt, result);
-        write(yals_fd, pkt, PAYLOAD_SIZE);
+        if (write(yals_fd, pkt, PAYLOAD_SIZE) < 0) perror("write yav_to_yals");
 
         elapsed++;
     }

@@ -12,7 +12,7 @@
 #include <signal.h>         // signal, sig_atomic_t, SIGINT, SIGTERM
 #include <stdlib.h>         // malloc, free
 
-#define PROGRAM_VERSION "2.0.0"
+#define PROGRAM_VERSION "2.0.1"
 #define TFTP_PORT 69
 #define TFTP_BUF_SIZE 516
 #define TFTP_DATA_SIZE 512
@@ -76,8 +76,8 @@ int main(void)
             char* filename = (char*)(tftp_buf + 2);
             char local_name[256];
             char* slash = strrchr(filename, '/');
-            if (slash) strncpy(local_name, slash + 1, sizeof(local_name) - 1);
-            else strncpy(local_name, filename, sizeof(local_name) - 1);
+            if (slash) { size_t sl = strlen(slash + 1); if (sl >= sizeof(local_name)) sl = sizeof(local_name) - 1; memcpy(local_name, slash + 1, sl); local_name[sl] = '\0'; }
+            else { size_t fl = strlen(filename); if (fl >= sizeof(local_name)) fl = sizeof(local_name) - 1; memcpy(local_name, filename, fl); local_name[fl] = '\0'; }
 
             if (op == OP_WRQ) {
                 FILE* f = fopen(local_name, "wb");
@@ -126,8 +126,8 @@ int main(void)
                                 if (fsize > 0 && fsize < 65536) {
                                     char* data = (char*)malloc(fsize);
                                     if (data) {
-                                        fread(data, 1, fsize, f);
-                                        write(tc_fd, data, fsize);
+                                        if (fread(data, 1, fsize, f) != (size_t)fsize) perror("fread tftp");
+                                        if (write(tc_fd, data, fsize) < 0) perror("write timecodes_tftp");
                                         printf("Файл таймкодов записан в /dev/timecodes_tftp\n");
                                         free(data);
                                     }

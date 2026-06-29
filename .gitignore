@@ -14,3 +14,4 @@ linux-*
 .vite
 .vscode
 *.o
+bin/

@@ -11,7 +11,7 @@
 #include <fcntl.h>          // O_RDWR
 #include <signal.h>         // signal, sig_atomic_t, SIGINT, SIGTERM
 
-#define PROGRAM_VERSION "3.0.1"
+#define PROGRAM_VERSION "3.0.2"
 #define CONTROL_PORT 4000
 #define BUFFER_SIZE 65536
 #define DEVICE_TIMECODES "/dev/timecodes_udp"
@@ -65,7 +65,7 @@ int main(void)
                                  (struct sockaddr*)&from_addr, &from_len);
             if (n > 0) {
                 printf("Принят файл таймкодов (%zd байт)\n", n);
-                write(tc_fd, buf, n);
+                if (write(tc_fd, buf, n) < 0) perror("write timecodes_udp");
             }
         }
     }
