@@ -9,10 +9,11 @@
 #include <fcntl.h>          // O_RDWR
 #include <signal.h>         // signal, sig_atomic_t, SIGINT, SIGTERM
 
-#define PROGRAM_VERSION "1.1.1"
+#define PROGRAM_VERSION "1.3.0"
 #define DEVICE_TIMECODES_UDP "/dev/timecodes_udp"
 #define DEVICE_TIMECODES_TFTP "/dev/timecodes_tftp"
 #define DEVICE_YAV_TO_YALS "/dev/yav_to_yals"
+#define DEVICE_YANP_TO_YAV "/dev/yanp_to_yav"
 #define MAX_TIMECODES 64
 #define MAX_NAME 128
 #define MAX_LINE 256
@@ -47,6 +48,8 @@ static int cmd_count = sizeof(commands) / sizeof(commands[0]);
 static volatile sig_atomic_t running = 1;
 void sig_handler(int sig) { (void)sig; running = 0; }
 
+static int32_t time_offset_sec = 0;
+
 static uint8_t get_byte7(const char* name)
 {
     for (int i = 0; i < cmd_count; i++)
@@ -61,7 +64,7 @@ static int has_cmd(const char* name)
     return 0;
 }
 
-static int parse_timecodes(const char* data, ssize_t len, struct Timecode* tcs)
+static int parse_timecodes(const char* data, ssize_t len, struct Timecode* tcs, uint32_t pkt_id)
 {
     int count = 0;
     const char* p = data;
@@ -75,15 +78,26 @@ static int parse_timecodes(const char* data, ssize_t len, struct Timecode* tcs)
         if (ll > 0) {
             memcpy(line, p, ll);
             line[ll] = '\0';
-            char name[MAX_NAME];
-            int32_t offset;
-            if (sscanf(line, " %127[^=]= %d", name, &offset) == 2) {
-                size_t nlen = strlen(name);
-                while (nlen > 0 && name[nlen-1] == ' ') name[--nlen] = '\0';
-                size_t nl = strlen(name); if (nl >= MAX_NAME) nl = MAX_NAME - 1;
-                memcpy(tcs[count].name, name, nl); tcs[count].name[nl] = '\0';
-                tcs[count].offset_packets = offset / 10;
-                count++;
+            if (strncmp(line, "SET_UTC_TIME", 12) == 0) {
+                int h = 0, m = 0, s = 0;
+                if (sscanf(line, " SET_UTC_TIME = %d : %d : %d", &h, &m, &s) == 3) {
+                    int32_t target_sec = h * 3600 + m * 60 + s;
+                    int64_t abs_sec = (int64_t)(pkt_id / 100);
+                    time_offset_sec = (int32_t)(target_sec - (abs_sec % 86400));
+                    printf("Время установлено: %02d:%02d:%02d по пакету #%u, смещение: %d сек\n",
+                           h, m, s, pkt_id, time_offset_sec);
+                }
+            } else {
+                char name[MAX_NAME];
+                int32_t offset;
+                if (sscanf(line, " %127[^=]= %d", name, &offset) == 2) {
+                    size_t nlen = strlen(name);
+                    while (nlen > 0 && name[nlen-1] == ' ') name[--nlen] = '\0';
+                    size_t nl = strlen(name); if (nl >= MAX_NAME) nl = MAX_NAME - 1;
+                    memcpy(tcs[count].name, name, nl); tcs[count].name[nl] = '\0';
+                    tcs[count].offset_packets = offset / 10;
+                    count++;
+                }
             }
         }
         p = nl;
@@ -100,10 +114,10 @@ static void build_packet(uint8_t* pkt, uint8_t byte7)
     pkt[7] = byte7;
 }
 
-static void process_and_send(const char* data, ssize_t len, int yals_fd)
+static void process_and_send(const char* data, ssize_t len, int yals_fd, uint32_t pkt_id)
 {
     struct Timecode tcs[MAX_TIMECODES];
-    int tc_count = parse_timecodes(data, len, tcs);
+    int tc_count = parse_timecodes(data, len, tcs, pkt_id);
     if (tc_count == 0) return;
 
     printf("Загружено таймкодов: %d\n", tc_count);
@@ -189,31 +203,47 @@ int main(void)
     int yals_fd = open(DEVICE_YAV_TO_YALS, O_RDWR);
     if (yals_fd < 0) { perror("open yav_to_yals"); close(udp_fd); close(tftp_fd); return 1; }
 
-    struct pollfd fds[2];
+    int yanp_fd = open(DEVICE_YANP_TO_YAV, O_RDWR);
+    if (yanp_fd < 0) { perror("open yanp_to_yav"); close(udp_fd); close(tftp_fd); close(yals_fd); return 1; }
+
+    struct pollfd fds[3];
     fds[0].fd = udp_fd;
     fds[0].events = POLLIN;
     fds[1].fd = tftp_fd;
     fds[1].events = POLLIN;
+    fds[2].fd = yanp_fd;
+    fds[2].events = POLLIN;
 
     uint8_t buf[65536];
+    uint8_t yanp_buf[100];
+    uint32_t current_pkt_id = 0;
 
     while (running) {
-        int ret = poll(fds, 2, 10);
+        int ret = poll(fds, 3, 10);
         if (ret < 0) continue;
+
+        if (fds[2].revents & POLLIN) {
+            ssize_t n = read(yanp_fd, yanp_buf, sizeof(yanp_buf));
+            if (n >= 4) {
+                current_pkt_id = yanp_buf[0] | (yanp_buf[1] << 8) |
+                                 (yanp_buf[2] << 16) | (yanp_buf[3] << 24);
+            }
+        }
 
         for (int i = 0; i < 2; i++) {
             if (fds[i].revents & POLLIN) {
                 ssize_t n = read(fds[i].fd, buf, sizeof(buf));
                 if (n > 0) {
-                    printf("Получен ФТ (%zd байт) из %s\n", n,
-                           i == 0 ? "UDP" : "TFTP");
-                    process_and_send((const char*)buf, n, yals_fd);
+                    printf("Получен ФТ (%zd байт) из %s, пакет 240: %u\n", n,
+                           i == 0 ? "UDP" : "TFTP", current_pkt_id);
+                    process_and_send((const char*)buf, n, yals_fd, current_pkt_id);
                     if (ftruncate(fds[i].fd, 0) < 0) perror("ftruncate");
                 }
             }
         }
     }
 
+    close(yanp_fd);
     close(yals_fd);
     close(tftp_fd);
     close(udp_fd);
