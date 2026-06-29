@@ -1,8 +1,9 @@
 # file: Makefile
-# Сборка всех утилит yav проекта из подпапок
+# Сборка всех утилит yav проекта из подпапок под ARM (Buildroot)
 
-CC = gcc
-CFLAGS = -Wall -Wextra -O2
+CROSS_COMPILE ?= /mnt/c/Users/root/Desktop/data/YaV/buildroot-main/buildroot/output/host/bin/arm-none-linux-gnueabihf-
+CC = $(CROSS_COMPILE)gcc
+CFLAGS = -Wall -Wextra -O2 -static
 BINDIR = bin
 
 TARGETS = timecode_udp_receiver timecode_tftp_receiver timecode_processor yals_reader

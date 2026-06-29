@@ -1,8 +1,9 @@
 # file: Makefile
-# Сборка timecode_processor
+# Сборка под ARM (Buildroot)
 
-CC = gcc
-CFLAGS = -Wall -Wextra -O2
+CROSS_COMPILE ?= /mnt/c/Users/root/Desktop/data/YaV/buildroot-main/buildroot/output/host/bin/arm-none-linux-gnueabihf-
+CC = $(CROSS_COMPILE)gcc
+CFLAGS = -Wall -Wextra -O2 -static
 TARGET = timecode_processor
 
 .PHONY: all clean
