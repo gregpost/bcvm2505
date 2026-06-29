@@ -37,6 +37,23 @@ if [ "$CURRENT_IP" != "192.168.17.246" ]; then
     ip addr add "$IP_ADDR" dev "$IFACE"
 fi
 
+# Фоновая задача: мониторинг линка и восстановление IP
+(
+    while true; do
+        CARRIER=$(cat /sys/class/net/$IFACE/carrier 2>/dev/null)
+        if [ "$CARRIER" = "1" ]; then
+            CURRENT_IP=$(ip addr show dev "$IFACE" | grep -o 'inet [0-9.]*' | cut -d' ' -f2)
+            if [ "$CURRENT_IP" != "192.168.17.246" ]; then
+                echo "$(date): Линк поднялся, восстанавливаю IP"
+                ip addr flush dev "$IFACE" 2>/dev/null
+                ip addr add "$IP_ADDR" dev "$IFACE"
+                ip link set "$IFACE" up
+            fi
+        fi
+        sleep 2
+    done
+) &
+
 # Запуск утилит с перезапуском при падении
 for util in timecode_udp_receiver timecode_tftp_receiver timecode_processor yals_reader; do
     if [ -x "$BIN_DIR/$util" ]; then
