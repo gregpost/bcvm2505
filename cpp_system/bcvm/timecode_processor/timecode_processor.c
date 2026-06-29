@@ -9,7 +9,7 @@
 #include <fcntl.h>          // O_RDWR
 #include <signal.h>         // signal, sig_atomic_t, SIGINT, SIGTERM
 
-#define PROGRAM_VERSION "1.3.0"
+#define PROGRAM_VERSION "1.3.1"
 #define DEVICE_TIMECODES_UDP "/dev/timecodes_udp"
 #define DEVICE_TIMECODES_TFTP "/dev/timecodes_tftp"
 #define DEVICE_YAV_TO_YALS "/dev/yav_to_yals"
@@ -49,6 +49,16 @@ static volatile sig_atomic_t running = 1;
 void sig_handler(int sig) { (void)sig; running = 0; }
 
 static int32_t time_offset_sec = 0;
+
+static void print_time(uint32_t pkt_id)
+{
+    int64_t abs_sec = (int64_t)(pkt_id / 100) + time_offset_sec;
+    int32_t sec_of_day = (int32_t)((abs_sec % 86400 + 86400) % 86400);
+    int h = sec_of_day / 3600;
+    int m = (sec_of_day / 60) % 60;
+    int s = sec_of_day % 60;
+    printf("[%02d:%02d:%02d] ", h, m, s);
+}
 
 static uint8_t get_byte7(const char* name)
 {
@@ -120,7 +130,7 @@ static void process_and_send(const char* data, ssize_t len, int yals_fd, uint32_
     int tc_count = parse_timecodes(data, len, tcs, pkt_id);
     if (tc_count == 0) return;
 
-    printf("Загружено таймкодов: %d\n", tc_count);
+    printf("Принято таймкодов: %d\n", tc_count);
 
     struct {
         const char* name;
@@ -130,10 +140,19 @@ static void process_and_send(const char* data, ssize_t len, int yals_fd, uint32_
     int active_count = 0;
 
     int32_t elapsed = tcs[0].offset_packets;
+    int32_t start_offset = 0;
+    for (int i = 0; i < tc_count; i++) {
+        if (tcs[i].offset_packets == 0) { start_offset = tcs[i].offset_packets; break; }
+    }
     int cur_idx = -1;
     int stop = 0;
+    int started = 0;
+    uint32_t base_pkt_id = pkt_id;
 
     while (running && !stop) {
+        uint32_t cur_pkt_id = base_pkt_id + (uint32_t)(elapsed - tcs[0].offset_packets);
+        print_time(cur_pkt_id);
+
         int found = -1;
         for (int i = 0; i < tc_count; i++) {
             if (elapsed >= tcs[i].offset_packets) {
@@ -160,6 +179,7 @@ static void process_and_send(const char* data, ssize_t len, int yals_fd, uint32_
                 active[active_count].byte7 = 0x80;
                 active_count++;
                 printf("СТАРТ\n");
+                started = 1;
             }
             if (b7 == 0x00 && hc) stop = 1;
         }
@@ -178,6 +198,21 @@ static void process_and_send(const char* data, ssize_t len, int yals_fd, uint32_
                 active[new_count++] = active[i];
         }
         active_count = new_count;
+
+        if (!started && elapsed < 0) {
+            printf("Время до первой команды: %d сек. Время до старта: %d сек\n",
+                   -elapsed / 10, (-elapsed + start_offset) / 10);
+        } else if (!started && elapsed >= 0) {
+            printf("Команда %s. Время до старта: %d сек\n",
+                   active_count > 0 ? active[active_count-1].name : "—",
+                   (-elapsed + start_offset) / 10);
+        } else if (started && stop) {
+            printf("Ожидание команды\n");
+        } else if (started) {
+            printf("Команда %s. Время полёта: %d сек\n",
+                   active_count > 0 ? active[active_count-1].name : "START_BIT7",
+                   elapsed / 10);
+        }
 
         uint8_t pkt[PAYLOAD_SIZE];
         build_packet(pkt, result);
