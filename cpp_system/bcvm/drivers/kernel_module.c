@@ -9,9 +9,10 @@
 #include <linux/uaccess.h>    // copy_to_user, copy_from_user
 #include <linux/poll.h>       // poll_table, poll_wait, EPOLLIN, EPOLLOUT
 #include <linux/wait.h>       // DECLARE_WAIT_QUEUE_HEAD, wait_event_interruptible, wake_up_interruptible
+#include <linux/atomic.h>     // atomic_t, ATOMIC_INIT, atomic_read, atomic_set
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 
-#define PROGRAM_VERSION "1.5.0"
+#define PROGRAM_VERSION "1.6.0"
 #define DEVICE_NAME_YANP_TO_YAV "yanp_to_yav"
 #define DEVICE_NAME_YAV_TO_YALS "yav_to_yals"
 #define DEVICE_NAME_YALS_TO_YAV "yals_to_yav"
@@ -30,27 +31,29 @@ static struct task_struct *kthread = NULL;
 static char yanp_to_yav_buf[RCV_BUF_100];
 static char yav_to_yals_buf[SND_BUF_152];
 static char yals_to_yav_buf[RCV_BUF_8192];
-static int yanp_to_yav_ready = 0;
-static int yav_to_yals_ready = 0;
-static int yals_to_yav_ready = 0;
 static DECLARE_WAIT_QUEUE_HEAD(yanp_to_yav_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yav_to_yals_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yals_to_yav_wq);
+static atomic_t yav_to_yals_ready_atomic = ATOMIC_INIT(0);
+static atomic_t yals_to_yav_ready_atomic = ATOMIC_INIT(0);
 
 static int yanp_to_yav_open(struct inode *i, struct file *f) { return nonseekable_open(i, f); }
 static int yanp_to_yav_release(struct inode *i, struct file *f) { return 0; }
 
+static DECLARE_WAIT_QUEUE_HEAD(kthread_wq);
+static atomic_t pkt_100_ready = ATOMIC_INIT(0);
+
 static unsigned int yanp_to_yav_poll(struct file *f, poll_table *wait)
 {
     poll_wait(f, &yanp_to_yav_wq, wait);
-    return yanp_to_yav_ready ? POLLIN | POLLRDNORM : 0;
+    return atomic_read(&pkt_100_ready) ? POLLIN | POLLRDNORM : 0;
 }
 
 static ssize_t yanp_to_yav_read(struct file *f, char __user *buf, size_t len, loff_t *off)
 {
     if (len > RCV_BUF_100) len = RCV_BUF_100;
     if (copy_to_user(buf, yanp_to_yav_buf, len)) return -EFAULT;
-    yanp_to_yav_ready = 0;
+    atomic_set(&pkt_100_ready, 0);
     return len;
 }
 
@@ -60,14 +63,14 @@ static int yav_to_yals_release(struct inode *i, struct file *f) { return 0; }
 static unsigned int yav_to_yals_poll(struct file *f, poll_table *wait)
 {
     poll_wait(f, &yav_to_yals_wq, wait);
-    return !yav_to_yals_ready ? POLLOUT | POLLWRNORM : 0;
+    return !atomic_read(&yav_to_yals_ready_atomic) ? POLLOUT | POLLWRNORM : 0;
 }
 
 static ssize_t yav_to_yals_write(struct file *f, const char __user *buf, size_t len, loff_t *off)
 {
     if (len > SND_BUF_152) len = SND_BUF_152;
     if (copy_from_user(yav_to_yals_buf, buf, len)) return -EFAULT;
-    yav_to_yals_ready = 1;
+    atomic_set(&yav_to_yals_ready_atomic, 1);
     wake_up_interruptible(&yav_to_yals_wq);
     return len;
 }
@@ -78,14 +81,14 @@ static int yals_to_yav_release(struct inode *i, struct file *f) { return 0; }
 static unsigned int yals_to_yav_poll(struct file *f, poll_table *wait)
 {
     poll_wait(f, &yals_to_yav_wq, wait);
-    return yals_to_yav_ready ? POLLIN | POLLRDNORM : 0;
+    return atomic_read(&yals_to_yav_ready_atomic) ? POLLIN | POLLRDNORM : 0;
 }
 
 static ssize_t yals_to_yav_read(struct file *f, char __user *buf, size_t len, loff_t *off)
 {
     if (len > RCV_BUF_8192) len = RCV_BUF_8192;
     if (copy_to_user(buf, yals_to_yav_buf, len)) return -EFAULT;
-    yals_to_yav_ready = 0;
+    atomic_set(&yals_to_yav_ready_atomic, 0);
     return len;
 }
 
@@ -144,36 +147,35 @@ static int net_thread(void *data)
         memset(&msg, 0, sizeof(msg));
         iov.iov_base = yanp_to_yav_buf;
         iov.iov_len = RCV_BUF_100;
-        ret = kernel_recvmsg(sock_100, &msg, &iov, 1, RCV_BUF_100, 0);
-        if (ret < RCV_BUF_100) continue;
-        pr_info("yav: rcvd 100B from 240\n");
-        yanp_to_yav_ready = 1;
-        wake_up_interruptible(&yanp_to_yav_wq);
+        ret = kernel_recvmsg(sock_100, &msg, &iov, 1, RCV_BUF_100, MSG_DONTWAIT);
+        if (ret >= RCV_BUF_100) {
+            pr_info("yav: rcvd 100B from 240\n");
+            atomic_set(&pkt_100_ready, 1);
+            wake_up_interruptible(&yanp_to_yav_wq);
+        }
 
-        while (!yav_to_yals_ready && !kthread_should_stop())
-            wait_event_interruptible_timeout(yav_to_yals_wq, yav_to_yals_ready, HZ/10);
-        if (kthread_should_stop()) break;
-
-        memset(&addr_230, 0, sizeof(addr_230));
-        addr_230.sin_family = AF_INET;
-        addr_230.sin_port = htons(PORT_101);
-        addr_230.sin_addr.s_addr = HOST_230_IP;
-        memset(&msg, 0, sizeof(msg));
-        msg.msg_name = &addr_230;
-        msg.msg_namelen = sizeof(addr_230);
-        iov.iov_base = yav_to_yals_buf;
-        iov.iov_len = SND_BUF_152;
-        kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_152);
-        pr_info("yav: sent 152B to 230\n");
-        yav_to_yals_ready = 0;
+        if (atomic_read(&yav_to_yals_ready_atomic)) {
+            memset(&addr_230, 0, sizeof(addr_230));
+            addr_230.sin_family = AF_INET;
+            addr_230.sin_port = htons(PORT_101);
+            addr_230.sin_addr.s_addr = HOST_230_IP;
+            memset(&msg, 0, sizeof(msg));
+            msg.msg_name = &addr_230;
+            msg.msg_namelen = sizeof(addr_230);
+            iov.iov_base = yav_to_yals_buf;
+            iov.iov_len = SND_BUF_152;
+            kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_152);
+            pr_info("yav: sent 152B to 230\n");
+            atomic_set(&yav_to_yals_ready_atomic, 0);
+        }
 
         memset(&msg, 0, sizeof(msg));
         iov.iov_base = yals_to_yav_buf;
         iov.iov_len = RCV_BUF_8192;
-        ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_8192, 0);
+        ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_8192, MSG_DONTWAIT);
         if (ret >= RCV_BUF_8192) {
             pr_info("yav: rcvd 8192B from 230\n");
-            yals_to_yav_ready = 1;
+            atomic_set(&yals_to_yav_ready_atomic, 1);
             wake_up_interruptible(&yals_to_yav_wq);
         }
     }
