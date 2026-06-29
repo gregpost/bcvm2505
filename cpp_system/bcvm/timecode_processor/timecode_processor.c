@@ -9,7 +9,7 @@
 #include <fcntl.h>          // O_RDWR
 #include <signal.h>         // signal, sig_atomic_t, SIGINT, SIGTERM
 
-#define PROGRAM_VERSION "1.1.0"
+#define PROGRAM_VERSION "1.1.1"
 #define DEVICE_TIMECODES_UDP "/dev/timecodes_udp"
 #define DEVICE_TIMECODES_TFTP "/dev/timecodes_tftp"
 #define DEVICE_YAV_TO_YALS "/dev/yav_to_yals"
@@ -208,7 +208,7 @@ int main(void)
                     printf("Получен ФТ (%zd байт) из %s\n", n,
                            i == 0 ? "UDP" : "TFTP");
                     process_and_send((const char*)buf, n, yals_fd);
-                    ftruncate(fds[i].fd, 0);
+                    if (ftruncate(fds[i].fd, 0) < 0) perror("ftruncate");
                 }
             }
         }
