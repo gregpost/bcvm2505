@@ -5,12 +5,13 @@
 #include <linux/kernel.h>     // pr_info, pr_err
 #include <linux/net.h>        // kernel_recvmsg, kernel_sendmsg, kernel_sock_shutdown
 #include <linux/in.h>         // struct sockaddr_in, INADDR_ANY
-#include <linux/fs.h>         // struct file_operations, register_chrdev, unregister_chrdev
+#include <linux/fs.h>         // struct file_operations, register_chrdev, unregister_chrdev, nonseekable_open
 #include <linux/uaccess.h>    // copy_to_user, copy_from_user
+#include <linux/poll.h>       // poll_table, poll_wait, EPOLLIN, EPOLLOUT
 #include <linux/wait.h>       // DECLARE_WAIT_QUEUE_HEAD, wait_event_interruptible, wake_up_interruptible
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 
-#define PROGRAM_VERSION "1.4.0"
+#define PROGRAM_VERSION "1.5.0"
 #define DEVICE_NAME_YANP_TO_YAV "yanp_to_yav"
 #define DEVICE_NAME_YAV_TO_YALS "yav_to_yals"
 #define DEVICE_NAME_YALS_TO_YAV "yals_to_yav"
@@ -36,21 +37,31 @@ static DECLARE_WAIT_QUEUE_HEAD(yanp_to_yav_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yav_to_yals_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yals_to_yav_wq);
 
-static int yanp_to_yav_open(struct inode *i, struct file *f) { return 0; }
+static int yanp_to_yav_open(struct inode *i, struct file *f) { return nonseekable_open(i, f); }
 static int yanp_to_yav_release(struct inode *i, struct file *f) { return 0; }
+
+static unsigned int yanp_to_yav_poll(struct file *f, poll_table *wait)
+{
+    poll_wait(f, &yanp_to_yav_wq, wait);
+    return yanp_to_yav_ready ? POLLIN | POLLRDNORM : 0;
+}
 
 static ssize_t yanp_to_yav_read(struct file *f, char __user *buf, size_t len, loff_t *off)
 {
-    if (wait_event_interruptible(yanp_to_yav_wq, yanp_to_yav_ready))
-        return -ERESTARTSYS;
     if (len > RCV_BUF_100) len = RCV_BUF_100;
     if (copy_to_user(buf, yanp_to_yav_buf, len)) return -EFAULT;
     yanp_to_yav_ready = 0;
     return len;
 }
 
-static int yav_to_yals_open(struct inode *i, struct file *f) { return 0; }
+static int yav_to_yals_open(struct inode *i, struct file *f) { return nonseekable_open(i, f); }
 static int yav_to_yals_release(struct inode *i, struct file *f) { return 0; }
+
+static unsigned int yav_to_yals_poll(struct file *f, poll_table *wait)
+{
+    poll_wait(f, &yav_to_yals_wq, wait);
+    return !yav_to_yals_ready ? POLLOUT | POLLWRNORM : 0;
+}
 
 static ssize_t yav_to_yals_write(struct file *f, const char __user *buf, size_t len, loff_t *off)
 {
@@ -61,13 +72,17 @@ static ssize_t yav_to_yals_write(struct file *f, const char __user *buf, size_t 
     return len;
 }
 
-static int yals_to_yav_open(struct inode *i, struct file *f) { return 0; }
+static int yals_to_yav_open(struct inode *i, struct file *f) { return nonseekable_open(i, f); }
 static int yals_to_yav_release(struct inode *i, struct file *f) { return 0; }
+
+static unsigned int yals_to_yav_poll(struct file *f, poll_table *wait)
+{
+    poll_wait(f, &yals_to_yav_wq, wait);
+    return yals_to_yav_ready ? POLLIN | POLLRDNORM : 0;
+}
 
 static ssize_t yals_to_yav_read(struct file *f, char __user *buf, size_t len, loff_t *off)
 {
-    if (wait_event_interruptible(yals_to_yav_wq, yals_to_yav_ready))
-        return -ERESTARTSYS;
     if (len > RCV_BUF_8192) len = RCV_BUF_8192;
     if (copy_to_user(buf, yals_to_yav_buf, len)) return -EFAULT;
     yals_to_yav_ready = 0;
@@ -79,6 +94,7 @@ static struct file_operations yanp_to_yav_fops = {
     .open = yanp_to_yav_open,
     .release = yanp_to_yav_release,
     .read = yanp_to_yav_read,
+    .poll = yanp_to_yav_poll,
 };
 
 static struct file_operations yav_to_yals_fops = {
@@ -86,6 +102,7 @@ static struct file_operations yav_to_yals_fops = {
     .open = yav_to_yals_open,
     .release = yav_to_yals_release,
     .write = yav_to_yals_write,
+    .poll = yav_to_yals_poll,
 };
 
 static struct file_operations yals_to_yav_fops = {
@@ -93,6 +110,7 @@ static struct file_operations yals_to_yav_fops = {
     .open = yals_to_yav_open,
     .release = yals_to_yav_release,
     .read = yals_to_yav_read,
+    .poll = yals_to_yav_poll,
 };
 
 static int net_thread(void *data)
