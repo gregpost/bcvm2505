@@ -11,7 +11,7 @@
 #include <fcntl.h>          // O_RDWR
 #include <signal.h>         // signal, sig_atomic_t, SIGINT, SIGTERM
 
-#define PROGRAM_VERSION "3.0.0"
+#define PROGRAM_VERSION "3.0.1"
 #define CONTROL_PORT 4000
 #define BUFFER_SIZE 65536
 #define DEVICE_TIMECODES "/dev/timecodes_udp"
@@ -31,7 +31,7 @@ int main(void)
     if (tc_fd < 0) { perror("open timecodes_udp"); return 1; }
 
     int ctrl_sock = socket(AF_INET, SOCK_DGRAM, 0);
-    if (ctrl_sock < 0) { perror("socket"); close(yanp_fd); close(tc_fd); return 1; }
+    if (ctrl_sock < 0) { perror("socket"); close(tc_fd); return 1; }
 
     int rcvbuf = 1024 * 1024;
     setsockopt(ctrl_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
