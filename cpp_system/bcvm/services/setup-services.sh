@@ -80,9 +80,9 @@ EOF
 
 chmod +x /root/prepare-and-run.sh
 
-cat > /etc/systemd/system/ensure-ip.service << "EOF"
+cat > /etc/systemd/system/yav.service << "EOF"
 [Unit]
-Description=Ensure static IP, MAC and yav utilities
+Description=YAV system service
 After=network.target
 
 [Service]
@@ -111,15 +111,15 @@ ip addr flush dev eth0 2>/dev/null
 ip addr add 192.168.17.246/24 dev eth0
 ip link set eth0 up
 
-systemctl enable ensure-ip.service
-systemctl restart ensure-ip.service
+systemctl enable yav.service
+systemctl restart yav.service
 
 echo "========================================="
-echo "Сервис ensure-ip успешно установлен и запущен"
+echo "Сервис yav успешно установлен и запущен"
 echo "========================================="
 
 sleep 2
-systemctl status ensure-ip.service --no-pager
+systemctl status yav.service --no-pager
 echo "========================================="
 echo "Последние строки лога (journal):"
-journalctl -u ensure-ip.service -n 10 --no-pager
+journalctl -u yav.service -n 10 --no-pager
