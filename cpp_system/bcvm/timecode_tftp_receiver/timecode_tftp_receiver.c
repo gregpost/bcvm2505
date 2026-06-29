@@ -9,12 +9,10 @@
 #include <stdio.h>          // printf, perror, fopen, fclose, fread, fseek, ftell
 #include <poll.h>           // pollfd, poll, POLLIN
 #include <fcntl.h>          // O_RDWR
-#include <sys/mman.h>       // shm_open, shm_unlink, mmap, PROT_READ, PROT_WRITE, MAP_SHARED
-#include <sys/stat.h>       // S_IRUSR, S_IWUSR
 #include <signal.h>         // signal, sig_atomic_t, SIGINT, SIGTERM
 #include <stdlib.h>         // malloc, free
 
-#define PROGRAM_VERSION "1.0.0"
+#define PROGRAM_VERSION "2.0.0"
 #define TFTP_PORT 69
 #define TFTP_BUF_SIZE 516
 #define TFTP_DATA_SIZE 512
@@ -23,9 +21,7 @@
 #define OP_DATA 3
 #define OP_ACK 4
 #define OP_ERROR 5
-#define DEVICE_YANP_TO_YAV "/dev/yanp_to_yav"
 #define DEVICE_TIMECODES_TFTP "/dev/timecodes_tftp"
-#define SHM_TFTP_NAME "/tftp_received_pkt_id"
 
 static volatile sig_atomic_t running = 1;
 
@@ -38,22 +34,11 @@ int main(void)
     signal(SIGINT, sig_handler);
     signal(SIGTERM, sig_handler);
 
-    int yanp_fd = open(DEVICE_YANP_TO_YAV, O_RDWR);
-    if (yanp_fd < 0) { perror("open yanp_to_yav"); return 1; }
-
     int tc_fd = open(DEVICE_TIMECODES_TFTP, O_RDWR);
-    if (tc_fd < 0) { perror("open timecodes_tftp"); close(yanp_fd); return 1; }
-
-    int shm_fd = shm_open(SHM_TFTP_NAME, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR);
-    if (shm_fd < 0) { perror("shm_open tftp"); close(yanp_fd); close(tc_fd); return 1; }
-    ftruncate(shm_fd, sizeof(uint32_t));
-    volatile uint32_t *tftp_pkt_id = mmap(NULL, sizeof(uint32_t),
-        PROT_READ | PROT_WRITE, MAP_SHARED, shm_fd, 0);
-    if (tftp_pkt_id == MAP_FAILED) { perror("mmap tftp"); close(shm_fd); close(yanp_fd); close(tc_fd); return 1; }
-    *tftp_pkt_id = 0xFFFFFFFF;
+    if (tc_fd < 0) { perror("open timecodes_tftp"); return 1; }
 
     int tftp_sock = socket(AF_INET, SOCK_DGRAM, 0);
-    if (tftp_sock < 0) { perror("tftp socket"); munmap((void*)tftp_pkt_id, sizeof(uint32_t)); close(shm_fd); close(yanp_fd); close(tc_fd); return 1; }
+    if (tftp_sock < 0) { perror("tftp socket"); close(tc_fd); return 1; }
 
     int opt = 1;
     setsockopt(tftp_sock, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
@@ -65,31 +50,20 @@ int main(void)
     tftp_addr.sin_addr.s_addr = INADDR_ANY;
 
     if (bind(tftp_sock, (struct sockaddr*)&tftp_addr, sizeof(tftp_addr)) < 0) {
-        perror("bind tftp"); close(tftp_sock); munmap((void*)tftp_pkt_id, sizeof(uint32_t)); close(shm_fd); close(yanp_fd); close(tc_fd); return 1;
+        perror("bind tftp"); close(tftp_sock); close(tc_fd); return 1;
     }
 
-    uint8_t yanp_buf[100];
-    struct pollfd fds[2];
-    fds[0].fd = yanp_fd;
+    struct pollfd fds[1];
+    fds[0].fd = tftp_sock;
     fds[0].events = POLLIN;
-    fds[1].fd = tftp_sock;
-    fds[1].events = POLLIN;
 
     printf("TFTP-приёмник таймкодов запущен на порту %d\n", TFTP_PORT);
 
     while (running) {
-        int ret = poll(fds, 2, 10);
+        int ret = poll(fds, 1, 10);
         if (ret < 0) continue;
 
         if (fds[0].revents & POLLIN) {
-            ssize_t n = read(yanp_fd, yanp_buf, sizeof(yanp_buf));
-            if (n >= 4) {
-                int32_t id = yanp_buf[0] | (yanp_buf[1] << 8) |
-                             (yanp_buf[2] << 16) | (yanp_buf[3] << 24);
-            }
-        }
-
-        if (fds[1].revents & POLLIN) {
             uint8_t tftp_buf[TFTP_BUF_SIZE];
             struct sockaddr_in client_addr;
             socklen_t client_len = sizeof(client_addr);
@@ -154,11 +128,7 @@ int main(void)
                                     if (data) {
                                         fread(data, 1, fsize, f);
                                         write(tc_fd, data, fsize);
-
-                                        int32_t id = yanp_buf[0] | (yanp_buf[1] << 8) |
-                                                     (yanp_buf[2] << 16) | (yanp_buf[3] << 24);
-                                        *tftp_pkt_id = (uint32_t)id;
-                                        printf("Файл таймкодов записан в /dev/timecodes_tftp, пакет #%d\n", id);
+                                        printf("Файл таймкодов записан в /dev/timecodes_tftp\n");
                                         free(data);
                                     }
                                 }
@@ -173,10 +143,6 @@ int main(void)
     }
 
     close(tftp_sock);
-    munmap((void*)tftp_pkt_id, sizeof(uint32_t));
-    close(shm_fd);
-    shm_unlink(SHM_TFTP_NAME);
     close(tc_fd);
-    close(yanp_fd);
     return 0;
 }
