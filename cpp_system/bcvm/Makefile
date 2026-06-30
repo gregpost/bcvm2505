@@ -6,7 +6,7 @@ CC = $(CROSS_COMPILE)gcc
 CFLAGS = -Wall -Wextra -O2 -static -fno-use-linker-plugin
 BINDIR = bin
 
-TARGETS = tur ttp tp yr
+TARGETS = tur ttr tp yr
 
 .PHONY: all clean
 
@@ -18,7 +18,7 @@ $(BINDIR):
 $(BINDIR)/tur: timecode_udp_receiver/timecode_udp_receiver.c
 	$(CC) $(CFLAGS) -o $@ $<
 
-$(BINDIR)/ttp: timecode_tftp_receiver/timecode_tftp_receiver.c
+$(BINDIR)/ttr: timecode_tftp_receiver/timecode_tftp_receiver.c
 	$(CC) $(CFLAGS) -o $@ $<
 
 $(BINDIR)/tp: timecode_processor/timecode_processor.c
