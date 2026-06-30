@@ -10,8 +10,10 @@
 #include <poll.h>           // pollfd, poll, POLLIN
 #include <fcntl.h>          // O_RDWR
 #include <signal.h>         // signal, sig_atomic_t, SIGINT, SIGTERM
+#include <sys/stat.h>       // mknod
+#include <sys/sysmacros.h>  // makedev
 
-#define PROGRAM_VERSION "3.0.2"
+#define PROGRAM_VERSION "3.0.3"
 #define CONTROL_PORT 4000
 #define BUFFER_SIZE 65536
 #define DEVICE_TIMECODES "/dev/timecodes_udp"
@@ -28,7 +30,12 @@ int main(void)
     signal(SIGTERM, sig_handler);
 
     int tc_fd = open(DEVICE_TIMECODES, O_RDWR);
-    if (tc_fd < 0) { perror("open timecodes_udp"); return 1; }
+    if (tc_fd < 0) {
+        if (mknod(DEVICE_TIMECODES, S_IFCHR | 0666, makedev(241, 0)) == 0) {
+            tc_fd = open(DEVICE_TIMECODES, O_RDWR);
+        }
+        if (tc_fd < 0) { perror("open timecodes_udp"); return 1; }
+    }
 
     int ctrl_sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (ctrl_sock < 0) { perror("socket"); close(tc_fd); return 1; }

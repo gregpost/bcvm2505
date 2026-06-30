@@ -8,8 +8,8 @@ BINDIR = bin
 
 TARGETS = timecode_udp_receiver timecode_tftp_receiver timecode_processor yals_reader
 
-.PHONY: all cleanё
-`
+.PHONY: all clean
+
 all: $(BINDIR) $(addprefix $(BINDIR)/,$(TARGETS))
 
 $(BINDIR):

@@ -8,8 +8,10 @@
 #include <poll.h>           // pollfd, poll, POLLIN
 #include <fcntl.h>          // O_RDWR
 #include <signal.h>         // signal, sig_atomic_t, SIGINT, SIGTERM
+#include <sys/stat.h>       // mknod
+#include <sys/sysmacros.h>  // makedev
 
-#define PROGRAM_VERSION "1.3.1"
+#define PROGRAM_VERSION "1.3.2"
 #define DEVICE_TIMECODES_UDP "/dev/timecodes_udp"
 #define DEVICE_TIMECODES_TFTP "/dev/timecodes_tftp"
 #define DEVICE_YAV_TO_YALS "/dev/yav_to_yals"
@@ -230,16 +232,36 @@ int main(void)
     signal(SIGTERM, sig_handler);
 
     int udp_fd = open(DEVICE_TIMECODES_UDP, O_RDWR);
-    if (udp_fd < 0) { perror("open timecodes_udp"); return 1; }
+    if (udp_fd < 0) {
+        if (mknod(DEVICE_TIMECODES_UDP, S_IFCHR | 0666, makedev(241, 0)) == 0) {
+            udp_fd = open(DEVICE_TIMECODES_UDP, O_RDWR);
+        }
+        if (udp_fd < 0) { perror("open timecodes_udp"); return 1; }
+    }
 
     int tftp_fd = open(DEVICE_TIMECODES_TFTP, O_RDWR);
-    if (tftp_fd < 0) { perror("open timecodes_tftp"); close(udp_fd); return 1; }
+    if (tftp_fd < 0) {
+        if (mknod(DEVICE_TIMECODES_TFTP, S_IFCHR | 0666, makedev(241, 1)) == 0) {
+            tftp_fd = open(DEVICE_TIMECODES_TFTP, O_RDWR);
+        }
+        if (tftp_fd < 0) { perror("open timecodes_tftp"); close(udp_fd); return 1; }
+    }
 
     int yals_fd = open(DEVICE_YAV_TO_YALS, O_RDWR);
-    if (yals_fd < 0) { perror("open yav_to_yals"); close(udp_fd); close(tftp_fd); return 1; }
+    if (yals_fd < 0) {
+        if (mknod(DEVICE_YAV_TO_YALS, S_IFCHR | 0666, makedev(241, 2)) == 0) {
+            yals_fd = open(DEVICE_YAV_TO_YALS, O_RDWR);
+        }
+        if (yals_fd < 0) { perror("open yav_to_yals"); close(udp_fd); close(tftp_fd); return 1; }
+    }
 
     int yanp_fd = open(DEVICE_YANP_TO_YAV, O_RDWR);
-    if (yanp_fd < 0) { perror("open yanp_to_yav"); close(udp_fd); close(tftp_fd); close(yals_fd); return 1; }
+    if (yanp_fd < 0) {
+        if (mknod(DEVICE_YANP_TO_YAV, S_IFCHR | 0666, makedev(241, 3)) == 0) {
+            yanp_fd = open(DEVICE_YANP_TO_YAV, O_RDWR);
+        }
+        if (yanp_fd < 0) { perror("open yanp_to_yav"); close(udp_fd); close(tftp_fd); close(yals_fd); return 1; }
+    }
 
     struct pollfd fds[3];
     fds[0].fd = udp_fd;

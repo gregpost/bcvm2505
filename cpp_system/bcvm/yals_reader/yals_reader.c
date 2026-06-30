@@ -9,8 +9,10 @@
 #include <fcntl.h>          // O_RDWR
 #include <arpa/inet.h>      // ntohl
 #include <signal.h>         // signal, sig_atomic_t, SIGINT, SIGTERM
+#include <sys/stat.h>       // mknod
+#include <sys/sysmacros.h>  // makedev
 
-#define PROGRAM_VERSION "1.1.0"
+#define PROGRAM_VERSION "1.1.1"
 #define DEVICE_YALS_TO_YAV "/dev/yals_to_yav"
 #define EXPECTED_SIZE 1432
 
@@ -25,7 +27,12 @@ int main(void)
     signal(SIGTERM, sig_handler);
 
     int fd = open(DEVICE_YALS_TO_YAV, O_RDWR);
-    if (fd < 0) { perror("open yals_to_yav"); return 1; }
+    if (fd < 0) {
+        if (mknod(DEVICE_YALS_TO_YAV, S_IFCHR | 0666, makedev(242, 0)) == 0) {
+            fd = open(DEVICE_YALS_TO_YAV, O_RDWR);
+        }
+        if (fd < 0) { perror("open yals_to_yav"); return 1; }
+    }
 
     struct pollfd fds[1];
     fds[0].fd = fd;

@@ -11,8 +11,10 @@
 #include <fcntl.h>          // O_RDWR
 #include <signal.h>         // signal, sig_atomic_t, SIGINT, SIGTERM
 #include <stdlib.h>         // malloc, free
+#include <sys/stat.h>       // mknod
+#include <sys/sysmacros.h>  // makedev
 
-#define PROGRAM_VERSION "2.0.1"
+#define PROGRAM_VERSION "2.0.2"
 #define TFTP_PORT 69
 #define TFTP_BUF_SIZE 516
 #define TFTP_DATA_SIZE 512
@@ -35,7 +37,12 @@ int main(void)
     signal(SIGTERM, sig_handler);
 
     int tc_fd = open(DEVICE_TIMECODES_TFTP, O_RDWR);
-    if (tc_fd < 0) { perror("open timecodes_tftp"); return 1; }
+    if (tc_fd < 0) {
+        if (mknod(DEVICE_TIMECODES_TFTP, S_IFCHR | 0666, makedev(241, 1)) == 0) {
+            tc_fd = open(DEVICE_TIMECODES_TFTP, O_RDWR);
+        }
+        if (tc_fd < 0) { perror("open timecodes_tftp"); return 1; }
+    }
 
     int tftp_sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (tftp_sock < 0) { perror("tftp socket"); close(tc_fd); return 1; }
