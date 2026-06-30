@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define PROGRAM_VERSION "1.11.4"
+#define PROGRAM_VERSION "1.11.6"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -24,6 +24,7 @@
 #define REMOTE_TARGET_PORT 101
 #define LOCAL_CONTROL_PORT 4000
 #define PAYLOAD_SIZE 152
+#define COMMAND_BYTE_INDEX_DEFAULT 7
 #define PATTERN_PHASE1_PACKETS_DEFAULT 50
 #define COMMAND_DURATION_MS_DEFAULT 500
 #define BYTE7_PHASE1 0x1F
@@ -172,6 +173,7 @@ static uint32_t test_packet_counter = 0;
 static int trigger_skip_count = 1;
 static uint32_t trigger_skip_counter = 0;
 static int send_repeat_count = 1;
+static int command_byte_index = COMMAND_BYTE_INDEX_DEFAULT;
 static int tftp_sock = -1;
 static uint32_t sent_to_230 = 0;
 static uint32_t received_from_230 = 0;
@@ -228,15 +230,17 @@ void fill_response_packet(struct YVToYLSPacket* pkt, uint32_t trigger_tact, uint
     pkt->command = 8;
     pkt->counter = htonl(trigger_tact);
     pkt->yps_mask_BKHO_A = 0xFF;
-    pkt->yps_mask[0] = byte7_value;
+    ((uint8_t*)pkt)[command_byte_index] = byte7_value;
     pkt->trigger_number = htonl(trigger_tact);
 }
 
 static inline void log_bytes(FILE* out, uint16_t size, const uint8_t* data) {
     if (no_log) return;
-    fprintf(out, "%04u: %03u %03u %03u %03u %03u %03u %03u %03u %03u %03u %03u\n",
+    int bi = command_byte_index;
+    fprintf(out, "%04u: %03u %03u %03u %03u %03u %03u %03u %03u %03u %03u %03u (byte%d=%03u)\n",
             size, data[0], data[1], data[2], data[3], data[4],
-            data[5], data[6], data[7], data[8], data[9], data[10]);
+            data[5], data[6], data[7], data[8], data[9], data[10],
+            bi, bi < size ? data[bi] : 0);
     fflush(out);
 }
 
@@ -663,6 +667,7 @@ int main(int argc, char* argv[]) {
             printf("  -cc <файл>           Файл словаря команд (timecode=byte7)\n");
             printf("  -k, --skip <N>       Обрабатывать каждый N-й пакет от 240 хоста (по умолчанию 1)\n");
             printf("  -r, --repeat <N>     Отправлять ответный пакет N раз подряд (по умолчанию 1)\n");
+            printf("  -b, --byte <N>       Номер байта для команд (по умолчанию %d)\n", COMMAND_BYTE_INDEX_DEFAULT);
             printf("  -t, --time <ЧЧ:ММ:СС> Задать текущее время и сохранить смещение\n");
             fclose(log_file);
             return 0;
@@ -729,6 +734,12 @@ int main(int argc, char* argv[]) {
             sscanf(argv[++i], "%d", &val);
             if (val < 1) val = 1;
             send_repeat_count = val;
+        } else if ((strcmp(argv[i], "-b") == 0 || strcmp(argv[i], "--byte") == 0) && (i + 1) < argc) {
+            int val = COMMAND_BYTE_INDEX_DEFAULT;
+            sscanf(argv[++i], "%d", &val);
+            if (val >= 0 && val < PAYLOAD_SIZE) {
+                command_byte_index = val;
+            }
         } else if ((strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--time") == 0) && (i + 1) < argc) {
             int h = 0, m = 0, s = 0;
             if (sscanf(argv[++i], "%d:%d:%d", &h, &m, &s) == 3 && h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 60) {
