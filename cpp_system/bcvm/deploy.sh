@@ -14,7 +14,7 @@ if [ $? -ne 0 ]; then
 fi
 
 echo "=== Отправка на $TARGET_IP ==="
-for util in timecode_udp_receiver timecode_tftp_receiver timecode_processor yals_reader; do
+for util in tur ttp tp yr; do
     if [ -f "bin/$util" ]; then
         echo "Отправляю bin/$util..."
         scp -o StrictHostKeyChecking=no "bin/$util" "$TARGET_USER@$TARGET_IP:$TARGET_DIR/"
