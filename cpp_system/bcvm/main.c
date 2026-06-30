@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define PROGRAM_VERSION "1.11.1"
+#define PROGRAM_VERSION "1.11.4"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -173,6 +173,9 @@ static int trigger_skip_count = 1;
 static uint32_t trigger_skip_counter = 0;
 static int send_repeat_count = 1;
 static int tftp_sock = -1;
+static uint32_t sent_to_230 = 0;
+static uint32_t received_from_230 = 0;
+static uint64_t last_loss_print = 0;
 
 
 void signal_handler(int sig) {
@@ -948,6 +951,46 @@ int main(int argc, char* argv[]) {
             last_idle_print = packet_counter;
         }
 
+        if (sent_to_230 > 0 && (packet_counter - last_loss_print) >= 100) {
+            uint32_t lost = sent_to_230 - received_from_230;
+            printf("[Потери] отправлено: %u, принято: %u, потеряно: %u (%.1f%%)\n",
+                   sent_to_230, received_from_230, lost,
+                   sent_to_230 > 0 ? (float)lost / sent_to_230 * 100.0f : 0.0f);
+            last_loss_print = packet_counter;
+        }
+
+        if (sent_to_230 > 0 && (packet_counter - last_loss_print) >= 100) {
+            uint32_t lost = sent_to_230 - received_from_230;
+            printf("[Потери] отправлено: %u, принято: %u, потеряно: %u (%.1f%%)\n",
+                   sent_to_230, received_from_230, lost,
+                   sent_to_230 > 0 ? (float)lost / sent_to_230 * 100.0f : 0.0f);
+            last_loss_print = packet_counter;
+        }
+
+        if (sent_to_230 > 0 && (packet_counter - last_loss_print) >= 100) {
+            uint32_t lost = sent_to_230 - received_from_230;
+            printf("[Потери] отправлено: %u, принято: %u, потеряно: %u (%.1f%%)\n",
+                   sent_to_230, received_from_230, lost,
+                   sent_to_230 > 0 ? (float)lost / sent_to_230 * 100.0f : 0.0f);
+            last_loss_print = packet_counter;
+        }
+
+        if (sent_to_230 > 0 && (packet_counter - last_loss_print) >= 100) {
+            uint32_t lost = sent_to_230 - received_from_230;
+            printf("[Потери] отправлено: %u, принято: %u, потеряно: %u (%.1f%%)\n",
+                   sent_to_230, received_from_230, lost,
+                   sent_to_230 > 0 ? (float)lost / sent_to_230 * 100.0f : 0.0f);
+            last_loss_print = packet_counter;
+        }
+
+        if (sent_to_230 > 0 && (packet_counter - last_loss_print) >= 100) {
+            uint32_t lost = sent_to_230 - received_from_230;
+            printf("[Потери] отправлено: %u, принято: %u, потеряно: %u (%.1f%%)\n",
+                   sent_to_230, received_from_230, lost,
+                   sent_to_230 > 0 ? (float)lost / sent_to_230 * 100.0f : 0.0f);
+            last_loss_print = packet_counter;
+        }
+
         if (countdown_mode && (packet_counter - last_countdown_print) >= 100) {
             print_countdown();
             last_countdown_print = packet_counter;
@@ -1083,6 +1126,7 @@ int main(int argc, char* argv[]) {
                     for (int r = 0; r < send_repeat_count; r++) {
                         sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
                                (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
+                        sent_to_230++;
 
                         log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
                         if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
@@ -1095,6 +1139,7 @@ int main(int argc, char* argv[]) {
             for (int r = 0; r < send_repeat_count; r++) {
                 sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
                        (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
+                sent_to_230++;
 
                 log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
                 if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
@@ -1106,14 +1151,19 @@ int main(int argc, char* argv[]) {
         if (fds[1].revents & POLLIN) {
             ssize_t recvd = recvfrom(send_sock, buffer, sizeof(buffer), 0,
                                       (struct sockaddr*)&from_addr, &from_len);
-            if (recvd <= 0) continue;
-
-            if (recvd >= 8192) {
-                log_bytes(log_file, 8192, buffer);
-                fputc('\n', log_file);
-                if (log_to_console) {
-                    log_bytes(stdout, 8192, buffer);
-                    fputc('\n', stdout);
+            if (recvd > 0) {
+                char from_ip[INET_ADDRSTRLEN];
+                inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
+                if (strcmp(from_ip, TARGET_IP) == 0) {
+                    received_from_230++;
+                }
+                if (recvd >= 8192) {
+                    log_bytes(log_file, 8192, buffer);
+                    fputc('\n', log_file);
+                    if (log_to_console) {
+                        log_bytes(stdout, 8192, buffer);
+                        fputc('\n', stdout);
+                    }
                 }
             }
         }
@@ -1363,6 +1413,12 @@ int main(int argc, char* argv[]) {
         }
     }
 
+    printf("Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n",
+           TARGET_IP, sent_to_230, TARGET_IP, received_from_230,
+           sent_to_230 - received_from_230);
+    fprintf(log_file, "Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n",
+            TARGET_IP, sent_to_230, TARGET_IP, received_from_230,
+            sent_to_230 - received_from_230);
     fclose(log_file);
     close(recv_sock);
     close(send_sock);
