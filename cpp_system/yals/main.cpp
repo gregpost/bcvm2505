@@ -1,20 +1,23 @@
 // file: main_230.cpp
-#include <arpa/inet.h>
-#include <cstdint>
-#include <cstring>
-#include <csignal>
-#include <sys/socket.h>
-#include <unistd.h>
-#include <iostream>
-#include <poll.h>
-#include <getopt.h>
-#include <chrono>
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0600
+#endif
+#include <winsock2.h>    // socket, bind, sendto, recvfrom, sockaddr_in, htons, htonl, ntohl, inet_ntop
+#include <ws2tcpip.h>    // INET_ADDRSTRLEN
+#include <cstdint>       // uint8_t, uint16_t, uint32_t, int16_t, uint64_t
+#include <cstring>       // memset, memcpy
+#include <csignal>       // signal, SIGINT, SIGTERM, sig_atomic_t
+#include <iostream>      // cout, cerr, endl
+#include <chrono>        // steady_clock, duration
+
+#pragma comment(lib, "ws2_32.lib")
 
 #define BUFFER_SIZE 65536
 #define REQUEST_SIZE 152
-#define RESPONSE_SIZE 8192
+#define RESPONSE_SIZE 1432
 #define LOCAL_PORT 101
-#define SEND_PORT 201
+#define SEND_PORT 200
+#define YALS_VERSION "1.0.0"
 
 static volatile sig_atomic_t running = 1;
 static bool verbose = true;
@@ -24,6 +27,7 @@ void signal_handler(int sig) {
     running = 0;
 }
 
+#pragma pack(push, 1)
 struct YVToYLSPacket {
     uint8_t  yls_index;
     uint8_t  command;
@@ -34,11 +38,14 @@ struct YVToYLSPacket {
     uint8_t  yaz_data[12];
     uint32_t trigger_number;
     uint8_t  reserv[69];
-} __attribute__((packed));
+};
+#pragma pack(pop)
 
+#pragma pack(push, 1)
 struct ResponsePacket {
     uint8_t data[RESPONSE_SIZE];
-} __attribute__((packed));
+};
+#pragma pack(pop)
 
 void fill_response_packet(ResponsePacket& pkt, uint32_t tact) {
     std::memset(&pkt, 0, sizeof(pkt));
@@ -58,56 +65,60 @@ void print_help(const char* prog_name) {
               << ", sending responses from port " << SEND_PORT << std::endl;
 }
 
-int main(int argc, char* argv[]) {
-    static struct option long_options[] = {
-        {"quiet", no_argument, 0, 'q'},
-        {"help", no_argument, 0, 'h'},
-        {0, 0, 0, 0}
-    };
-    
-    int opt;
-    while ((opt = getopt_long(argc, argv, "qh", long_options, nullptr)) != -1) {
-        switch (opt) {
-            case 'q':
-                verbose = false;
-                break;
-            case 'h':
-                print_help(argv[0]);
-                return 0;
-            default:
-                print_help(argv[0]);
-                return 1;
+bool parse_args(int argc, char* argv[]) {
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-q") == 0 || strcmp(argv[i], "--quiet") == 0) {
+            verbose = false;
+        } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+            print_help(argv[0]);
+            return false;
         }
+    }
+    return true;
+}
+
+int main(int argc, char* argv[]) {
+    if (!parse_args(argc, argv)) {
+        return 0;
+    }
+    
+    WSADATA wsaData;
+    if (WSAStartup(MAKEWORD(2, 2), &wsaData) != 0) {
+        std::cerr << "WSAStartup failed" << std::endl;
+        return 1;
     }
     
     std::signal(SIGINT, signal_handler);
     std::signal(SIGTERM, signal_handler);
     
-    int recv_sock = socket(AF_INET, SOCK_DGRAM, 0);
-    if (recv_sock < 0) {
+    SOCKET recv_sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (recv_sock == INVALID_SOCKET) {
         std::cerr << "recv socket() failed" << std::endl;
+        WSACleanup();
         return 1;
     }
     
     int bufsize = 2 * 1024 * 1024;
-    setsockopt(recv_sock, SOL_SOCKET, SO_RCVBUF, &bufsize, sizeof(bufsize));
-    setsockopt(recv_sock, SOL_SOCKET, SO_SNDBUF, &bufsize, sizeof(bufsize));
+    setsockopt(recv_sock, SOL_SOCKET, SO_RCVBUF, (char*)&bufsize, sizeof(bufsize));
+    setsockopt(recv_sock, SOL_SOCKET, SO_SNDBUF, (char*)&bufsize, sizeof(bufsize));
     
     struct sockaddr_in local_addr{};
     local_addr.sin_family = AF_INET;
     local_addr.sin_port = htons(LOCAL_PORT);
     local_addr.sin_addr.s_addr = INADDR_ANY;
     
-    if (bind(recv_sock, (struct sockaddr*)&local_addr, sizeof(local_addr)) < 0) {
+    if (bind(recv_sock, (struct sockaddr*)&local_addr, sizeof(local_addr)) == SOCKET_ERROR) {
         std::cerr << "bind() failed on port " << LOCAL_PORT << std::endl;
-        close(recv_sock);
+        closesocket(recv_sock);
+        WSACleanup();
         return 1;
     }
     
-    int send_sock = socket(AF_INET, SOCK_DGRAM, 0);
-    if (send_sock < 0) {
+    SOCKET send_sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (send_sock == INVALID_SOCKET) {
         std::cerr << "send socket() failed" << std::endl;
-        close(recv_sock);
+        closesocket(recv_sock);
+        WSACleanup();
         return 1;
     }
     
@@ -119,85 +130,88 @@ int main(int argc, char* argv[]) {
     bind(send_sock, (struct sockaddr*)&send_addr, sizeof(send_addr));
     
     if (verbose) {
-        std::cout << "Simulating 230 host (YALS)" << std::endl;
+        std::cout << "Simulating 230 host (YALS) v" << YALS_VERSION << std::endl;
         std::cout << "Listening for 152-byte requests on port " << LOCAL_PORT << std::endl;
-        std::cout << "Sending 8192-byte responses from port " << SEND_PORT << std::endl;
+        std::cout << "Sending " << RESPONSE_SIZE << "-byte responses from port " << SEND_PORT << std::endl;
     }
+    
+    u_long nonblock = 1;
+    ioctlsocket(recv_sock, FIONBIO, &nonblock);
     
     uint8_t buffer[BUFFER_SIZE];
     struct sockaddr_in from_addr{};
-    socklen_t from_len = sizeof(from_addr);
-    
-    struct pollfd fds[1];
-    fds[0].fd = recv_sock;
-    fds[0].events = POLLIN;
+    int from_len = sizeof(from_addr);
     
     uint64_t packet_count = 0;
     auto last_log_time = std::chrono::steady_clock::now();
     
     while (running) {
-        int ret = poll(fds, 1, 1);
-        
-        if (ret < 0) continue;
-        if (ret == 0) continue;
-        
-        if (fds[0].revents & POLLIN) {
-            ssize_t recvd = recvfrom(recv_sock, buffer, sizeof(buffer), 0,
-                                      (struct sockaddr*)&from_addr, &from_len);
-            if (recvd <= 0) continue;
-            
-            if (recvd != REQUEST_SIZE) {
-                if (verbose) {
-                    std::cout << "Received packet with unexpected size: " << recvd 
-                              << " (expected " << REQUEST_SIZE << ")" << std::endl;
-                }
+        int recvd = recvfrom(recv_sock, (char*)buffer, sizeof(buffer), 0,
+                              (struct sockaddr*)&from_addr, &from_len);
+        if (recvd == SOCKET_ERROR) {
+            if (WSAGetLastError() == WSAEWOULDBLOCK) {
+                Sleep(1);
                 continue;
             }
-            
-            packet_count++;
-            
-            uint32_t tact = 0;
-            if (recvd >= 4) {
-                tact = ntohl(*(uint32_t*)buffer);
-            }
-            
+            continue;
+        }
+        
+        if (recvd != REQUEST_SIZE) {
             if (verbose) {
-                char from_ip[INET_ADDRSTRLEN];
-                inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
-                std::cout << "Request from " << from_ip << ":" << ntohs(from_addr.sin_port)
-                          << ", tact=" << tact << " (0x" << std::hex << tact << std::dec << ")"
-                          << ", total=" << packet_count << std::endl;
+                std::cout << "Received packet with unexpected size: " << recvd 
+                          << " (expected " << REQUEST_SIZE << ")" << std::endl;
             }
-            
-            ResponsePacket response_pkt;
-            fill_response_packet(response_pkt, tact);
-            
-            struct sockaddr_in target_addr = from_addr;
-            target_addr.sin_port = htons(SEND_PORT);
-            
-            ssize_t sent = sendto(send_sock, &response_pkt, sizeof(response_pkt), 0,
-                                   (struct sockaddr*)&target_addr, sizeof(target_addr));
-            
-            if (verbose && sent != RESPONSE_SIZE) {
-                std::cerr << "Send failed, sent=" << sent << std::endl;
-            } else if (verbose) {
-                std::cout << "Response sent, size=" << RESPONSE_SIZE << std::endl;
-            }
-            
-            if (!verbose) {
-                auto now = std::chrono::steady_clock::now();
-                auto elapsed = std::chrono::duration<double>(now - last_log_time).count();
-                if (elapsed >= 1.0) {
-                    std::cout << "Packets/sec: " << packet_count << std::endl;
-                    packet_count = 0;
-                    last_log_time = now;
-                }
+            continue;
+        }
+        
+        packet_count++;
+        
+        if (recvd >= 8 && buffer[0] == 8) {
+            std::cout << "Byte 7: " << (int)buffer[7] << std::endl;
+        }
+        
+        uint32_t tact = 0;
+        if (recvd >= 4) {
+            tact = ntohl(*(uint32_t*)buffer);
+        }
+        
+        if (verbose) {
+            char from_ip[INET_ADDRSTRLEN];
+            inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
+            std::cout << "Request from " << from_ip << ":" << ntohs(from_addr.sin_port)
+                      << ", tact=" << tact << " (0x" << std::hex << tact << std::dec << ")"
+                      << ", total=" << packet_count << std::endl;
+        }
+        
+        ResponsePacket response_pkt;
+        fill_response_packet(response_pkt, tact);
+        
+        struct sockaddr_in target_addr = from_addr;
+        target_addr.sin_port = htons(SEND_PORT);
+        
+        int sent = sendto(send_sock, (char*)&response_pkt, sizeof(response_pkt), 0,
+                           (struct sockaddr*)&target_addr, sizeof(target_addr));
+        
+        if (verbose && sent != RESPONSE_SIZE) {
+            std::cerr << "Send failed, sent=" << sent << std::endl;
+        } else if (verbose) {
+            std::cout << "Response sent, size=" << RESPONSE_SIZE << std::endl;
+        }
+        
+        if (!verbose) {
+            auto now = std::chrono::steady_clock::now();
+            auto elapsed = std::chrono::duration<double>(now - last_log_time).count();
+            if (elapsed >= 1.0) {
+                std::cout << "Packets/sec: " << packet_count << std::endl;
+                packet_count = 0;
+                last_log_time = now;
             }
         }
     }
     
-    close(recv_sock);
-    close(send_sock);
+    closesocket(recv_sock);
+    closesocket(send_sock);
+    WSACleanup();
     
     if (verbose) {
         std::cout << "Stopped. Total packets processed: " << packet_count << std::endl;
