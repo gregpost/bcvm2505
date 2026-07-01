@@ -7,7 +7,7 @@ import sys
 import time
 import tkinter.messagebox as mb
 import pyperclip
-import keyboard
+from pynput import keyboard
 
 
 def parse_replacements(content):
@@ -153,20 +153,37 @@ def main():
             mb.showerror("Ошибка", msg)
             sys.exit(1)
 
-    handlers = {}
-    handlers['ctrl+alt+c'] = lambda: run_from_clipboard(args.dir)
-    for digit in range(0, 10):
-        handlers[f'ctrl+alt+{digit}'] = make_paste_handler(digit)
+    current_keys = set()
 
-    def on_key_event(e):
-        if e.event_type == 'down':
-            return
-        for combo, handler in handlers.items():
-            if keyboard.is_pressed(combo):
-                handler()
-                break
+    def on_press(key):
+        try:
+            current_keys.add(key)
+        except Exception:
+            pass
 
-    keyboard.hook(on_key_event)
+    def on_release(key):
+        try:
+            if key == keyboard.Key.ctrl_l or key == keyboard.Key.ctrl_r:
+                current_keys.discard(keyboard.Key.ctrl_l)
+                current_keys.discard(keyboard.Key.ctrl_r)
+            elif key == keyboard.Key.alt_l or key == keyboard.Key.alt_r:
+                current_keys.discard(keyboard.Key.alt_l)
+                current_keys.discard(keyboard.Key.alt_r)
+            elif hasattr(key, 'char') and key.char == 'c':
+                if keyboard.Key.ctrl_l in current_keys or keyboard.Key.ctrl_r in current_keys:
+                    if keyboard.Key.alt_l in current_keys or keyboard.Key.alt_r in current_keys:
+                        run_from_clipboard(args.dir)
+            elif hasattr(key, 'char') and key.char and key.char.isdigit():
+                if keyboard.Key.ctrl_l in current_keys or keyboard.Key.ctrl_r in current_keys:
+                    if keyboard.Key.alt_l in current_keys or keyboard.Key.alt_r in current_keys:
+                        handler = make_paste_handler(int(key.char))
+                        handler()
+            current_keys.discard(key)
+        except Exception:
+            current_keys.clear()
+
+    listener = keyboard.Listener(on_press=on_press, on_release=on_release)
+    listener.start()
 
     print("Prompt Helper запущен. Ctrl+Alt+C — замена из буфера, Ctrl+Alt+0..9 — вставка из f0..f9")
     print("Нажмите Ctrl+C для выхода")
@@ -174,6 +191,7 @@ def main():
         while True:
             time.sleep(0.1)
     except KeyboardInterrupt:
+        listener.stop()
         print("\nЗавершение работы.")
 
 
