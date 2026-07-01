@@ -106,7 +106,7 @@ class App:
         root.geometry("400x200")
         root.resizable(False, False)
 
-        self.label = tk.Label(root, text="Prompt Helper запущен\n\nCtrl+Alt+0 — замена из буфера\nCtrl+Alt+1..9 — вставка из f1..f9",
+        self.label = tk.Label(root, text="Prompt Helper запущен\n\nCtrl+Alt+Shift — замена из буфера\nCtrl+Alt+1..9 — вставка из f1..f9",
                               justify=tk.LEFT)
         self.label.pack(pady=10)
 
@@ -126,7 +126,7 @@ class App:
 
     def start_hotkeys(self):
         hotkeys = {}
-        hotkeys['<ctrl>+<alt>+0'] = lambda: self.root.after(0, self.on_replace)
+        hotkeys['<ctrl>+<alt>+<shift>'] = lambda: self.root.after(0, self.on_replace)
         for digit in range(1, 10):
             hotkeys[f'<ctrl>+<alt>+{digit}'] = self._make_paste_handler(digit)
             hotkeys[f'<ctrl>+<shift>+{digit}'] = self._make_paste_v_handler(digit)
@@ -135,7 +135,7 @@ class App:
         self.listener.start()
 
     def on_replace(self):
-        self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] Ctrl+Alt+0: чтение буфера...", fg="blue")
+        self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] Ctrl+Alt+Shift: чтение буфера...", fg="blue")
         content = pyperclip.paste()
         if not content.strip():
             self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] Ошибка: буфер обмена пуст", fg="red")
