@@ -8,6 +8,7 @@ import threading
 import tkinter as tk
 import tkinter.messagebox as mb
 import pyperclip
+from datetime import datetime
 from pynput import keyboard
 
 
@@ -136,21 +137,21 @@ class App:
     def on_replace(self):
         content = pyperclip.paste()
         if not content.strip():
-            self.status.config(text="Ошибка: буфер обмена пуст", fg="red")
+            self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] Ошибка: буфер обмена пуст", fg="red")
             return
 
         success, msg = process_replacements(self.project_dir, content)
         if success:
-            self.status.config(text=msg, fg="green")
+            self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", fg="green")
         else:
-            self.status.config(text=msg, fg="red")
+            self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", fg="red")
             mb.showerror("Ошибка", msg)
 
     def on_paste(self, digit):
         list_file = f"f{digit}"
         content, error = paste_files(list_file)
         if error:
-            self.status.config(text=error, fg="red")
+            self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] {error}", fg="red")
             mb.showerror("Ошибка", error)
             return
 
@@ -158,7 +159,7 @@ class App:
         self.root.clipboard_clear()
         self.root.clipboard_append(content)
         self.root.update()
-        self.status.config(text=f"Вставлено из {list_file} (содержимое в буфере)", fg="green")
+        self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] Вставлено из {list_file} (содержимое в буфере)", fg="green")
 
     def on_close(self):
         if self.listener:
