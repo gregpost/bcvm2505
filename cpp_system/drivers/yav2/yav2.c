@@ -1,5 +1,5 @@
 // file: yav2.c
-// yav2: 4 char devices /dev/yals_to_yav, /dev/yav_to_yals, /dev/yanp_to_yav, /dev/timecodes_udp, /dev/timecodes_tftp
+// yav2: 4 char devices /dev/yavlr, /dev/yavlw, /dev/yavnr, /dev/yavtu, /dev/yavtt
 
 #include <linux/module.h>     // MODULE_LICENSE, MODULE_AUTHOR, module_init, module_exit
 #include <linux/kernel.h>     // pr_info, pr_err
@@ -20,11 +20,11 @@ static struct class *yav2_class = NULL;
 static dev_t yav2_devs[YAV2_DEVICES_COUNT];
 static struct cdev yav2_cdevs[YAV2_DEVICES_COUNT];
 static const char *yav2_dev_names[YAV2_DEVICES_COUNT] = {
-    "yals_to_yav",
-    "yav_to_yals",
-    "yanp_to_yav",
-    "timecodes_udp",
-    "timecodes_tftp"
+    "yavlr",
+    "yavlw",
+    "yavnr",
+    "yavtu",
+    "yavtt"
 };
 
 static int __init yav2_init(void)
