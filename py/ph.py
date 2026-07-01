@@ -11,7 +11,7 @@ import pyperclip
 from datetime import datetime
 from pynput import keyboard
 
-PROMPT_HELPER_VERSION = '1.0.22'
+PROMPT_HELPER_VERSION = '1.0.26'
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
@@ -24,9 +24,14 @@ ALLOWED_EXTS = {'.c', '.cpp', '.h', '.sh', '.bat', '.ps1', '.json', '.ini', '.py
 
 
 def parse_replacements(content):
-    """Извлекает список замен (old, new) из текста."""
+    """Извлекает список замен (old, new) и коммит из текста."""
     pattern = r'<<<ЗАМЕНА_\d+>>> НАЧАЛО\s*Заменить:\s*```\s*(.*?)```\s*На:\s*```\s*(.*?)```\s*<<<ЗАМЕНА_\d+>>> КОНЕЦ'
-    return re.findall(pattern, content, re.DOTALL)
+    replacements = re.findall(pattern, content, re.DOTALL)
+    commit_match = re.search(r'(?:fix|feat|chore|refactor|secur|build)\(.+?\):\s*.+', content)
+    commit_msg = commit_match.group(0).strip() if commit_match else ''
+    if not commit_msg:
+        print("\n\033[93mПредупреждение: сообщение коммита не найдено\033[0m\n")
+    return replacements, commit_msg
 
 
 def find_file_with_block(root_dirs, block):
@@ -72,10 +77,10 @@ def apply_replacement(filepath, old, new):
 
 
 def process_replacements(root_dirs, content):
-    """Обрабатывает все замены из текста. Возвращает (успех, сообщение)."""
-    replacements = parse_replacements(content)
+    """Обрабатывает все замены из текста. Возвращает (успех, сообщение, commit_msg)."""
+    replacements, commit_msg = parse_replacements(content)
     if not replacements:
-        return False, "Не найдено блоков для замены"
+        return False, "Не найдено блоков для замены", ""
 
     for i, (old, new) in enumerate(replacements, 1):
         old = old.rstrip()
@@ -86,15 +91,15 @@ def process_replacements(root_dirs, content):
         if len(matches) == 0:
             print(f"\n\033[91mЗамена {i}: блок не найден\033[0m")
             print(f"Проверено файлов: {len(searched)}")
-            return False, f"Замена {i}: блок не найден ни в одном файле\nПоиск в: {root_dirs}\nПроверено файлов: {len(searched)}"
+            return False, f"Замена {i}: блок не найден ни в одном файле\nПоиск в: {root_dirs}\nПроверено файлов: {len(searched)}", ""
 
         if len(matches) > 1:
-            return False, f"Замена {i}: блок найден в нескольких файлах:\n" + "\n".join(matches)
+            return False, f"Замена {i}: блок найден в нескольких файлах:\n" + "\n".join(matches), ""
 
         if not apply_replacement(matches[0], old, new):
-            return False, f"Замена {i}: не удалось выполнить замену в {matches[0]}"
+            return False, f"Замена {i}: не удалось выполнить замену в {matches[0]}", ""
 
-    return True, f"Выполнено замен: {len(replacements)}"
+    return True, f"Выполнено замен: {len(replacements)}", commit_msg
 
 
 def paste_files(list_file):
@@ -163,20 +168,24 @@ class App:
         content = pyperclip.paste()
         if not content.strip():
             self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] Ошибка: буфер обмена пуст", fg="red")
+            self.flash_window()
             return
-        success, msg = process_replacements(self.project_dirs, content)
+        success, msg, commit_msg = process_replacements(self.project_dirs, content)
         if success:
+            if commit_msg:
+                pyperclip.copy(commit_msg)
+                print(f"\n\033[92mКоммит в буфер: {commit_msg}\033[0m\n")
             self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", fg="green")
         else:
             self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", fg="red")
-            mb.showerror("Ошибка", msg)
+            self.flash_window()
 
     def on_paste(self, digit):
         list_file = f"f{digit}"
         content, error = paste_files(list_file)
         if error:
             self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] {error}", fg="red")
-            mb.showerror("Ошибка", error)
+            self.flash_window()
             return
         pyperclip.copy(content)
         self.root.clipboard_clear()
@@ -192,6 +201,13 @@ class App:
 
     def on_paste_v(self, digit):
         self.on_paste(digit)
+
+    def flash_window(self):
+        try:
+            self.root.attributes('-topmost', True)
+            self.root.after(200, lambda: self.root.attributes('-topmost', False))
+        except Exception:
+            pass
 
     def on_close(self):
         if self.listener:
@@ -219,8 +235,11 @@ def main():
         with open(args.input_file, 'r', encoding='utf-8') as f:
             content = f.read()
 
-        success, msg = process_replacements(project_dirs, content)
+        success, msg, commit_msg = process_replacements(project_dirs, content)
         if success:
+            if commit_msg:
+                pyperclip.copy(commit_msg)
+                print(f"\n\033[92mКоммит в буфер: {commit_msg}\033[0m\n")
             mb.showinfo("Готово", msg)
         else:
             mb.showerror("Ошибка", msg)
