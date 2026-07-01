@@ -13,7 +13,7 @@ import pyperclip
 from datetime import datetime
 from pynput import keyboard
 
-PROMPT_HELPER_VERSION = '1.0.4'
+PROMPT_HELPER_VERSION = '1.0.5'
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
@@ -99,14 +99,12 @@ def process_replacements(root_dirs, content):
         matches, searched = find_file_with_block(root_dirs, old)
 
         if len(matches) == 0:
-            print(f"Замена {i}: блок не найден:\n---\n{old[:300]}\n---")
-            print(f"Проверено файлов: {len(searched)}")
-            for f in searched:
-                print(f"  {f}")
-            old_oneline = old.replace('\n', '\\n')[:80]
-            new_oneline = new.replace('\n', '\\n')[:80]
-            target = matches[0] if matches else 'ФАЙЛ_НЕ_НАЙДЕН'
-            print(f"[CMD] sed -i 's/{old_oneline}/{new_oneline}/' {target}")
+            old_repr = repr(old[:200])
+            new_repr = repr(new[:200])
+            print(f"[CMD] Замена {i}: блок не найден")
+            print(f"[CMD] old: {old_repr}")
+            print(f"[CMD] new: {new_repr}")
+            print(f"[CMD] Проверено файлов: {len(searched)}")
             return False, f"Замена {i}: блок не найден ни в одном файле\nПоиск в: {root_dirs}\nПроверено файлов: {len(searched)}"
 
         if len(matches) > 1:
