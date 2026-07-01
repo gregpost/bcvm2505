@@ -11,7 +11,7 @@ import pyperclip
 from datetime import datetime
 from pynput import keyboard
 
-PROMPT_HELPER_VERSION = '1.0.27'
+PROMPT_HELPER_VERSION = '1.0.29'
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
@@ -201,12 +201,16 @@ class App:
         self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] Вставлено из {list_file} ({len(files)} файлов)", fg="green")
 
     def _paste_ctrl_v(self):
-        from pynput.keyboard import Key, Controller as KbController
-        kb = KbController()
-        kb.press(Key.ctrl_l)
-        kb.press('v')
-        kb.release('v')
-        kb.release(Key.ctrl_l)
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        VK_CONTROL = 0x11
+        VK_V = 0x56
+        KEYEVENTF_KEYUP = 0x0002
+        user32.keybd_event(VK_CONTROL, 0, 0, 0)
+        user32.keybd_event(VK_V, 0, 0, 0)
+        user32.keybd_event(VK_V, 0, KEYEVENTF_KEYUP, 0)
+        user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
 
     def on_paste_v(self, digit):
         self.on_paste(digit)
