@@ -14,7 +14,10 @@ from pynput import keyboard
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
-DEFAULT_DIR = r'C:\Users\root\Desktop\shared\repo\bcvm2505'
+DEFAULT_DIRS = [
+    r'C:\Users\root\Desktop\shared\repo\bcvm2505\cpp_system\drivers',
+    r'C:\Users\root\Desktop\shared\repo\bcvm2505\cpp_system\bcvm',
+]
 ALLOWED_EXTS = {'.c', '.cpp', '.h', '.sh', '.bat', '.ps1', '.json', '.ini'}
 
 
@@ -24,22 +27,25 @@ def parse_replacements(content):
     return re.findall(pattern, content, re.DOTALL)
 
 
-def find_file_with_block(root_dir, block):
+def find_file_with_block(root_dirs, block):
     """Ищет файл, содержащий указанный блок. Возвращает список путей и лог поиска."""
     matches = []
     searched = []
-    for dirpath, _, filenames in os.walk(root_dir):
-        for filename in filenames:
-            if os.path.splitext(filename)[1].lower() not in ALLOWED_EXTS:
-                continue
-            filepath = os.path.join(dirpath, filename)
-            searched.append(filepath)
-            try:
-                with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
-                    if block in f.read():
-                        matches.append(filepath)
-            except Exception:
-                continue
+    for root_dir in root_dirs:
+        if not os.path.exists(root_dir):
+            continue
+        for dirpath, _, filenames in os.walk(root_dir):
+            for filename in filenames:
+                if os.path.splitext(filename)[1].lower() not in ALLOWED_EXTS:
+                    continue
+                filepath = os.path.join(dirpath, filename)
+                searched.append(filepath)
+                try:
+                    with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
+                        if block in f.read():
+                            matches.append(filepath)
+                except Exception:
+                    continue
     return matches, searched
 
 
@@ -58,7 +64,7 @@ def apply_replacement(filepath, old, new):
     return True
 
 
-def process_replacements(root_dir, content):
+def process_replacements(root_dirs, content):
     """Обрабатывает все замены из текста. Возвращает (успех, сообщение)."""
     replacements = parse_replacements(content)
     if not replacements:
@@ -68,14 +74,14 @@ def process_replacements(root_dir, content):
         old = old.strip()
         new = new.strip()
 
-        matches, searched = find_file_with_block(root_dir, old)
+        matches, searched = find_file_with_block(root_dirs, old)
 
         if len(matches) == 0:
             print(f"Замена {i}: блок не найден:\n{old[:200]}")
             print(f"Проверено файлов: {len(searched)}")
             for f in searched:
                 print(f"  {f}")
-            return False, f"Замена {i}: блок не найден ни в одном файле\nПоиск в: {root_dir}\nПроверено файлов: {len(searched)}"
+            return False, f"Замена {i}: блок не найден ни в одном файле\nПоиск в: {root_dirs}\nПроверено файлов: {len(searched)}"
 
         if len(matches) > 1:
             return False, f"Замена {i}: блок найден в нескольких файлах:\n" + "\n".join(matches)
@@ -113,9 +119,9 @@ def paste_files(list_file):
 
 
 class App:
-    def __init__(self, root, project_dir):
+    def __init__(self, root, project_dirs):
         self.root = root
-        self.project_dir = project_dir
+        self.project_dirs = project_dirs
         root.title("Prompt Helper")
         root.geometry("400x200")
         root.resizable(False, False)
@@ -155,7 +161,7 @@ class App:
             self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] Ошибка: буфер обмена пуст", fg="red")
             return
 
-        success, msg = process_replacements(self.project_dir, content)
+        success, msg = process_replacements(self.project_dirs, content)
         if success:
             self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", fg="green")
         else:
@@ -188,12 +194,14 @@ class App:
 def main():
     parser = argparse.ArgumentParser(description='Помощник для создания промптов и обновления проектов по ответам ИИ')
     parser.add_argument('input_file', nargs='?', help='Файл с описанием замен')
-    parser.add_argument('--dir', default=DEFAULT_DIR, help='Корневая папка проекта')
+    parser.add_argument('--dir', action='append', help='Корневая папка проекта (можно указать несколько)')
     args = parser.parse_args()
 
-    if not os.path.exists(args.dir):
-        mb.showerror("Ошибка", f"Папка {args.dir} не найдена")
-        sys.exit(1)
+    project_dirs = args.dir if args.dir else DEFAULT_DIRS
+    for d in project_dirs:
+        if not os.path.exists(d):
+            mb.showerror("Ошибка", f"Папка {d} не найдена")
+            sys.exit(1)
 
     if args.input_file:
         if not os.path.exists(args.input_file):
@@ -203,7 +211,7 @@ def main():
         with open(args.input_file, 'r', encoding='utf-8') as f:
             content = f.read()
 
-        success, msg = process_replacements(args.dir, content)
+        success, msg = process_replacements(project_dirs, content)
         if success:
             mb.showinfo("Готово", msg)
         else:
@@ -211,7 +219,7 @@ def main():
             sys.exit(1)
 
     root = tk.Tk()
-    app = App(root, args.dir)
+    app = App(root, project_dirs)
     root.mainloop()
 
 
