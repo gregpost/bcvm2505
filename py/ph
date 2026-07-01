@@ -153,10 +153,20 @@ def main():
             mb.showerror("Ошибка", msg)
             sys.exit(1)
 
-    keyboard.add_hotkey('ctrl+alt+c', lambda: run_from_clipboard(args.dir))
-
+    handlers = {}
+    handlers['ctrl+alt+c'] = lambda: run_from_clipboard(args.dir)
     for digit in range(0, 10):
-        keyboard.add_hotkey(f'ctrl+alt+{digit}', make_paste_handler(digit))
+        handlers[f'ctrl+alt+{digit}'] = make_paste_handler(digit)
+
+    def on_key_event(e):
+        if e.event_type == 'down':
+            return
+        for combo, handler in handlers.items():
+            if keyboard.is_pressed(combo):
+                handler()
+                break
+
+    keyboard.hook(on_key_event)
 
     print("Prompt Helper запущен. Ctrl+Alt+C — замена из буфера, Ctrl+Alt+0..9 — вставка из f0..f9")
     print("Нажмите Ctrl+C для выхода")
