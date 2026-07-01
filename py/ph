@@ -58,15 +58,18 @@ def apply_replacement(filepath, old, new):
         escaped_new = new.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n')
 
         if os.name == 'nt':
-            ps_cmd = f"""
-$content = Get-Content -Path "{filepath}" -Raw
-$content = $content.Replace("{escaped_old}", "{escaped_new}")
-Set-Content -Path "{filepath}" -Value $content
-"""
+            ps_cmd = (
+                f'$content = Get-Content -Path "{filepath}" -Raw; '
+                f'$content = $content.Replace("{escaped_old}", "{escaped_new}"); '
+                f'Set-Content -Path "{filepath}" -Value $content'
+            )
+            print(f"[CMD] powershell -Command \"{ps_cmd}\"")
             subprocess.run(['powershell', '-Command', ps_cmd], capture_output=True, check=True)
         else:
             old_escaped = old.replace('\\', '\\\\').replace('/', '\\/').replace('&', '\\&')
             new_escaped = new.replace('\\', '\\\\').replace('/', '\\/').replace('&', '\\&')
+            cmd = f"sed -i 's/{old_escaped}/{new_escaped}/' {filepath}"
+            print(f"[CMD] {cmd}")
             subprocess.run(['sed', '-i', f's/{old_escaped}/{new_escaped}/', filepath], check=True)
         return True
     except subprocess.CalledProcessError:
