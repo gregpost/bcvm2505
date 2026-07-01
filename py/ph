@@ -68,6 +68,7 @@ def process_replacements(root_dir, content):
         matches, searched = find_file_with_block(root_dir, old)
 
         if len(matches) == 0:
+            print(f"Замена {i}: блок не найден:\n{old[:200]}")
             return False, f"Замена {i}: блок не найден ни в одном файле\nПоиск в: {root_dir}\nПроверено файлов: {len(searched)}"
 
         if len(matches) > 1:
