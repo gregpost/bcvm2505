@@ -1,0 +1,157 @@
+# prompt_helper.py - Помощник для создания промптов и обновления проектов по ответам ИИ
+
+import argparse
+import os
+import re
+import sys
+import pyperclip
+import keyboard
+
+
+def parse_replacements(content):
+    """Извлекает список замен (old, new) из текста."""
+    pattern = r'<<<ЗАМЕНА_\d+>>> НАЧАЛО\s*Заменить:\s*```\s*(.*?)```\s*На:\s*```\s*(.*?)```\s*<<<ЗАМЕНА_\d+>>> КОНЕЦ'
+    return re.findall(pattern, content, re.DOTALL)
+
+
+def find_file_with_block(root_dir, block):
+    """Ищет файл, содержащий указанный блок. Возвращает список путей."""
+    matches = []
+    for dirpath, _, filenames in os.walk(root_dir):
+        for filename in filenames:
+            filepath = os.path.join(dirpath, filename)
+            try:
+                with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
+                    if block in f.read():
+                        matches.append(filepath)
+            except Exception:
+                continue
+    return matches
+
+
+def apply_replacement(filepath, old, new):
+    """Заменяет old на new в указанном файле."""
+    with open(filepath, 'r', encoding='utf-8') as f:
+        content = f.read()
+
+    if old not in content:
+        return False
+
+    content = content.replace(old, new, 1)
+
+    with open(filepath, 'w', encoding='utf-8') as f:
+        f.write(content)
+    return True
+
+
+def process_replacements(root_dir, content):
+    """Обрабатывает все замены из текста. Возвращает (успех, сообщение)."""
+    replacements = parse_replacements(content)
+    if not replacements:
+        return False, "Не найдено блоков для замены"
+
+    for i, (old, new) in enumerate(replacements, 1):
+        old = old.strip()
+        new = new.strip()
+
+        matches = find_file_with_block(root_dir, old)
+
+        if len(matches) == 0:
+            return False, f"Замена {i}: блок не найден ни в одном файле"
+
+        if len(matches) > 1:
+            return False, f"Замена {i}: блок найден в нескольких файлах:\n" + "\n".join(matches)
+
+        if not apply_replacement(matches[0], old, new):
+            return False, f"Замена {i}: не удалось выполнить замену"
+
+    return True, f"Выполнено замен: {len(replacements)}"
+
+
+def run_from_clipboard(root_dir):
+    """Обработчик Ctrl+Alt+C: замена из буфера обмена."""
+    content = pyperclip.paste()
+    if not content.strip():
+        print("Ошибка: буфер обмена пуст")
+        return
+
+    success, msg = process_replacements(root_dir, content)
+    print(msg)
+
+
+def paste_files(list_file):
+    """Читает список файлов из list_file и возвращает склеенное содержимое."""
+    if not os.path.exists(list_file):
+        return None, f"Файл {list_file} не найден"
+
+    with open(list_file, 'r', encoding='utf-8') as f:
+        paths = [line.strip() for line in f if line.strip()]
+
+    if not paths:
+        return None, "Список файлов пуст"
+
+    result = []
+    for filepath in paths:
+        if not os.path.exists(filepath):
+            return None, f"Файл {filepath} не найден"
+        try:
+            with open(filepath, 'r', encoding='utf-8') as f:
+                content = f.read()
+                filename = os.path.basename(filepath)
+                result.append(f"<<<{filename}> START\n{content}\n<<<{filename}> END")
+        except Exception as e:
+            return None, f"Ошибка чтения {filepath}: {e}"
+
+    return "\n".join(result), None
+
+
+def make_paste_handler(digit):
+    """Создаёт обработчик для Ctrl+Alt+цифра."""
+    list_file = f"f{digit}"
+    def handler():
+        content, error = paste_files(list_file)
+        if error:
+            print(f"Ошибка: {error}")
+            return
+        pyperclip.copy(content)
+        keyboard.send('ctrl+v')
+        print(f"Вставлено содержимое из {list_file}")
+    return handler
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Помощник для создания промптов и обновления проектов по ответам ИИ')
+    parser.add_argument('input_file', nargs='?', help='Файл с описанием замен')
+    parser.add_argument('--dir', default=r'C:\Users\root\Desktop\shared\repo\bcvm2505',
+                        help='Корневая папка проекта')
+    args = parser.parse_args()
+
+    if not os.path.exists(args.dir):
+        print(f"Ошибка: папка {args.dir} не найдена")
+        sys.exit(1)
+
+    if args.input_file:
+        if not os.path.exists(args.input_file):
+            print(f"Ошибка: файл {args.input_file} не найден")
+            sys.exit(1)
+
+        with open(args.input_file, 'r', encoding='utf-8') as f:
+            content = f.read()
+
+        success, msg = process_replacements(args.dir, content)
+        print(msg)
+        if not success:
+            sys.exit(1)
+
+    keyboard.add_hotkey('ctrl+alt+c', lambda: run_from_clipboard(args.dir))
+
+    for digit in range(0, 10):
+        keyboard.add_hotkey(f'ctrl+alt+{digit}', make_paste_handler(digit))
+
+    print("Prompt Helper запущен. Ctrl+Alt+C — замена из буфера, Ctrl+Alt+0..9 — вставка из f0..f9")
+    print("Нажмите Ctrl+C для выхода")
+    keyboard.wait()
+
+
+if __name__ == '__main__':
+    main()
