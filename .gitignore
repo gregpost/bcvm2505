@@ -15,3 +15,10 @@ linux-*
 .vscode
 *.o
 bin/
+*.cmd
+*.mod
+*.mod.c
+*.o.d
+*.ko
+modules.order
+Module.symvers

@@ -1,0 +1,13 @@
+#!/bin/bash
+# build_and_deploy.sh - сборка и деплой yav2 модуля
+
+make all
+
+if [ $? -eq 0 ]; then
+    echo "Сборка успешно завершена"
+    scp yav2.ko root@192.168.17.246:/tmp/
+    echo "Модуль отправлен на root@192.168.17.246:/tmp/"
+else
+    echo "Ошибка сборки"
+    exit 1
+fi
