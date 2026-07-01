@@ -1,6 +1,6 @@
-# Makefile — сборка модуля ядра yav для ARM (Elvees MCom-02)
-obj-m := yav.o
-yav-objs := kernel_module.o
+# Makefile — сборка модуля ядра yav2 для ARM (Elvees MCom-02)
+obj-m := yav2.o
+yav2-objs := yav2.o
 
 BR_HOME=/mnt/c/Users/root/Desktop/data/YaV/buildroot-main/buildroot
 CROSS_COMPILE ?= "$(BR_HOME)/output/host/bin/arm-none-linux-gnueabihf-"
