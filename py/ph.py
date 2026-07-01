@@ -11,7 +11,7 @@ import pyperclip
 from datetime import datetime
 from pynput import keyboard
 
-PROMPT_HELPER_VERSION = '1.0.21'
+PROMPT_HELPER_VERSION = '1.0.22'
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
@@ -20,7 +20,7 @@ DEFAULT_DIRS = [
     r'C:\Users\root\Desktop\shared\repo\bcvm2505\cpp_system\bcvm',
     r'C:\Users\root\Desktop\shared\repo\bcvm2505\py',
 ]
-ALLOWED_EXTS = {'.c', '.cpp', '.h', '.sh', '.bat', '.ps1', '.json', '.ini'}
+ALLOWED_EXTS = {'.c', '.cpp', '.h', '.sh', '.bat', '.ps1', '.json', '.ini', '.py'}
 
 
 def parse_replacements(content):
@@ -182,7 +182,13 @@ class App:
         self.root.clipboard_clear()
         self.root.clipboard_append(content)
         self.root.update()
-        self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] Вставлено из {list_file} (содержимое в буфере)", fg="green")
+        with open(list_file, 'r', encoding='utf-8') as f:
+            files = [line.strip() for line in f if line.strip()]
+        print(f"\n\033[92mCtrl+Alt+{digit}: в буфер из {list_file}\033[0m")
+        for fn in files:
+            print(f"  {fn}")
+        print()
+        self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] Вставлено из {list_file} ({len(files)} файлов)", fg="green")
 
     def on_paste_v(self, digit):
         self.on_paste(digit)
