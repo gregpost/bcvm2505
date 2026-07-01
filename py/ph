@@ -11,14 +11,17 @@ import pyperclip
 from datetime import datetime
 from pynput import keyboard
 
+HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
+HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
+HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
+DEFAULT_DIR = r'C:\Users\root\Desktop\shared\repo\bcvm2505'
+ALLOWED_EXTS = {'.c', '.cpp', '.h', '.sh', '.bat', '.ps1', '.json', '.ini'}
+
 
 def parse_replacements(content):
     """Извлекает список замен (old, new) из текста."""
     pattern = r'<<<ЗАМЕНА_\d+>>> НАЧАЛО\s*Заменить:\s*```\s*(.*?)```\s*На:\s*```\s*(.*?)```\s*<<<ЗАМЕНА_\d+>>> КОНЕЦ'
     return re.findall(pattern, content, re.DOTALL)
-
-
-ALLOWED_EXTS = {'.c', '.cpp', '.h', '.sh', '.bat', '.ps1', '.json', '.ini'}
 
 
 def find_file_with_block(root_dir, block):
@@ -69,6 +72,9 @@ def process_replacements(root_dir, content):
 
         if len(matches) == 0:
             print(f"Замена {i}: блок не найден:\n{old[:200]}")
+            print(f"Проверено файлов: {len(searched)}")
+            for f in searched:
+                print(f"  {f}")
             return False, f"Замена {i}: блок не найден ни в одном файле\nПоиск в: {root_dir}\nПроверено файлов: {len(searched)}"
 
         if len(matches) > 1:
@@ -134,10 +140,10 @@ class App:
 
     def start_hotkeys(self):
         hotkeys = {}
-        hotkeys['<ctrl>+<alt>+<shift>'] = lambda: self.root.after(0, self.on_replace)
+        hotkeys[HOTKEY_REPLACE] = lambda: self.root.after(0, self.on_replace)
         for digit in range(1, 10):
-            hotkeys[f'<ctrl>+<alt>+{digit}'] = self._make_paste_handler(digit)
-            hotkeys[f'<ctrl>+<shift>+{digit}'] = self._make_paste_v_handler(digit)
+            hotkeys[HOTKEY_PASTE.format(digit=digit)] = self._make_paste_handler(digit)
+            hotkeys[HOTKEY_PASTE_V.format(digit=digit)] = self._make_paste_v_handler(digit)
 
         self.listener = keyboard.GlobalHotKeys(hotkeys)
         self.listener.start()
@@ -182,8 +188,7 @@ class App:
 def main():
     parser = argparse.ArgumentParser(description='Помощник для создания промптов и обновления проектов по ответам ИИ')
     parser.add_argument('input_file', nargs='?', help='Файл с описанием замен')
-    parser.add_argument('--dir', default=r'C:\Users\root\Desktop\shared\repo\bcvm2505',
-                        help='Корневая папка проекта')
+    parser.add_argument('--dir', default=DEFAULT_DIR, help='Корневая папка проекта')
     args = parser.parse_args()
 
     if not os.path.exists(args.dir):
