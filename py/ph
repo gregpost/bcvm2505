@@ -118,24 +118,24 @@ class App:
 
         root.protocol("WM_DELETE_WINDOW", self.on_close)
 
+    def _make_paste_handler(self, digit):
+        return lambda: self.root.after(0, self.on_paste, digit)
+
+    def _make_paste_v_handler(self, digit):
+        return lambda: self.root.after(0, self.on_paste_v, digit)
+
     def start_hotkeys(self):
-        def on_activate_replace():
-            self.root.after(0, self.on_replace)
-
-        def on_activate_paste(digit):
-            self.root.after(0, self.on_paste, digit)
-
-        hotkeys = {
-            '<ctrl>+<alt>+c': on_activate_replace,
-        }
+        hotkeys = {}
+        hotkeys['<ctrl>+<alt>+c'] = lambda: self.root.after(0, self.on_replace)
         for digit in range(0, 10):
-            hotkeys[f'<ctrl>+<alt>+{digit}'] = lambda d=digit: on_activate_paste(d)
-            hotkeys[f'<ctrl>+<shift>+{digit}'] = lambda d=digit: on_activate_paste_v(d)
+            hotkeys[f'<ctrl>+<alt>+{digit}'] = self._make_paste_handler(digit)
+            hotkeys[f'<ctrl>+<shift>+{digit}'] = self._make_paste_v_handler(digit)
 
         self.listener = keyboard.GlobalHotKeys(hotkeys)
         self.listener.start()
 
     def on_replace(self):
+        self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] Ctrl+Alt+C: чтение буфера...", fg="blue")
         content = pyperclip.paste()
         if not content.strip():
             self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] Ошибка: буфер обмена пуст", fg="red")
