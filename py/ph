@@ -71,12 +71,15 @@ def process_replacements(root_dir, content):
 
 def run_from_clipboard(root_dir):
     """Обработчик Ctrl+Alt+C: замена из буфера обмена."""
+    print("Ctrl+Alt+C: чтение буфера обмена...")
     content = pyperclip.paste()
     if not content.strip():
+        print("Ошибка: буфер обмена пуст")
         mb.showerror("Ошибка", "Буфер обмена пуст")
         return
 
     success, msg = process_replacements(root_dir, content)
+    print(msg)
     if success:
         mb.showinfo("Готово", msg)
     else:
