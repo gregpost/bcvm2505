@@ -164,8 +164,12 @@ class App:
 
     def on_paste_v(self, digit):
         self.on_paste(digit)
-        import pyautogui
-        pyautogui.hotkey('ctrl', 'v')
+        from pynput.keyboard import Key, Controller
+        kb = Controller()
+        kb.press(Key.ctrl_l)
+        kb.press('v')
+        kb.release('v')
+        kb.release(Key.ctrl_l)
 
     def on_close(self):
         if self.listener:
