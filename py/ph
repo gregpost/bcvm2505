@@ -18,12 +18,17 @@ def parse_replacements(content):
     return re.findall(pattern, content, re.DOTALL)
 
 
+ALLOWED_EXTS = {'.c', '.cpp', '.h', '.sh', '.bat', '.ps1', '.json', '.ini'}
+
+
 def find_file_with_block(root_dir, block):
     """Ищет файл, содержащий указанный блок. Возвращает список путей и лог поиска."""
     matches = []
     searched = []
     for dirpath, _, filenames in os.walk(root_dir):
         for filename in filenames:
+            if os.path.splitext(filename)[1].lower() not in ALLOWED_EXTS:
+                continue
             filepath = os.path.join(dirpath, filename)
             searched.append(filepath)
             try:
