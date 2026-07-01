@@ -4,9 +4,11 @@ import argparse
 import os
 import re
 import sys
+import threading
 import tkinter as tk
 import tkinter.messagebox as mb
 import pyperclip
+from pynput import keyboard
 
 
 def parse_replacements(content):
@@ -110,12 +112,26 @@ class App:
         self.status = tk.Label(root, text="Ожидание...", fg="gray")
         self.status.pack(pady=5)
 
-        self.bind_hotkeys()
+        self.listener = None
+        self.start_hotkeys()
 
-    def bind_hotkeys(self):
-        self.root.bind_all('<Control-Alt-c>', lambda e: self.on_replace())
+        root.protocol("WM_DELETE_WINDOW", self.on_close)
+
+    def start_hotkeys(self):
+        def on_activate_replace():
+            self.root.after(0, self.on_replace)
+
+        def on_activate_paste(digit):
+            self.root.after(0, self.on_paste, digit)
+
+        hotkeys = {
+            '<ctrl>+<alt>+c': on_activate_replace,
+        }
         for digit in range(0, 10):
-            self.root.bind_all(f'<Control-Alt-Key-{digit}>', lambda e, d=digit: self.on_paste(d))
+            hotkeys[f'<ctrl>+<alt>+{digit}'] = lambda d=digit: on_activate_paste(d)
+
+        self.listener = keyboard.GlobalHotKeys(hotkeys)
+        self.listener.start()
 
     def on_replace(self):
         content = pyperclip.paste()
@@ -143,6 +159,11 @@ class App:
         self.root.clipboard_append(content)
         self.root.update()
         self.status.config(text=f"Вставлено из {list_file} (содержимое в буфере)", fg="green")
+
+    def on_close(self):
+        if self.listener:
+            self.listener.stop()
+        self.root.destroy()
 
 
 def main():
