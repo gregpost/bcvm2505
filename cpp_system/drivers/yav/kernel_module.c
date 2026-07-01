@@ -13,9 +13,9 @@
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 
 #define PROGRAM_VERSION "1.7.0"
-#define DEVICE_NAME_YANP_TO_YAV "yanp_to_yav"
-#define DEVICE_NAME_YAV_TO_YALS "yav_to_yals"
-#define DEVICE_NAME_YALS_TO_YAV "yals_to_yav"
+#define DEVICE_NAME_YANP_TO_YAV "yavnr"
+#define DEVICE_NAME_YAV_TO_YALS "yavlw"
+#define DEVICE_NAME_YALS_TO_YAV "yavlr"
 #define HOST_240_IP 0xF011A8C0        // 192.168.17.240
 #define HOST_230_IP 0xE611A8C0        // 192.168.17.230
 #define PORT_100 100

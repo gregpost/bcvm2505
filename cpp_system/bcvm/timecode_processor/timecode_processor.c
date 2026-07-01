@@ -12,10 +12,10 @@
 #include <sys/sysmacros.h>  // makedev
 
 #define PROGRAM_VERSION "1.3.2"
-#define DEVICE_TIMECODES_UDP "/dev/timecodes_udp"
-#define DEVICE_TIMECODES_TFTP "/dev/timecodes_tftp"
-#define DEVICE_YAV_TO_YALS "/dev/yav_to_yals"
-#define DEVICE_YANP_TO_YAV "/dev/yanp_to_yav"
+#define DEVICE_TIMECODES_UDP "/dev/yavtu"
+#define DEVICE_TIMECODES_TFTP "/dev/yavtt"
+#define DEVICE_YAV_TO_YALS "/dev/yavlw"
+#define DEVICE_YANP_TO_YAV "/dev/yavnr"
 #define MAX_TIMECODES 64
 #define MAX_NAME 128
 #define MAX_LINE 256

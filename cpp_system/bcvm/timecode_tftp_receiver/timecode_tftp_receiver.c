@@ -23,7 +23,7 @@
 #define OP_DATA 3
 #define OP_ACK 4
 #define OP_ERROR 5
-#define DEVICE_TIMECODES_TFTP "/dev/timecodes_tftp"
+#define DEVICE_TIMECODES_TFTP "/dev/yavtt"
 
 static volatile sig_atomic_t running = 1;
 

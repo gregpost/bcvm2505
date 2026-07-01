@@ -13,7 +13,7 @@
 #include <sys/sysmacros.h>  // makedev
 
 #define PROGRAM_VERSION "1.1.1"
-#define DEVICE_YALS_TO_YAV "/dev/yals_to_yav"
+#define DEVICE_YALS_TO_YAV "/dev/yavlr"
 #define EXPECTED_SIZE 1432
 
 static volatile sig_atomic_t running = 1;

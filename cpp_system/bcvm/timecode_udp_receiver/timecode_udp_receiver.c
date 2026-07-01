@@ -16,7 +16,7 @@
 #define PROGRAM_VERSION "3.0.3"
 #define CONTROL_PORT 4000
 #define BUFFER_SIZE 65536
-#define DEVICE_TIMECODES "/dev/timecodes_udp"
+#define DEVICE_TIMECODES "/dev/yavtu"
 
 static volatile sig_atomic_t running = 1;
 
