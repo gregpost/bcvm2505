@@ -13,7 +13,7 @@ import pyperclip
 from datetime import datetime
 from pynput import keyboard
 
-PROMPT_HELPER_VERSION = '1.0.2'
+PROMPT_HELPER_VERSION = '1.0.3'
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
@@ -103,11 +103,8 @@ def process_replacements(root_dirs, content):
             print(f"Проверено файлов: {len(searched)}")
             for f in searched:
                 print(f"  {f}")
-                try:
-                    with open(f, 'r', encoding='utf-8', errors='ignore') as ff:
-                        print(f"    Первые 100 символов: {ff.read()[:100]}")
-                except Exception:
-                    pass
+            sed_cmd = f"sed -i 's/{old[:50].replace(chr(10),' ')}.../{new[:50].replace(chr(10),' ')}.../' {matches[0] if matches else 'ФАЙЛ_НЕ_НАЙДЕН'}"
+            print(f"[CMD] {sed_cmd}")
             return False, f"Замена {i}: блок не найден ни в одном файле\nПоиск в: {root_dirs}\nПроверено файлов: {len(searched)}"
 
         if len(matches) > 1:
