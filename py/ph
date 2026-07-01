@@ -13,7 +13,7 @@ import pyperclip
 from datetime import datetime
 from pynput import keyboard
 
-PROMPT_HELPER_VERSION = '1.0.1'
+PROMPT_HELPER_VERSION = '1.0.2'
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
@@ -53,16 +53,22 @@ def find_file_with_block(root_dirs, block):
 
 
 def apply_replacement(filepath, old, new):
-    """Заменяет old на new через PowerShell (Windows) или sed (Linux)."""
+    """Заменяет old на new через вызов sed или PowerShell."""
     try:
-        escaped_old = old.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n')
-        escaped_new = new.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n')
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.old', delete=False, encoding='utf-8') as f_old:
+            f_old.write(old)
+            old_file = f_old.name
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.new', delete=False, encoding='utf-8') as f_new:
+            f_new.write(new)
+            new_file = f_new.name
 
         if os.name == 'nt':
             ps_cmd = (
+                f'$old = Get-Content -Path "{old_file}" -Raw; '
+                f'$new = Get-Content -Path "{new_file}" -Raw; '
                 f'$content = Get-Content -Path "{filepath}" -Raw; '
-                f'$content = $content.Replace("{escaped_old}", "{escaped_new}"); '
-                f'Set-Content -Path "{filёepath}" -Value $content'
+                f'$content = $content.Replace($old, $new); '
+                f'Set-Content -Path "{filepath}" -Value $content'
             )
             print(f"[CMD] powershell -Command \"{ps_cmd}\"")
             subprocess.run(['powershell', '-Command', ps_cmd], capture_output=True, check=True)
@@ -71,9 +77,12 @@ def apply_replacement(filepath, old, new):
             new_escaped = new.replace('\\', '\\\\').replace('/', '\\/').replace('&', '\\&')
             cmd = f"sed -i 's/{old_escaped}/{new_escaped}/' {filepath}"
             print(f"[CMD] {cmd}")
-            subprocess.run(['sed', '-i', f's/{old_escaped}/{new_escaped}/', filepath], check=True)
+            os.system(cmd)
+        os.unlink(old_file)
+        os.unlink(new_file)
         return True
-    except subprocess.CalledProcessError:
+    except (subprocess.CalledProcessError, Exception) as e:
+        print(f"[CMD ERROR] {e}")
         return False
 
 
