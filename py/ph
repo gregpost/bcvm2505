@@ -4,6 +4,7 @@ import argparse
 import os
 import re
 import sys
+import time
 import tkinter.messagebox as mb
 import pyperclip
 import keyboard
@@ -159,7 +160,11 @@ def main():
 
     print("Prompt Helper запущен. Ctrl+Alt+C — замена из буфера, Ctrl+Alt+0..9 — вставка из f0..f9")
     print("Нажмите Ctrl+C для выхода")
-    keyboard.wait()
+    try:
+        while True:
+            time.sleep(0.1)
+    except KeyboardInterrupt:
+        print("\nЗавершение работы.")
 
 
 if __name__ == '__main__':
