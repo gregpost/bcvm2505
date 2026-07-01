@@ -13,7 +13,7 @@ import pyperclip
 from datetime import datetime
 from pynput import keyboard
 
-PROMPT_HELPER_VERSION = '1.0.12'
+PROMPT_HELPER_VERSION = '1.0.13'
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
@@ -100,15 +100,13 @@ def process_replacements(root_dirs, content):
             new_one = new.replace('\r\n', '`n').replace('\n', '`n').replace('"', '`"')
             sample = searched[0] if searched else 'file_not_found'
             ps_cmd = f"(Get-Content '{sample}' -Raw).Replace(\"{old_one}\",\"{new_one}\") | Set-Content '{sample}' -NoNewline"
-            print(f"[CMD] Замена {i}: блок не найден")
-            print(f"[CMD] {ps_cmd}")
+            print(f"\n\033[91m{ps_cmd}\033[0m\n")
             return False, f"Замена {i}: блок не найден ни в одном файле\nПоиск в: {root_dirs}\nПроверено файлов: {len(searched)}"
 
         if len(matches) > 1:
             return False, f"Замена {i}: блок найден в нескольких файлах:\n" + "\n".join(matches)
 
         if not apply_replacement(matches[0], old, new):
-            print(f"Замена {i}: не удалось выполнить замену в {matches[0]}")
             return False, f"Замена {i}: не удалось выполнить замену в {matches[0]}"
 
     return True, f"Выполнено замен: {len(replacements)}"
@@ -167,38 +165,21 @@ class App:
         return lambda: self.root.after(0, self.on_paste_v, digit)
 
     def start_hotkeys(self):
-        def on_replace_wrapper():
-            print("[HOTKEY] Ctrl+Alt+Shift нажат")
-            self.root.after(0, self.on_replace)
-
-        def make_paste_wrapper(d):
-            def wrapper():
-                print(f"[HOTKEY] Ctrl+Alt+{d} нажат")
-                self.root.after(0, self.on_paste, d)
-            return wrapper
-
         hotkeys = {}
-        hotkeys[HOTKEY_REPLACE] = on_replace_wrapper
+        hotkeys[HOTKEY_REPLACE] = lambda: self.root.after(0, self.on_replace)
         for digit in range(1, 10):
-            hotkeys[HOTKEY_PASTE.format(digit=digit)] = make_paste_wrapper(digit)
-            hotkeys[HOTKEY_PASTE_V.format(digit=digit)] = lambda d=digit: print(f"[HOTKEY] Ctrl+Shift+{d} нажат")
-
-        print(f"[HOTKEY] Регистрация: {list(hotkeys.keys())}")
+            hotkeys[HOTKEY_PASTE.format(digit=digit)] = self._make_paste_handler(digit)
+            hotkeys[HOTKEY_PASTE_V.format(digit=digit)] = self._make_paste_v_handler(digit)
         self.listener = keyboard.GlobalHotKeys(hotkeys)
         self.listener.start()
-        print("[HOTKEY] Слушатель запущен")
 
     def on_replace(self):
-        print("[GUI] Ctrl+Alt+Shift: чтение буфера...")
         self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] Ctrl+Alt+Shift: чтение буфера...", fg="blue")
         content = pyperclip.paste()
         if not content.strip():
-            print("[GUI] Ошибка: буфер обмена пуст")
             self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] Ошибка: буфер обмена пуст", fg="red")
             return
-
         success, msg = process_replacements(self.project_dirs, content)
-        print(f"[GUI] {msg}")
         if success:
             self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", fg="green")
         else:
@@ -207,19 +188,15 @@ class App:
 
     def on_paste(self, digit):
         list_file = f"f{digit}"
-        print(f"[GUI] Ctrl+Alt+{digit}: вставка из {list_file}")
         content, error = paste_files(list_file)
         if error:
-            print(f"[GUI] Ошибка: {error}")
             self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] {error}", fg="red")
             mb.showerror("Ошибка", error)
             return
-
         pyperclip.copy(content)
         self.root.clipboard_clear()
         self.root.clipboard_append(content)
         self.root.update()
-        print(f"[GUI] Вставлено из {list_file} (содержимое в буфере)")
         self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] Вставлено из {list_file} (содержимое в буфере)", fg="green")
 
     def on_paste_v(self, digit):
