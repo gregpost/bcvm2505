@@ -4,10 +4,9 @@ import argparse
 import os
 import re
 import sys
-import time
+import tkinter as tk
 import tkinter.messagebox as mb
 import pyperclip
-from pynput import keyboard
 
 
 def parse_replacements(content):
@@ -70,23 +69,6 @@ def process_replacements(root_dir, content):
     return True, f"Выполнено замен: {len(replacements)}"
 
 
-def run_from_clipboard(root_dir):
-    """Обработчик Ctrl+Alt+C: замена из буфера обмена."""
-    print("Ctrl+Alt+C: чтение буфера обмена...")
-    content = pyperclip.paste()
-    if not content.strip():
-        print("Ошибка: буфер обмена пуст")
-        mb.showerror("Ошибка", "Буфер обмена пуст")
-        return
-
-    success, msg = process_replacements(root_dir, content)
-    print(msg)
-    if success:
-        mb.showinfo("Готово", msg)
-    else:
-        mb.showerror("Ошибка", msg)
-
-
 def paste_files(list_file):
     """Читает список файлов из list_file и возвращает склеенное содержимое."""
     if not os.path.exists(list_file):
@@ -113,18 +95,54 @@ def paste_files(list_file):
     return "\n".join(result), None
 
 
-def make_paste_handler(digit):
-    """Создаёт обработчик для Ctrl+Alt+цифра."""
-    list_file = f"f{digit}"
-    def handler():
+class App:
+    def __init__(self, root, project_dir):
+        self.root = root
+        self.project_dir = project_dir
+        root.title("Prompt Helper")
+        root.geometry("400x200")
+        root.resizable(False, False)
+
+        self.label = tk.Label(root, text="Prompt Helper запущен\n\nCtrl+Alt+C — замена из буфера\nCtrl+Alt+0..9 — вставка из f0..f9",
+                              justify=tk.LEFT)
+        self.label.pack(pady=10)
+
+        self.status = tk.Label(root, text="Ожидание...", fg="gray")
+        self.status.pack(pady=5)
+
+        self.bind_hotkeys()
+
+    def bind_hotkeys(self):
+        self.root.bind_all('<Control-Alt-c>', lambda e: self.on_replace())
+        for digit in range(0, 10):
+            self.root.bind_all(f'<Control-Alt-Key-{digit}>', lambda e, d=digit: self.on_paste(d))
+
+    def on_replace(self):
+        content = pyperclip.paste()
+        if not content.strip():
+            self.status.config(text="Ошибка: буфер обмена пуст", fg="red")
+            return
+
+        success, msg = process_replacements(self.project_dir, content)
+        if success:
+            self.status.config(text=msg, fg="green")
+        else:
+            self.status.config(text=msg, fg="red")
+            mb.showerror("Ошибка", msg)
+
+    def on_paste(self, digit):
+        list_file = f"f{digit}"
         content, error = paste_files(list_file)
         if error:
+            self.status.config(text=error, fg="red")
             mb.showerror("Ошибка", error)
             return
+
         pyperclip.copy(content)
-        keyboard.send('ctrl+v')
-        print(f"Вставлено содержимое из {list_file}")
-    return handler
+        self.root.clipboard_clear()
+        self.root.clipboard_append(content)
+        self.root.update()
+        self.status.config(text=f"Вставлено из {list_file} (содержимое в буфере)", fg="green")
 
 
 def main():
@@ -153,46 +171,9 @@ def main():
             mb.showerror("Ошибка", msg)
             sys.exit(1)
 
-    current_keys = set()
-
-    def on_press(key):
-        try:
-            current_keys.add(key)
-        except Exception:
-            pass
-
-    def on_release(key):
-        try:
-            if key == keyboard.Key.ctrl_l or key == keyboard.Key.ctrl_r:
-                current_keys.discard(keyboard.Key.ctrl_l)
-                current_keys.discard(keyboard.Key.ctrl_r)
-            elif key == keyboard.Key.alt_l or key == keyboard.Key.alt_r:
-                current_keys.discard(keyboard.Key.alt_l)
-                current_keys.discard(keyboard.Key.alt_r)
-            elif hasattr(key, 'char') and key.char == 'c':
-                if keyboard.Key.ctrl_l in current_keys or keyboard.Key.ctrl_r in current_keys:
-                    if keyboard.Key.alt_l in current_keys or keyboard.Key.alt_r in current_keys:
-                        run_from_clipboard(args.dir)
-            elif hasattr(key, 'char') and key.char and key.char.isdigit():
-                if keyboard.Key.ctrl_l in current_keys or keyboard.Key.ctrl_r in current_keys:
-                    if keyboard.Key.alt_l in current_keys or keyboard.Key.alt_r in current_keys:
-                        handler = make_paste_handler(int(key.char))
-                        handler()
-            current_keys.discard(key)
-        except Exception:
-            current_keys.clear()
-
-    listener = keyboard.Listener(on_press=on_press, on_release=on_release)
-    listener.start()
-
-    print("Prompt Helper запущен. Ctrl+Alt+C — замена из буфера, Ctrl+Alt+0..9 — вставка из f0..f9")
-    print("Нажмите Ctrl+C для выхода")
-    try:
-        while True:
-            time.sleep(0.1)
-    except KeyboardInterrupt:
-        listener.stop()
-        print("\nЗавершение работы.")
+    root = tk.Tk()
+    app = App(root, args.dir)
+    root.mainloop()
 
 
 if __name__ == '__main__':
