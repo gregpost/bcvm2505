@@ -13,7 +13,7 @@ import pyperclip
 from datetime import datetime
 from pynput import keyboard
 
-PROMPT_HELPER_VERSION = '1.0.10'
+PROMPT_HELPER_VERSION = '1.0.12'
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
@@ -167,23 +167,38 @@ class App:
         return lambda: self.root.after(0, self.on_paste_v, digit)
 
     def start_hotkeys(self):
-        hotkeys = {}
-        hotkeys[HOTKEY_REPLACE] = lambda: self.root.after(0, self.on_replace)
-        for digit in range(1, 10):
-            hotkeys[HOTKEY_PASTE.format(digit=digit)] = self._make_paste_handler(digit)
-            hotkeys[HOTKEY_PASTE_V.format(digit=digit)] = self._make_paste_v_handler(digit)
+        def on_replace_wrapper():
+            print("[HOTKEY] Ctrl+Alt+Shift нажат")
+            self.root.after(0, self.on_replace)
 
+        def make_paste_wrapper(d):
+            def wrapper():
+                print(f"[HOTKEY] Ctrl+Alt+{d} нажат")
+                self.root.after(0, self.on_paste, d)
+            return wrapper
+
+        hotkeys = {}
+        hotkeys[HOTKEY_REPLACE] = on_replace_wrapper
+        for digit in range(1, 10):
+            hotkeys[HOTKEY_PASTE.format(digit=digit)] = make_paste_wrapper(digit)
+            hotkeys[HOTKEY_PASTE_V.format(digit=digit)] = lambda d=digit: print(f"[HOTKEY] Ctrl+Shift+{d} нажат")
+
+        print(f"[HOTKEY] Регистрация: {list(hotkeys.keys())}")
         self.listener = keyboard.GlobalHotKeys(hotkeys)
         self.listener.start()
+        print("[HOTKEY] Слушатель запущен")
 
     def on_replace(self):
+        print("[GUI] Ctrl+Alt+Shift: чтение буфера...")
         self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] Ctrl+Alt+Shift: чтение буфера...", fg="blue")
         content = pyperclip.paste()
         if not content.strip():
+            print("[GUI] Ошибка: буфер обмена пуст")
             self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] Ошибка: буфер обмена пуст", fg="red")
             return
 
         success, msg = process_replacements(self.project_dirs, content)
+        print(f"[GUI] {msg}")
         if success:
             self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", fg="green")
         else:
@@ -192,8 +207,10 @@ class App:
 
     def on_paste(self, digit):
         list_file = f"f{digit}"
+        print(f"[GUI] Ctrl+Alt+{digit}: вставка из {list_file}")
         content, error = paste_files(list_file)
         if error:
+            print(f"[GUI] Ошибка: {error}")
             self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] {error}", fg="red")
             mb.showerror("Ошибка", error)
             return
@@ -202,6 +219,7 @@ class App:
         self.root.clipboard_clear()
         self.root.clipboard_append(content)
         self.root.update()
+        print(f"[GUI] Вставлено из {list_file} (содержимое в буфере)")
         self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] Вставлено из {list_file} (содержимое в буфере)", fg="green")
 
     def on_paste_v(self, digit):
