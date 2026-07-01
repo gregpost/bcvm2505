@@ -130,6 +130,7 @@ class App:
         }
         for digit in range(0, 10):
             hotkeys[f'<ctrl>+<alt>+{digit}'] = lambda d=digit: on_activate_paste(d)
+            hotkeys[f'<ctrl>+<shift>+{digit}'] = lambda d=digit: on_activate_paste_v(d)
 
         self.listener = keyboard.GlobalHotKeys(hotkeys)
         self.listener.start()
@@ -160,6 +161,11 @@ class App:
         self.root.clipboard_append(content)
         self.root.update()
         self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] Вставлено из {list_file} (содержимое в буфере)", fg="green")
+
+    def on_paste_v(self, digit):
+        self.on_paste(digit)
+        import pyautogui
+        pyautogui.hotkey('ctrl', 'v')
 
     def on_close(self):
         if self.listener:
