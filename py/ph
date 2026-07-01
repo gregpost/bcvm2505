@@ -13,7 +13,7 @@ import pyperclip
 from datetime import datetime
 from pynput import keyboard
 
-PROMPT_HELPER_VERSION = '1.0.5'
+PROMPT_HELPER_VERSION = '1.0.7'
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
@@ -30,10 +30,15 @@ def parse_replacements(content):
     return re.findall(pattern, content, re.DOTALL)
 
 
+def normalize_ws(text):
+    return re.sub(r'[ \t]+', ' ', text)
+
+
 def find_file_with_block(root_dirs, block):
-    """Ищет файл, содержащий указанный блок. Возвращает список путей и лог поиска."""
+    """Ищет файл с блоком, игнорируя различия в пробелах/табуляции."""
     matches = []
     searched = []
+    block_norm = normalize_ws(block)
     for root_dir in root_dirs:
         if not os.path.exists(root_dir):
             continue
@@ -45,7 +50,7 @@ def find_file_with_block(root_dirs, block):
                 searched.append(filepath)
                 try:
                     with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
-                        if block in f.read():
+                        if block_norm in normalize_ws(f.read()):
                             matches.append(filepath)
                 except Exception:
                     continue
@@ -93,8 +98,8 @@ def process_replacements(root_dirs, content):
         return False, "Не найдено блоков для замены"
 
     for i, (old, new) in enumerate(replacements, 1):
-        old = old.strip()
-        new = new.strip()
+        old = old.rstrip()
+        new = new.rstrip()
 
         matches, searched = find_file_with_block(root_dirs, old)
 
