@@ -27,10 +27,16 @@ def parse_replacements(content):
     return re.findall(pattern, content, re.DOTALL)
 
 
+def normalize_whitespace(text):
+    """Приводит все пробельные символы к одиночным пробелам, сохраняя переводы строк."""
+    return re.sub(r'[ \t]+', ' ', text)
+
+
 def find_file_with_block(root_dirs, block):
-    """Ищет файл, содержащий указанный блок. Возвращает список путей и лог поиска."""
+    """Ищет файл, содержащий указанный блок (с игнорированием различий в пробелах)."""
     matches = []
     searched = []
+    normalized_block = normalize_whitespace(block)
     for root_dir in root_dirs:
         if not os.path.exists(root_dir):
             continue
@@ -42,7 +48,8 @@ def find_file_with_block(root_dirs, block):
                 searched.append(filepath)
                 try:
                     with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
-                        if block in f.read():
+                        normalized_content = normalize_whitespace(f.read())
+                        if normalized_block in normalized_content:
                             matches.append(filepath)
                 except Exception:
                     continue
@@ -50,14 +57,21 @@ def find_file_with_block(root_dirs, block):
 
 
 def apply_replacement(filepath, old, new):
-    """Заменяет old на new в указанном файле."""
+    """Заменяет old на new в указанном файле (с гибким сопоставлением пробелов)."""
     with open(filepath, 'r', encoding='utf-8') as f:
         content = f.read()
 
-    if old not in content:
+    old_normalized = normalize_whitespace(old)
+    content_normalized = normalize_whitespace(content)
+
+    idx = content_normalized.find(old_normalized)
+    if idx == -1:
         return False
 
-    content = content.replace(old, new, 1)
+    real_start = idx
+    real_end = idx + len(old)
+
+    content = content[:real_start] + new + content[real_end:]
 
     with open(filepath, 'w', encoding='utf-8') as f:
         f.write(content)
@@ -87,7 +101,8 @@ def process_replacements(root_dirs, content):
             return False, f"Замена {i}: блок найден в нескольких файлах:\n" + "\n".join(matches)
 
         if not apply_replacement(matches[0], old, new):
-            return False, f"Замена {i}: не удалось выполнить замену"
+            print(f"Замена {i}: не удалось выполнить замену в {matches[0]}")
+            return False, f"Замена {i}: не удалось выполнить замену в {matches[0]}"
 
     return True, f"Выполнено замен: {len(replacements)}"
 
