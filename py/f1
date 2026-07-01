@@ -1,4 +1,4 @@
-../cpp_system/bcvm/drivers/kernel_module.c
+../cpp_system/drivers/kernel_module.c
 ../cpp_system/bcvm/timecode_processor/timecode_processor.c
 ../cpp_system/bcvm/timecode_tftp_receiver/timecode_tftp_receiver.c
 ../cpp_system/bcvm/timecode_udp_receiver/timecode_udp_receiver.c

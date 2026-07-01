@@ -4,6 +4,7 @@ import argparse
 import os
 import re
 import sys
+import tkinter.messagebox as mb
 import pyperclip
 import keyboard
 
@@ -72,11 +73,14 @@ def run_from_clipboard(root_dir):
     """Обработчик Ctrl+Alt+C: замена из буфера обмена."""
     content = pyperclip.paste()
     if not content.strip():
-        print("Ошибка: буфер обмена пуст")
+        mb.showerror("Ошибка", "Буфер обмена пуст")
         return
 
     success, msg = process_replacements(root_dir, content)
-    print(msg)
+    if success:
+        mb.showinfo("Готово", msg)
+    else:
+        mb.showerror("Ошибка", msg)
 
 
 def paste_files(list_file):
@@ -111,7 +115,7 @@ def make_paste_handler(digit):
     def handler():
         content, error = paste_files(list_file)
         if error:
-            print(f"Ошибка: {error}")
+            mb.showerror("Ошибка", error)
             return
         pyperclip.copy(content)
         keyboard.send('ctrl+v')
@@ -127,20 +131,22 @@ def main():
     args = parser.parse_args()
 
     if not os.path.exists(args.dir):
-        print(f"Ошибка: папка {args.dir} не найдена")
+        mb.showerror("Ошибка", f"Папка {args.dir} не найдена")
         sys.exit(1)
 
     if args.input_file:
         if not os.path.exists(args.input_file):
-            print(f"Ошибка: файл {args.input_file} не найден")
+            mb.showerror("Ошибка", f"Файл {args.input_file} не найден")
             sys.exit(1)
 
         with open(args.input_file, 'r', encoding='utf-8') as f:
             content = f.read()
 
         success, msg = process_replacements(args.dir, content)
-        print(msg)
-        if not success:
+        if success:
+            mb.showinfo("Готово", msg)
+        else:
+            mb.showerror("Ошибка", msg)
             sys.exit(1)
 
     keyboard.add_hotkey('ctrl+alt+c', lambda: run_from_clipboard(args.dir))
