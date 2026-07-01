@@ -4,8 +4,6 @@ import argparse
 import os
 import re
 import sys
-import subprocess
-import tempfile
 import threading
 import tkinter as tk
 import tkinter.messagebox as mb
@@ -13,7 +11,7 @@ import pyperclip
 from datetime import datetime
 from pynput import keyboard
 
-PROMPT_HELPER_VERSION = '1.0.16'
+PROMPT_HELPER_VERSION = '1.0.21'
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
@@ -30,15 +28,11 @@ def parse_replacements(content):
     return re.findall(pattern, content, re.DOTALL)
 
 
-def normalize_ws(text):
-    return re.sub(r'[ \t]+', ' ', text)
-
-
 def find_file_with_block(root_dirs, block):
-    """Ищет файл с блоком, игнорируя различия в пробелах/табуляции."""
+    """Ищет файл с блоком — точное совпадение с учётом \r\n."""
     matches = []
     searched = []
-    block_norm = normalize_ws(block)
+    block_bytes = block.encode('utf-8')
     for root_dir in root_dirs:
         if not os.path.exists(root_dir):
             continue
@@ -49,8 +43,8 @@ def find_file_with_block(root_dirs, block):
                 filepath = os.path.join(dirpath, filename)
                 searched.append(filepath)
                 try:
-                    with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
-                        if block_norm in normalize_ws(f.read()):
+                    with open(filepath, 'rb') as f:
+                        if block_bytes in f.read():
                             matches.append(filepath)
                 except Exception:
                     continue
@@ -58,26 +52,18 @@ def find_file_with_block(root_dirs, block):
 
 
 def apply_replacement(filepath, old, new):
-    """Заменяет old на new через PowerShell с временным скриптом."""
+    """Заменяет old на new через PS, сохраняя переносы строк."""
     try:
-        old_escaped = old.replace("'", "''")
-        new_escaped = new.replace("'", "''")
-        ps_script = (
-            f"$c = Get-Content '{filepath}' -Raw\n"
-            f"$old = '{old_escaped}'\n"
-            f"$new = '{new_escaped}'\n"
-            f"$c = $c.Replace($old, $new)\n"
-            f"Set-Content '{filepath}' -Value $c -NoNewline"
-        )
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.ps1', delete=False, encoding='utf-8') as f:
-            f.write(ps_script)
-            script_path = f.name
-        print(f"\n\033[91mpowershell -File {script_path}\033[0m\n")
-        result = subprocess.run(['powershell', '-File', script_path], capture_output=True, text=True)
-        os.unlink(script_path)
-        if result.returncode != 0:
-            print(f"Ошибка: {result.stderr}")
+        old_bytes = old.encode('utf-8')
+        new_bytes = new.encode('utf-8')
+        with open(filepath, 'rb') as f:
+            content = f.read()
+        if old_bytes not in content:
             return False
+        content = content.replace(old_bytes, new_bytes, 1)
+        with open(filepath, 'wb') as f:
+            f.write(content)
+        print(f"\n\033[92mЗамена выполнена: {filepath}\033[0m\n")
         return True
     except Exception as e:
         print(f"Ошибка: {e}")
@@ -97,20 +83,8 @@ def process_replacements(root_dirs, content):
         matches, searched = find_file_with_block(root_dirs, old)
 
         if len(matches) == 0:
-            old_escaped = old.replace("'", "''")
-            new_escaped = new.replace("'", "''")
-            sample = searched[0] if searched else 'file_not_found'
-            ps_script = (
-                f"$c = Get-Content '{sample}' -Raw\n"
-                f"$c = $c.Replace('{old_escaped}', '{new_escaped}')\n"
-                f"Set-Content '{sample}' -Value $c -NoNewline"
-            )
-            with tempfile.NamedTemporaryFile(mode='w', suffix='.ps1', delete=False, encoding='utf-8') as f:
-                f.write(ps_script)
-                script_path = f.name
-            print(f"\n\033[91mpowershell -File {script_path}\033[0m\n")
-            print(f"Содержимое скрипта:\n{ps_script}")
-            os.unlink(script_path)
+            print(f"\n\033[91mЗамена {i}: блок не найден\033[0m")
+            print(f"Проверено файлов: {len(searched)}")
             return False, f"Замена {i}: блок не найден ни в одном файле\nПоиск в: {root_dirs}\nПроверено файлов: {len(searched)}"
 
         if len(matches) > 1:
