@@ -12,7 +12,7 @@
 #include <sys/stat.h>       // mknod
 #include <sys/sysmacros.h>  // makedev
 
-#define PROGRAM_VERSION "1.1.1"
+#define YALS_READER_VERSION "1.1.1"
 #define DEVICE_YALS_TO_YAV "/dev/yavlr"
 #define EXPECTED_SIZE 1432
 
@@ -21,7 +21,7 @@ void sig_handler(int sig) { (void)sig; running = 0; }
 
 int main(void)
 {
-    printf("yals_reader v%s\n", PROGRAM_VERSION);
+    printf("yals_reader v%s\n", YALS_READER_VERSION);
 
     signal(SIGINT, sig_handler);
     signal(SIGTERM, sig_handler);

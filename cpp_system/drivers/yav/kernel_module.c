@@ -12,7 +12,7 @@
 #include <linux/atomic.h>     // atomic_t, ATOMIC_INIT, atomic_read, atomic_set
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 
-#define PROGRAM_VERSION "1.7.0"
+#define KERNEL_MODULE_VERSION "1.7.0"
 #define DEVICE_NAME_YANP_TO_YAV "yavnr"
 #define DEVICE_NAME_YAV_TO_YALS "yavlw"
 #define DEVICE_NAME_YALS_TO_YAV "yavlr"
@@ -188,7 +188,7 @@ out:
 
 static int __init yav_init(void)
 {
-    pr_info("yav v%s\n", PROGRAM_VERSION);
+    pr_info("yav v%s\n", KERNEL_MODULE_VERSION);
     register_chrdev(0, DEVICE_NAME_YANP_TO_YAV, &yanp_to_yav_fops);
     register_chrdev(0, DEVICE_NAME_YAV_TO_YALS, &yav_to_yals_fops);
     register_chrdev(0, DEVICE_NAME_YALS_TO_YAV, &yals_to_yav_fops);

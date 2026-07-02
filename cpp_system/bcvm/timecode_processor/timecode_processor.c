@@ -11,7 +11,7 @@
 #include <sys/stat.h>       // mknod
 #include <sys/sysmacros.h>  // makedev
 
-#define PROGRAM_VERSION "1.3.2"
+#define TIMECODES_PROCESSOR_VERSION "1.3.3"
 #define DEVICE_TIMECODES_UDP "/dev/yavtu"
 #define DEVICE_TIMECODES_TFTP "/dev/yavtt"
 #define DEVICE_YAV_TO_YALS "/dev/yavlw"
@@ -226,7 +226,7 @@ static void process_and_send(const char* data, ssize_t len, int yals_fd, uint32_
 
 int main(void)
 {
-    printf("timecode_processor v%s\n", PROGRAM_VERSION);
+    printf("timecode_processor v%s\n", TIMECODES_PROCESSOR_VERSION);
 
     signal(SIGINT, sig_handler);
     signal(SIGTERM, sig_handler);
@@ -236,7 +236,7 @@ int main(void)
         if (mknod(DEVICE_TIMECODES_UDP, S_IFCHR | 0666, makedev(241, 0)) == 0) {
             udp_fd = open(DEVICE_TIMECODES_UDP, O_RDWR);
         }
-        if (udp_fd < 0) { perror("open timecodes_udp"); return 1; }
+        if (udp_fd < 0) { perror("open yavtu"); return 1; }
     }
 
     int tftp_fd = open(DEVICE_TIMECODES_TFTP, O_RDWR);
@@ -244,7 +244,7 @@ int main(void)
         if (mknod(DEVICE_TIMECODES_TFTP, S_IFCHR | 0666, makedev(241, 1)) == 0) {
             tftp_fd = open(DEVICE_TIMECODES_TFTP, O_RDWR);
         }
-        if (tftp_fd < 0) { perror("open timecodes_tftp"); close(udp_fd); return 1; }
+        if (tftp_fd < 0) { perror("open yavtt"); close(udp_fd); return 1; }
     }
 
     int yals_fd = open(DEVICE_YAV_TO_YALS, O_RDWR);

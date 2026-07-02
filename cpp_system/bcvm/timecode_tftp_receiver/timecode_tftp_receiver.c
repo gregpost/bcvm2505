@@ -14,7 +14,7 @@
 #include <sys/stat.h>       // mknod
 #include <sys/sysmacros.h>  // makedev
 
-#define PROGRAM_VERSION "2.0.2"
+#define TIMECODES_TFTP_RECEIVER_VERSION "2.0.3"
 #define TFTP_PORT 69
 #define TFTP_BUF_SIZE 516
 #define TFTP_DATA_SIZE 512
@@ -31,7 +31,7 @@ void sig_handler(int sig) { (void)sig; running = 0; }
 
 int main(void)
 {
-    printf("timecode_tftp_receiver v%s\n", PROGRAM_VERSION);
+    printf("timecode_tftp_receiver v%s\n", TIMECODES_TFTP_RECEIVER_VERSION);
 
     signal(SIGINT, sig_handler);
     signal(SIGTERM, sig_handler);
@@ -41,7 +41,7 @@ int main(void)
         if (mknod(DEVICE_TIMECODES_TFTP, S_IFCHR | 0666, makedev(241, 1)) == 0) {
             tc_fd = open(DEVICE_TIMECODES_TFTP, O_RDWR);
         }
-        if (tc_fd < 0) { perror("open timecodes_tftp"); return 1; }
+        if (tc_fd < 0) { perror("open yavtt"); return 1; }
     }
 
     int tftp_sock = socket(AF_INET, SOCK_DGRAM, 0);
@@ -134,8 +134,8 @@ int main(void)
                                     char* data = (char*)malloc(fsize);
                                     if (data) {
                                         if (fread(data, 1, fsize, f) != (size_t)fsize) perror("fread tftp");
-                                        if (write(tc_fd, data, fsize) < 0) perror("write timecodes_tftp");
-                                        printf("Файл таймкодов записан в /dev/timecodes_tftp\n");
+                                        if (write(tc_fd, data, fsize) < 0) perror("write yavtt");
+                                        printf("Файл таймкодов записан в /dev/yavtt\n");
                                         free(data);
                                     }
                                 }

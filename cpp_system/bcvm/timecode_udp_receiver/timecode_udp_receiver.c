@@ -13,7 +13,7 @@
 #include <sys/stat.h>       // mknod
 #include <sys/sysmacros.h>  // makedev
 
-#define PROGRAM_VERSION "3.0.3"
+#define TIMECODES_UDP_RECEIVER_VERSION "3.0.4"
 #define CONTROL_PORT 4000
 #define BUFFER_SIZE 65536
 #define DEVICE_TIMECODES "/dev/yavtu"
@@ -24,7 +24,7 @@ void sig_handler(int sig) { (void)sig; running = 0; }
 
 int main(void)
 {
-    printf("timecode_receiver v%s\n", PROGRAM_VERSION);
+    printf("timecode_receiver v%s\n", TIMECODES_UDP_RECEIVER_VERSION);
 
     signal(SIGINT, sig_handler);
     signal(SIGTERM, sig_handler);
@@ -34,7 +34,7 @@ int main(void)
         if (mknod(DEVICE_TIMECODES, S_IFCHR | 0666, makedev(241, 0)) == 0) {
             tc_fd = open(DEVICE_TIMECODES, O_RDWR);
         }
-        if (tc_fd < 0) { perror("open timecodes_udp"); return 1; }
+        if (tc_fd < 0) { perror("open yavtu"); return 1; }
     }
 
     int ctrl_sock = socket(AF_INET, SOCK_DGRAM, 0);
@@ -72,7 +72,7 @@ int main(void)
                                  (struct sockaddr*)&from_addr, &from_len);
             if (n > 0) {
                 printf("Принят файл таймкодов (%zd байт)\n", n);
-                if (write(tc_fd, buf, n) < 0) perror("write timecodes_udp");
+                if (write(tc_fd, buf, n) < 0) perror("write yavtu");
             }
         }
     }
