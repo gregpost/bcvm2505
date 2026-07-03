@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define YAV_MAIN_VERSION "1.12.19"
+#define YAV_MAIN_VERSION "1.12.20"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -1389,7 +1389,7 @@ int main(int argc, char* argv[]) {
         }
 
         if (tftp_sock >= 0) {
-            int tftp_idx = 5;
+            int tftp_idx = 4;
             if (fds[tftp_idx].revents & POLLIN) {
                 static unsigned char tftp_buf[TFTP_BUF_SIZE];
                 static struct sockaddr_in tftp_client;
@@ -1411,10 +1411,7 @@ int main(int argc, char* argv[]) {
 
                 int tftp_n = recvfrom(tftp_sock, tftp_buf, sizeof(tftp_buf), 0,
                                      (struct sockaddr*)&tftp_client, &tftp_client_len);
-                printf("TFTP: recvfrom=%d errno=%d\n", tftp_n, errno);
-                fprintf(log_file, "TFTP: recvfrom=%d errno=%d\n", tftp_n, errno);
-                fflush(log_file);
-
+                if (tftp_n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) continue;
                 if (tftp_n < 4) continue;
 
                 int tftp_op = (tftp_buf[0] << 8) | tftp_buf[1];

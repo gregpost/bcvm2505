@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.5.0"
+BCVM_DEPLOY_VERSION="1.7.1"
 
 ALL_PROJECTS=(
     "bcvm"
@@ -14,19 +14,19 @@ CC="${CROSS_COMPILE}gcc"
 CFLAGS="-Wall -Wextra -O2 -static -fno-use-linker-plugin"
 TARGET_HOST="root@192.168.17.246"
 TARGET_PATH="/home"
-RUN_PROJECT="bcvm"
-DEPLOY_PROJECTS=()
+RUN_PROJECTS=()
+DEPLOY_ONLY=()
 LOCAL_RUN=0
 EXTRA_ARGS=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        -p|--project)
-            RUN_PROJECT="$2"
+        -run|--run)
+            RUN_PROJECTS+=("$2")
             shift 2
             ;;
-        -d|--deploy)
-            DEPLOY_PROJECTS+=("$2")
+        -cp|--copy)
+            DEPLOY_ONLY+=("$2")
             shift 2
             ;;
         -l|--local)
@@ -40,8 +40,8 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-if [ ${#DEPLOY_PROJECTS[@]} -eq 0 ]; then
-    DEPLOY_PROJECTS=("$RUN_PROJECT")
+if [ ${#RUN_PROJECTS[@]} -eq 0 ] && [ ${#DEPLOY_ONLY[@]} -eq 0 ]; then
+    RUN_PROJECTS=("bcvm")
 fi
 
 echo "=== bcvm_deploy.sh v${BCVM_DEPLOY_VERSION} ==="
@@ -92,17 +92,31 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
     BINARIES["$PROJ"]="$BINARY:$DEST_NAME"
 done
 
+ALL_DEPLOY=("${RUN_PROJECTS[@]}" "${DEPLOY_ONLY[@]}")
+
+if [ ${#ALL_DEPLOY[@]} -eq 0 ]; then
+    echo "Не указано проектов для заливки или запуска"
+    exit 1
+fi
+
 if [ "$LOCAL_RUN" -eq 1 ]; then
-    for PROJ in "${DEPLOY_PROJECTS[@]}"; do
-        if [ "$PROJ" = "$RUN_PROJECT" ] && [ -n "${BINARIES[$PROJ]}" ]; then
+    LAST_IDX=$((${#RUN_PROJECTS[@]} - 1))
+    for i in "${!RUN_PROJECTS[@]}"; do
+        PROJ="${RUN_PROJECTS[$i]}"
+        if [ -n "${BINARIES[$PROJ]}" ]; then
             IFS=':' read -r BIN DEST <<< "${BINARIES[$PROJ]}"
-            echo "=== Локальный запуск $DEST ==="
-            "$BIN" $EXTRA_ARGS
+            if [ "$i" -eq "$LAST_IDX" ]; then
+                echo "=== Локальный запуск $DEST (консоль) ==="
+                "$BIN" $EXTRA_ARGS
+            else
+                echo "=== Локальный запуск $DEST (фон) ==="
+                "$BIN" $EXTRA_ARGS &
+            fi
         fi
     done
 else
     echo "=== Заливка на $TARGET_HOST:$TARGET_PATH ==="
-    for PROJ in "${DEPLOY_PROJECTS[@]}"; do
+    for PROJ in "${ALL_DEPLOY[@]}"; do
         if [ -n "${BINARIES[$PROJ]}" ]; then
             IFS=':' read -r BIN DEST <<< "${BINARIES[$PROJ]}"
             echo "  $DEST"
@@ -110,13 +124,22 @@ else
         fi
     done
 
-    for PROJ in "${DEPLOY_PROJECTS[@]}"; do
-        if [ "$PROJ" = "$RUN_PROJECT" ] && [ -n "${BINARIES[$PROJ]}" ]; then
-            IFS=':' read -r BIN DEST <<< "${BINARIES[$PROJ]}"
-            echo "=== Запуск $DEST на удалённом хосте ==="
-            ssh -t "$TARGET_HOST" "chmod +x $TARGET_PATH/$DEST && $TARGET_PATH/$DEST $EXTRA_ARGS"
-        fi
-    done
+    if [ ${#RUN_PROJECTS[@]} -gt 0 ]; then
+        LAST_IDX=$((${#RUN_PROJECTS[@]} - 1))
+        for i in "${!RUN_PROJECTS[@]}"; do
+            PROJ="${RUN_PROJECTS[$i]}"
+            if [ -n "${BINARIES[$PROJ]}" ]; then
+                IFS=':' read -r BIN DEST <<< "${BINARIES[$PROJ]}"
+                if [ "$i" -eq "$LAST_IDX" ]; then
+                    echo "=== Запуск $DEST на удалённом хосте ==="
+                    ssh -t "$TARGET_HOST" "chmod +x $TARGET_PATH/$DEST && $TARGET_PATH/$DEST $EXTRA_ARGS"
+                else
+                    echo "=== Запуск $DEST в фоне ==="
+                    ssh "$TARGET_HOST" "chmod +x $TARGET_PATH/$DEST && nohup $TARGET_PATH/$DEST $EXTRA_ARGS > /dev/null 2>&1 &"
+                fi
+            fi
+        done
+    fi
 fi
 
 echo "=== Готово ==="
