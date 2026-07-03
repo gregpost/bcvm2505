@@ -1,0 +1,30 @@
+#!/bin/bash
+set -e
+
+PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
+CROSS_COMPILE="/mnt/c/Users/root/Desktop/data/YaV/buildroot-main/buildroot/output/host/bin/arm-none-linux-gnueabihf-"
+CC="${CROSS_COMPILE}gcc"
+CFLAGS="-Wall -Wextra -O2 -static -fno-use-linker-plugin"
+TARGET_HOST="root@192.168.17.246"
+TARGET_PATH="/home"
+SOURCE="$PROJECT_DIR/main.c"
+VERSION=$(grep -oP '#define PROGRAM_VERSION "\K[^"]+' "$SOURCE" | tr '.' '-')
+DEST_NAME="yav${VERSION}"
+BINARY="$PROJECT_DIR/$DEST_NAME"
+EXTRA_ARGS="${@}"
+
+echo "=== Сборка $DEST_NAME ==="
+$CC $CFLAGS -o "$BINARY" "$SOURCE"
+
+if [ ! -f "$BINARY" ]; then
+    echo "Ошибка: бинарник не собран: $BINARY"
+    exit 1
+fi
+
+echo "=== Копирование на $TARGET_HOST:$TARGET_PATH/$DEST_NAME ==="
+scp "$BINARY" "$TARGET_HOST:$TARGET_PATH/$DEST_NAME"
+
+echo "=== Запуск на удалённом хосте ==="
+ssh -t "$TARGET_HOST" "chmod +x $TARGET_PATH/$DEST_NAME && $TARGET_PATH/$DEST_NAME $EXTRA_ARGS"
+
+echo "=== Готово ==="
