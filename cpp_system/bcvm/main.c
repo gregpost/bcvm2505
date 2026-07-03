@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define YAV_MAIN_VERSION "1.12.15"
+#define YAV_MAIN_VERSION "1.12.16"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -27,7 +27,7 @@
 #define COMMAND_BYTE_INDEX_DEFAULT 7
 #define KASU_DIAG_PORT 15000
 #define KASU_CMD_PORT 15001
-#define KASU_IP "192.168.17.1"
+#define KASU_IP "192.168.17.25"
 #define YNP_SEG_TYPE 0x01
 #define YLS_BKHO_A_SEG_TYPE 0x10
 #define YNP_PACKET_SIZE 100
@@ -237,6 +237,7 @@ static int remote_target_port = REMOTE_TARGET_PORT;
 static int local_ip_octet = 246;
 static char trigger_ip[32] = TRIGGER_IP;
 static char target_ip[32] = TARGET_IP;
+static char kasu_ip[32] = KASU_IP;
 static int kasu_diag_port = KASU_DIAG_PORT;
 static int kasu_cmd_port = KASU_CMD_PORT;
 static int tftp_sock = -1;
@@ -768,12 +769,13 @@ int main(int argc, char* argv[]) {
             printf("  -lip, --local-ip <N>      Последний октет локального IP (по умолчанию %d)\n", 246);
             printf("  -tri, --trigger-ip <IP>   IP триггера (по умолчанию %s)\n", TRIGGER_IP);
             printf("  -tai, --target-ip <IP>    IP цели (по умолчанию %s)\n", TARGET_IP);
+            printf("  -kip, --kasu-ip <IP>      IP КАСУ (по умолчанию %s)\n", KASU_IP);
             printf("  -t, --time <ЧЧ:ММ:СС>    Задать текущее время и сохранить смещение\n");
             printf("\nТекущие порты:\n");
             printf("  %s: %d -> 192.168.17.%d: %d\n", target_ip, remote_target_port, local_ip_octet, local_target_port);
             printf("  %s: %d -> 192.168.17.%d: %d\n", trigger_ip, REMOTE_TRIGGER_PORT, local_ip_octet, local_trigger_port);
-            printf("  operator: 192.168.17.%d: %d\n", local_ip_octet, local_control_port);
-            printf("  КАСУ диагностика: %s:%d\n", KASU_IP, kasu_diag_port);
+            printf("  kasu: 192.168.17.%d: %d\n", local_ip_octet, local_control_port);
+            printf("  КАСУ диагностика: %s:%d\n", kasu_ip, kasu_diag_port);
             printf("  КАСУ команды: :%d\n", kasu_cmd_port);
             fclose(log_file);
             return 0;
@@ -900,6 +902,9 @@ int main(int argc, char* argv[]) {
         } else if ((strcmp(argv[i], "-tai") == 0 || strcmp(argv[i], "--target-ip") == 0) && (i + 1) < argc) {
             strncpy(target_ip, argv[++i], sizeof(target_ip) - 1);
             target_ip[sizeof(target_ip) - 1] = '\0';
+        } else if ((strcmp(argv[i], "-kip") == 0 || strcmp(argv[i], "--kasu-ip") == 0) && (i + 1) < argc) {
+            strncpy(kasu_ip, argv[++i], sizeof(kasu_ip) - 1);
+            kasu_ip[sizeof(kasu_ip) - 1] = '\0';
         } else if (strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--time") == 0) {
             if ((i + 1) < argc) {
                 int h = 0, m = 0, s = 0;
@@ -968,7 +973,7 @@ int main(int argc, char* argv[]) {
 
     printf("%s: %d -> 192.168.17.%d: %d\n", target_ip, remote_target_port, local_ip_octet, local_target_port);
     printf("%s: %d -> 192.168.17.%d: %d\n", trigger_ip, REMOTE_TRIGGER_PORT, local_ip_octet, local_trigger_port);
-    printf("operator: 192.168.17.%d: %d\n", local_ip_octet, local_control_port);
+    printf("kasu: 192.168.17.%d: %d\n", local_ip_octet, local_control_port);
 
     int recv_sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (recv_sock < 0) {
@@ -1048,7 +1053,7 @@ int main(int argc, char* argv[]) {
     memset(&kasu_addr, 0, sizeof(kasu_addr));
     kasu_addr.sin_family = AF_INET;
     kasu_addr.sin_port = htons(kasu_diag_port);
-    inet_pton(AF_INET, KASU_IP, &kasu_addr.sin_addr);
+    inet_pton(AF_INET, kasu_ip, &kasu_addr.sin_addr);
 
     signal(SIGINT, signal_handler);
     signal(SIGTERM, signal_handler);
@@ -1122,7 +1127,7 @@ int main(int argc, char* argv[]) {
 
     fprintf(log_file, "%s: %d -> 192.168.17.%d: %d\n", target_ip, remote_target_port, local_ip_octet, local_target_port);
     fprintf(log_file, "%s: %d -> 192.168.17.%d: %d\n", trigger_ip, REMOTE_TRIGGER_PORT, local_ip_octet, local_trigger_port);
-    fprintf(log_file, "operator: 192.168.17.%d: %d\n", local_ip_octet, local_control_port);
+    fprintf(log_file, "kasu: 192.168.17.%d: %d\n", local_ip_octet, local_control_port);
 
     uint32_t trigger_counter = 0;
     struct YVToYLSPacket last_response_pkt;
@@ -1559,9 +1564,9 @@ int main(int argc, char* argv[]) {
     }
 
     printf("Отправлено на %s: %u, принято от %s: %u\n",
-           KASU_IP, sent_to_230, target_ip, received_from_230);
+           kasu_ip, sent_to_230, target_ip, received_from_230);
     fprintf(log_file, "Отправлено на %s: %u, принято от %s: %u\n",
-            KASU_IP, sent_to_230, target_ip, received_from_230);
+            kasu_ip, sent_to_230, target_ip, received_from_230);
     fclose(log_file);
     close(recv_sock);
     close(send_sock);
