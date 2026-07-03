@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define PROGRAM_VERSION "1.12.1"
+#define PROGRAM_VERSION "1.12.2"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -230,6 +230,7 @@ static uint32_t trigger_skip_counter = 0;
 static int send_repeat_count = 1;
 static int command_byte_index = COMMAND_BYTE_INDEX_DEFAULT;
 static int local_control_port = LOCAL_CONTROL_PORT;
+static int local_trigger_port = LOCAL_TRIGGER_PORT;
 static int tftp_sock = -1;
 static uint32_t sent_to_230 = 0;
 static uint32_t received_from_230 = 0;
@@ -514,7 +515,7 @@ static void parse_timecode_data(const char* data, ssize_t len) {
                         name_len--;
                     }
                     strncpy(timecodes[timecode_count].name, name, MAX_TIMECODE_NAME - 1);
-                    timecodes[timecode_count].offset_ms = offset / 10;
+                    timecod`es[timecode_count].offset_ms = offset / 10;
                     if (timecode_count == 0) first_timecode_offset_packets = offset / 10;
                     timecode_count++;
                 }
@@ -750,6 +751,7 @@ int main(int argc, char* argv[]) {
             printf("  -r, --repeat <N>     Отправлять ответный пакет N раз подряд (по умолчанию 1)\n");
             printf("  -b, --byte <N>       Номер байта для команд (по умолчанию %d)\n", COMMAND_BYTE_INDEX_DEFAULT);
             printf("  -P, --port <N>       Порт для команд управления (по умолчанию %d)\n", LOCAL_CONTROL_PORT);
+            printf("  -T, --trigger-port <N> Порт триггера от 240 хоста (по умолчанию %d)\n", LOCAL_TRIGGER_PORT);
             printf("  -t, --time <ЧЧ:ММ:СС> Задать текущее время и сохранить смещение\n");
             fclose(log_file);
             return 0;
@@ -828,6 +830,12 @@ int main(int argc, char* argv[]) {
             if (val > 0 && val <= 65535) {
                 local_control_port = val;
             }
+        } else if ((strcmp(argv[i], "-T") == 0 || strcmp(argv[i], "--trigger-port") == 0) && (i + 1) < argc) {
+            int val = LOCAL_TRIGGER_PORT;
+            sscanf(argv[++i], "%d", &val);
+            if (val > 0 && val <= 65535) {
+                local_trigger_port = val;
+            }
         } else if ((strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--time") == 0) && (i + 1) < argc) {
             int h = 0, m = 0, s = 0;
             if (sscanf(argv[++i], "%d:%d:%d", &h, &m, &s) == 3 && h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 60) {
@@ -900,11 +908,11 @@ int main(int argc, char* argv[]) {
     struct sockaddr_in trigger_addr;
     memset(&trigger_addr, 0, sizeof(trigger_addr));
     trigger_addr.sin_family = AF_INET;
-    trigger_addr.sin_port = htons(LOCAL_TRIGGER_PORT);
+    trigger_addr.sin_port = htons(local_trigger_port);
     trigger_addr.sin_addr.s_addr = INADDR_ANY;
 
     if (bind(recv_sock, (struct sockaddr*)&trigger_addr, sizeof(trigger_addr)) < 0) {
-        fprintf(stderr, "bind() failed on port %d\n", LOCAL_TRIGGER_PORT);
+        fprintf(stderr, "bind() failed on port %d\n", local_trigger_port);
         close(recv_sock);
         return 1;
     }
@@ -1038,12 +1046,12 @@ int main(int argc, char* argv[]) {
     }
 
     fprintf(log_file, "Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n",
-            TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT,
+            TRIGGER_IP, REMOTE_TRIGGER_PORT, local_trigger_port,
             LOCAL_TARGET_PORT, TARGET_IP, REMOTE_TARGET_PORT,
             local_control_port);
     if (log_to_console) {
         printf("Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n",
-               TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT,
+               TRIGGER_IP, REMOTE_TRIGGER_PORT, local_trigger_port,
                LOCAL_TARGET_PORT, TARGET_IP, REMOTE_TARGET_PORT,
                local_control_port);
     }
