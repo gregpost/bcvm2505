@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define YAV_MAIN_VERSION "1.12.18"
+#define YAV_MAIN_VERSION "1.12.19"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -22,7 +22,7 @@
 #define TARGET_IP "192.168.17.230"
 #define LOCAL_TARGET_PORT 200
 #define REMOTE_TARGET_PORT 101
-#define LOCAL_CONTROL_PORT 4000
+#define KASU_CYCLOGRAM_PORT 4000
 #define PAYLOAD_SIZE 152
 #define COMMAND_BYTE_INDEX_DEFAULT 7
 #define KASU_DIAG_PORT 15000
@@ -229,7 +229,7 @@ static int trigger_skip_count = 1;
 static uint32_t trigger_skip_counter = 0;
 static int send_repeat_count = 1;
 static int command_byte_index = COMMAND_BYTE_INDEX_DEFAULT;
-static int local_control_port = LOCAL_CONTROL_PORT;
+static int kasu_cyclogram_port = KASU_CYCLOGRAM_PORT;
 static int local_trigger_port = LOCAL_TRIGGER_PORT;
 static int local_target_port = LOCAL_TARGET_PORT;
 static int local_ynp_port = REMOTE_TRIGGER_PORT;
@@ -541,7 +541,7 @@ void load_timecodes(void) {
     } else {
         load_commands_from_file("commands.ini");
     }
-    printf("Ожидание UDP пакета на порту %d\n", local_control_port);
+    printf("Ожидание UDP пакета на порту %d\n", kasu_cyclogram_port);
     timecode_count = 0;
 
     if (timecode_count > 0) {
@@ -759,13 +759,13 @@ int main(int argc, char* argv[]) {
             printf("  -k, --skip <N>       Обрабатывать каждый N-й пакет от 240 хоста (по умолчанию 1)\n");
             printf("  -r, --repeat <N>     Отправлять ответный пакет N раз подряд (по умолчанию 1)\n");
             printf("  -b, --byte <N>       Номер байта для команд (по умолчанию %d)\n", COMMAND_BYTE_INDEX_DEFAULT);
-            printf("  -op, --local-operator-port <N> Порт команд оператора (по умолчанию %d)\n", LOCAL_CONTROL_PORT);
+            printf("  -kcp, --kasu-cyclogram-port <N> Порт циклограмм КАСУ (по умолчанию %d)\n", KASU_CYCLOGRAM_PORT);
             printf("  -ltrp, --local-trigger-port <N> Порт триггера от 240 хоста (по умолчанию %d)\n", LOCAL_TRIGGER_PORT);
             printf("  -rtrp, --remote-trigger-port <N> Порт для приёма ЯНП от 240 хоста (по умолчанию %d)\n", REMOTE_TRIGGER_PORT);
             printf("  -ltap, --local-target-port <N>  Порт для приёма ЯЛС от 230 хоста (по умолчанию %d)\n", LOCAL_TARGET_PORT);
             printf("  -rtap, --remote-target-port <N> Порт отправки на 230 хост (по умолчанию %d)\n", REMOTE_TARGET_PORT);
-            printf("  -kd, --kasu-diag-port <N> Порт диагностики КАСУ (по умолчанию %d)\n", KASU_DIAG_PORT);
-            printf("  -kc, --kasu-cmd-port <N>  Порт команд КАСУ (по умолчанию %d)\n", KASU_CMD_PORT);
+            printf("  -kdp, --kasu-diag-port <N> Порт диагностики КАСУ (по умолчанию %d)\n", KASU_DIAG_PORT);
+            printf("  -kcp, --kasu-cmd-port <N>  Порт команд КАСУ (по умолчанию %d)\n", KASU_CMD_PORT);
             printf("  -lip, --local-ip <N>      Последний октет локального IP (по умолчанию %d)\n", 246);
             printf("  -tri, --trigger-ip <IP>   IP триггера (по умолчанию %s)\n", TRIGGER_IP);
             printf("  -tai, --target-ip <IP>    IP цели (по умолчанию %s)\n", TARGET_IP);
@@ -775,7 +775,7 @@ int main(int argc, char* argv[]) {
             printf("  %s: %d <-> 192.168.17.%d: %d\n", target_ip, remote_target_port, local_ip_octet, local_target_port);
             printf("  %s: %d -> 192.168.17.%d: %d\n", trigger_ip, REMOTE_TRIGGER_PORT, local_ip_octet, local_trigger_port);
             printf("  192.168.17.%d: any -> %s: %d\n", local_ip_octet, kasu_ip, kasu_diag_port);
-            printf("  any: any -> 192.168.17.%d: %d\n", local_ip_octet, local_control_port);
+            printf("  any: any -> 192.168.17.%d: %d\n", local_ip_octet, kasu_cyclogram_port);
             printf("  any: any -> 192.168.17.%d: %d\n", local_ip_octet, kasu_cmd_port);
             fclose(log_file);
             return 0;
@@ -848,11 +848,11 @@ int main(int argc, char* argv[]) {
             if (val >= 0 && val < PAYLOAD_SIZE) {
                 command_byte_index = val;
             }
-        } else if ((strcmp(argv[i], "-op") == 0 || strcmp(argv[i], "--local-operator-port") == 0) && (i + 1) < argc) {
-            int val = LOCAL_CONTROL_PORT;
+        } else if ((strcmp(argv[i], "-kcp") == 0 || strcmp(argv[i], "--kasu-cyclogram-port") == 0) && (i + 1) < argc) {
+            int val = KASU_CYCLOGRAM_PORT;
             sscanf(argv[++i], "%d", &val);
             if (val > 0 && val <= 65535) {
-                local_control_port = val;
+                kasu_cyclogram_port = val;
             }
         } else if ((strcmp(argv[i], "-ltrp") == 0 || strcmp(argv[i], "--local-trigger-port") == 0) && (i + 1) < argc) {
             int val = LOCAL_TRIGGER_PORT;
@@ -878,7 +878,7 @@ int main(int argc, char* argv[]) {
             if (val > 0 && val <= 65535) {
                 remote_target_port = val;
             }
-        } else if ((strcmp(argv[i], "-kd") == 0 || strcmp(argv[i], "--kasu-diag-port") == 0) && (i + 1) < argc) {
+        } else if ((strcmp(argv[i], "-kdp") == 0 || strcmp(argv[i], "--kasu-diag-port") == 0) && (i + 1) < argc) {
             int val = KASU_DIAG_PORT;
             sscanf(argv[++i], "%d", &val);
             if (val > 0 && val <= 65535) {
@@ -974,7 +974,7 @@ int main(int argc, char* argv[]) {
     printf("%s: %d <-> 192.168.17.%d: %d\n", target_ip, remote_target_port, local_ip_octet, local_target_port);
     printf("%s: %d -> 192.168.17.%d: %d\n", trigger_ip, REMOTE_TRIGGER_PORT, local_ip_octet, local_trigger_port);
     printf("192.168.17.%d: any -> %s: %d\n", local_ip_octet, kasu_ip, kasu_diag_port);
-    printf("any: any -> 192.168.17.%d: %d\n", local_ip_octet, local_control_port);
+    printf("any: any -> 192.168.17.%d: %d\n", local_ip_octet, kasu_cyclogram_port);
     printf("any: any -> 192.168.17.%d: %d\n", local_ip_octet, kasu_cmd_port);
 
     int recv_sock = socket(AF_INET, SOCK_DGRAM, 0);
@@ -1072,10 +1072,10 @@ int main(int argc, char* argv[]) {
         struct sockaddr_in control_addr;
         memset(&control_addr, 0, sizeof(control_addr));
         control_addr.sin_family = AF_INET;
-        control_addr.sin_port = htons(local_control_port);
+        control_addr.sin_port = htons(kasu_cyclogram_port);
         control_addr.sin_addr.s_addr = INADDR_ANY;
         if (bind(control_sock, (struct sockaddr*)&control_addr, sizeof(control_addr)) < 0) {
-            fprintf(stderr, "bind() failed on port %d\n", local_control_port);
+            fprintf(stderr, "bind() failed on port %d\n", kasu_cyclogram_port);
             close(recv_sock);
             close(send_sock);
             close(control_sock);
@@ -1130,7 +1130,7 @@ int main(int argc, char* argv[]) {
     fprintf(log_file, "%s: %d <-> 192.168.17.%d: %d\n", target_ip, remote_target_port, local_ip_octet, local_target_port);
     fprintf(log_file, "%s: %d -> 192.168.17.%d: %d\n", trigger_ip, REMOTE_TRIGGER_PORT, local_ip_octet, local_trigger_port);
     fprintf(log_file, "192.168.17.%d: any -> %s: %d\n", local_ip_octet, kasu_ip, kasu_diag_port);
-    fprintf(log_file, "any: any -> 192.168.17.%d: %d\n", local_ip_octet, local_control_port);
+    fprintf(log_file, "any: any -> 192.168.17.%d: %d\n", local_ip_octet, kasu_cyclogram_port);
     fprintf(log_file, "any: any -> 192.168.17.%d: %d\n", local_ip_octet, kasu_cmd_port);
 
     uint32_t trigger_counter = 0;
