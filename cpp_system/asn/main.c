@@ -17,7 +17,7 @@
 #include <string.h>
 #include <stdio.h>
 
-#define PROGRAM_VERSION "1.3"
+#define ASN_VERSION "1.4"
 #define BUFFER_SIZE 100
 #define LOCAL_PORT 200
 #define TARGET_PORT 100
@@ -28,6 +28,7 @@ static int verbose = 0;
 static int local_port = LOCAL_PORT;
 static int target_port = TARGET_PORT;
 static char target_ip[32] = TARGET_IP;
+static int local_ip_octet = 240;
 
 #ifdef _WIN32
     static volatile int running = 1;
@@ -56,6 +57,7 @@ static void print_help(const char *prog) {
     printf("  -lp   Local port (default %d)\n", LOCAL_PORT);
     printf("  -tp   Target port (default %d)\n", TARGET_PORT);
     printf("  -tip  Target IP (default %s)\n", TARGET_IP);
+    printf("  -lip  Local IP last octet (default %d)\n", 240);
 }
 
 static uint32_t tact_counter = 0;
@@ -78,6 +80,10 @@ int main(int argc, char *argv[]) {
         } else if ((strcmp(argv[i], "-tip") == 0) && (i + 1) < argc) {
             strncpy(target_ip, argv[++i], sizeof(target_ip) - 1);
             target_ip[sizeof(target_ip) - 1] = '\0';
+        } else if ((strcmp(argv[i], "-lip") == 0) && (i + 1) < argc) {
+            int val = 240;
+            sscanf(argv[++i], "%d", &val);
+            if (val >= 0 && val <= 255) local_ip_octet = val;
         }
     }
 #ifdef _WIN32
@@ -127,10 +133,7 @@ int main(int argc, char *argv[]) {
     
     uint8_t buffer[BUFFER_SIZE];
     
-    printf("Local address: 0.0.0.0:%d\n", local_port);
-    printf("Sending 100-byte packets every %d ms to %s:%d\n", 
-           SEND_INTERVAL_MS, target_ip, target_port);
-    printf("Tact counter will wrap to 0 after reaching maximum\n");
+    printf("192.168.17.%d: %d -> %s: %d\n", local_ip_octet, local_port, target_ip, target_port);
     
     while (running) {
         memset(buffer, 0, BUFFER_SIZE);
