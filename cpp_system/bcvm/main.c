@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define PROGRAM_VERSION "1.12.0"
+#define PROGRAM_VERSION "1.12.1"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -229,6 +229,7 @@ static int trigger_skip_count = 1;
 static uint32_t trigger_skip_counter = 0;
 static int send_repeat_count = 1;
 static int command_byte_index = COMMAND_BYTE_INDEX_DEFAULT;
+static int local_control_port = LOCAL_CONTROL_PORT;
 static int tftp_sock = -1;
 static uint32_t sent_to_230 = 0;
 static uint32_t received_from_230 = 0;
@@ -530,7 +531,7 @@ void load_timecodes(void) {
     } else {
         load_commands_from_file("commands.ini");
     }
-    printf("Ожидание UDP пакета на порту %d\n", LOCAL_CONTROL_PORT);
+    printf("Ожидание UDP пакета на порту %d\n", local_control_port);
     timecode_count = 0;
 
     if (timecode_count > 0) {
@@ -748,6 +749,7 @@ int main(int argc, char* argv[]) {
             printf("  -k, --skip <N>       Обрабатывать каждый N-й пакет от 240 хоста (по умолчанию 1)\n");
             printf("  -r, --repeat <N>     Отправлять ответный пакет N раз подряд (по умолчанию 1)\n");
             printf("  -b, --byte <N>       Номер байта для команд (по умолчанию %d)\n", COMMAND_BYTE_INDEX_DEFAULT);
+            printf("  -P, --port <N>       Порт для команд управления (по умолчанию %d)\n", LOCAL_CONTROL_PORT);
             printf("  -t, --time <ЧЧ:ММ:СС> Задать текущее время и сохранить смещение\n");
             fclose(log_file);
             return 0;
@@ -819,6 +821,12 @@ int main(int argc, char* argv[]) {
             sscanf(argv[++i], "%d", &val);
             if (val >= 0 && val < PAYLOAD_SIZE) {
                 command_byte_index = val;
+            }
+        } else if ((strcmp(argv[i], "-P") == 0 || strcmp(argv[i], "--port") == 0) && (i + 1) < argc) {
+            int val = LOCAL_CONTROL_PORT;
+            sscanf(argv[++i], "%d", &val);
+            if (val > 0 && val <= 65535) {
+                local_control_port = val;
             }
         } else if ((strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--time") == 0) && (i + 1) < argc) {
             int h = 0, m = 0, s = 0;
@@ -972,10 +980,10 @@ int main(int argc, char* argv[]) {
         struct sockaddr_in control_addr;
         memset(&control_addr, 0, sizeof(control_addr));
         control_addr.sin_family = AF_INET;
-        control_addr.sin_port = htons(LOCAL_CONTROL_PORT);
+        control_addr.sin_port = htons(local_control_port);
         control_addr.sin_addr.s_addr = INADDR_ANY;
         if (bind(control_sock, (struct sockaddr*)&control_addr, sizeof(control_addr)) < 0) {
-            fprintf(stderr, "bind() failed on port %d\n", LOCAL_CONTROL_PORT);
+            fprintf(stderr, "bind() failed on port %d\n", local_control_port);
             close(recv_sock);
             close(send_sock);
             close(control_sock);
@@ -1032,12 +1040,12 @@ int main(int argc, char* argv[]) {
     fprintf(log_file, "Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n",
             TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT,
             LOCAL_TARGET_PORT, TARGET_IP, REMOTE_TARGET_PORT,
-            LOCAL_CONTROL_PORT);
+            local_control_port);
     if (log_to_console) {
         printf("Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n",
                TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT,
                LOCAL_TARGET_PORT, TARGET_IP, REMOTE_TARGET_PORT,
-               LOCAL_CONTROL_PORT);
+               local_control_port);
     }
 
     uint32_t trigger_counter = 0;
