@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define YAV_MAIN_VERSION "1.12.11"
+#define YAV_MAIN_VERSION "1.12.12"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -765,6 +765,12 @@ int main(int argc, char* argv[]) {
             printf("  -kc, --kasu-cmd-port <N>  Порт команд КАСУ (по умолчанию %d)\n", KASU_CMD_PORT);
             printf("  -lip, --local-ip <N>      Последний октет локального IP (по умолчанию %d)\n", 246);
             printf("  -t, --time <ЧЧ:ММ:СС>    Задать текущее время и сохранить смещение\n");
+            printf("\nТекущие порты:\n");
+            printf("  %s: %d -> 192.168.17.%d: %d\n", TARGET_IP, remote_target_port, local_ip_octet, local_target_port);
+            printf("  %s: %d -> 192.168.17.%d: %d\n", TRIGGER_IP, REMOTE_TRIGGER_PORT, local_ip_octet, local_trigger_port);
+            printf("  operator: 192.168.17.%d: %d\n", local_ip_octet, local_control_port);
+            printf("  КАСУ диагностика: %s:%d\n", KASU_IP, kasu_diag_port);
+            printf("  КАСУ команды: :%d\n", kasu_cmd_port);
             fclose(log_file);
             return 0;
         }
