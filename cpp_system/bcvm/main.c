@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define YAV_MAIN_VERSION "1.12.20"
+#define PROGRAM_VERSION "1.11.6"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -22,20 +22,9 @@
 #define TARGET_IP "192.168.17.230"
 #define LOCAL_TARGET_PORT 200
 #define REMOTE_TARGET_PORT 101
-#define KASU_CYCLOGRAM_PORT 4000
+#define LOCAL_CONTROL_PORT 4000
 #define PAYLOAD_SIZE 152
 #define COMMAND_BYTE_INDEX_DEFAULT 7
-#define KASU_DIAG_PORT 15000
-#define KASU_CMD_PORT 15001
-#define KASU_IP "192.168.17.25"
-#define YNP_SEG_TYPE 0x01
-#define YLS_BKHO_A_SEG_TYPE 0x10
-#define YNP_PACKET_SIZE 100
-#define YLS_PACKET_SIZE 1432
-#define DIAG_FRAME_MAGIC 0x4B41
-#define DIAG_FRAME_VERSION 3
-#define CMD_FRAME_MAGIC 0x4B43
-#define CMD_FRAME_VERSION 2
 #define PATTERN_PHASE1_PACKETS_DEFAULT 50
 #define COMMAND_DURATION_MS_DEFAULT 500
 #define BYTE7_PHASE1 0x1F
@@ -63,40 +52,6 @@ struct YVToYLSPacket {
     uint32_t trigger_number;
     uint8_t  reserv[69];
 } __attribute__((packed));
-
-#pragma pack(push, 1)
-typedef struct {
-    uint16_t magic;
-    uint16_t version;
-    uint32_t frame_len;
-    uint32_t bcvm_tick;
-    uint16_t bcvm_step;
-    uint8_t  flags;
-    uint8_t  last_cmd_seq;
-    uint8_t  seg_count;
-    uint8_t  schema_version;
-    uint8_t  reserved[2];
-} FrameHeader;
-
-typedef struct {
-    uint8_t  seg_type;
-    uint8_t  seg_id;
-    uint8_t  seg_health;
-    uint8_t  seg_flags;
-    uint16_t seg_offset;
-    uint16_t seg_len;
-} SegDescriptor;
-
-typedef struct {
-    uint16_t magic;
-    uint16_t version;
-    uint32_t casu_tick;
-    uint8_t  desired_fuse;
-    uint8_t  cmd_seq;
-    uint32_t op_seq;
-    uint32_t nonce;
-} CmdFrame;
-#pragma pack(pop)
 
 struct Timecode {
     char name[MAX_TIMECODE_NAME];
@@ -165,17 +120,7 @@ static int stop_activated = 0;
 static uint64_t last_countdown_print = 0;
 static uint64_t last_idle_print = 0;
 static int send_sock = -1;
-static int ynp_sock = -1;
-static int kasu_cmd_sock = -1;
 static struct sockaddr_in target_remote_addr;
-static struct sockaddr_in kasu_addr;
-static uint8_t ynp_cache[YNP_PACKET_SIZE];
-static uint8_t yls_cache[YLS_PACKET_SIZE];
-static int ynp_valid = 0;
-static int yls_valid = 0;
-static uint8_t fuse_armed = 0;
-static uint8_t last_cmd_seq_echo = 0;
-static uint8_t prev_cmd_seq = 0;
 static uint64_t schedule_packet = 0;
 static uint64_t timecode_start_packet = 0;
 static uint64_t program_start_packet = 0;
@@ -229,17 +174,6 @@ static int trigger_skip_count = 1;
 static uint32_t trigger_skip_counter = 0;
 static int send_repeat_count = 1;
 static int command_byte_index = COMMAND_BYTE_INDEX_DEFAULT;
-static int kasu_cyclogram_port = KASU_CYCLOGRAM_PORT;
-static int local_trigger_port = LOCAL_TRIGGER_PORT;
-static int local_target_port = LOCAL_TARGET_PORT;
-static int local_ynp_port = REMOTE_TRIGGER_PORT;
-static int remote_target_port = REMOTE_TARGET_PORT;
-static int local_ip_octet = 246;
-static char trigger_ip[32] = TRIGGER_IP;
-static char target_ip[32] = TARGET_IP;
-static char kasu_ip[32] = KASU_IP;
-static int kasu_diag_port = KASU_DIAG_PORT;
-static int kasu_cmd_port = KASU_CMD_PORT;
 static int tftp_sock = -1;
 static uint32_t sent_to_230 = 0;
 static uint32_t received_from_230 = 0;
@@ -248,6 +182,17 @@ static uint64_t last_loss_print = 0;
 
 void signal_handler(int sig) {
     (void)sig;
+    if (send_sock >= 0) {
+        struct YVToYLSPacket stop_pkt;
+        memset(&stop_pkt, 0, sizeof(stop_pkt));
+        stop_pkt.yls_index = 1;
+        stop_pkt.command = 8;
+        stop_pkt.yps_mask_BKHO_A = 0xFF;
+        stop_pkt.yps_mask[0] = 0;
+        sendto(send_sock, &stop_pkt, sizeof(stop_pkt), 0,
+               (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
+        usleep(100000);
+    }
     if (save_timecodes_enabled && journal_count > 0 && save_timecodes_file) {
         FILE* jf = fopen(save_timecodes_file, "w");
         if (jf) {
@@ -279,59 +224,23 @@ void signal_handler(int sig) {
     running = 0;
 }
 
-static void build_and_send_diag_frame(uint32_t bcvm_tick, uint16_t bcvm_step, int ynp_sock_local, int send_sock_local) {
-    uint8_t frame_buf[2048];
-    memset(frame_buf, 0, sizeof(frame_buf));
-    int offset = 0;
-    FrameHeader* hdr = (FrameHeader*)(frame_buf + offset);
-    hdr->magic = DIAG_FRAME_MAGIC;
-    hdr->version = DIAG_FRAME_VERSION;
-    hdr->bcvm_tick = bcvm_tick;
-    hdr->bcvm_step = bcvm_step;
-    hdr->flags = (fuse_armed ? 0x01 : 0x00);
-    hdr->last_cmd_seq = last_cmd_seq_echo;
-    hdr->seg_count = (ynp_valid ? 1 : 0) + (yls_valid ? 1 : 0);
-    hdr->schema_version = 1;
-    hdr->reserved[0] = 0;
-    hdr->reserved[1] = 0;
-    offset += sizeof(FrameHeader);
-    SegDescriptor* segs = (SegDescriptor*)(frame_buf + offset);
-    int seg_idx = 0;
-    uint16_t data_offset = sizeof(FrameHeader) + hdr->seg_count * sizeof(SegDescriptor);
-    if (ynp_valid) {
-        segs[seg_idx].seg_type = YNP_SEG_TYPE;
-        segs[seg_idx].seg_id = 240;
-        segs[seg_idx].seg_health = 1;
-        segs[seg_idx].seg_flags = 0;
-        segs[seg_idx].seg_offset = data_offset;
-        segs[seg_idx].seg_len = YNP_PACKET_SIZE;
-        memcpy(frame_buf + data_offset, ynp_cache, YNP_PACKET_SIZE);
-        data_offset += YNP_PACKET_SIZE;
-        seg_idx++;
-    }
-    if (yls_valid) {
-        segs[seg_idx].seg_type = YLS_BKHO_A_SEG_TYPE;
-        segs[seg_idx].seg_id = 230;
-        segs[seg_idx].seg_health = 1;
-        segs[seg_idx].seg_flags = 0;
-        segs[seg_idx].seg_offset = data_offset;
-        segs[seg_idx].seg_len = YLS_PACKET_SIZE;
-        memcpy(frame_buf + data_offset, yls_cache, YLS_PACKET_SIZE);
-        data_offset += YLS_PACKET_SIZE;
-        seg_idx++;
-    }
-    hdr->frame_len = data_offset;
-    offset += hdr->seg_count * sizeof(SegDescriptor);
-    sendto(send_sock_local, frame_buf, data_offset, 0,
-           (struct sockaddr*)&kasu_addr, sizeof(kasu_addr));
-    sent_to_230++;
+void fill_response_packet(struct YVToYLSPacket* pkt, uint32_t trigger_tact, uint8_t byte7_value) {
+    memset(pkt, 0, sizeof(*pkt));
+    pkt->yls_index = 1;
+    pkt->command = 8;
+    pkt->counter = htonl(trigger_tact);
+    pkt->yps_mask_BKHO_A = 0xFF;
+    ((uint8_t*)pkt)[command_byte_index] = byte7_value;
+    pkt->trigger_number = htonl(trigger_tact);
 }
 
 static inline void log_bytes(FILE* out, uint16_t size, const uint8_t* data) {
-    if (no_log) { return; }
-    fprintf(out, "%04u: %03u %03u %03u %03u %03u %03u %03u %03u %03u %03u %03u\n",
+    if (no_log) return;
+    int bi = command_byte_index;
+    fprintf(out, "%04u: %03u %03u %03u %03u %03u %03u %03u %03u %03u %03u %03u (byte%d=%03u)\n",
             size, data[0], data[1], data[2], data[3], data[4],
-            data[5], data[6], data[7], data[8], data[9], data[10]);
+            data[5], data[6], data[7], data[8], data[9], data[10],
+            bi, bi < size ? data[bi] : 0);
     fflush(out);
 }
 
@@ -541,7 +450,7 @@ void load_timecodes(void) {
     } else {
         load_commands_from_file("commands.ini");
     }
-    printf("Ожидание UDP пакета на порту %d\n", kasu_cyclogram_port);
+    printf("Ожидание UDP пакета на порту %d\n", LOCAL_CONTROL_PORT);
     timecode_count = 0;
 
     if (timecode_count > 0) {
@@ -726,7 +635,7 @@ static uint8_t calc_active_byte7(void) {
 int main(int argc, char* argv[]) {
     int i;
 
-    printf("yav_client v%s\n", YAV_MAIN_VERSION);
+    printf("yav_client v%s\n", PROGRAM_VERSION);
 
     program_start_packet = 0;
     journal_start_packet = 0;
@@ -740,7 +649,7 @@ int main(int argc, char* argv[]) {
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-            printf("yav_client v%s\n\n", YAV_MAIN_VERSION);
+            printf("yav_client v%s\n\n", PROGRAM_VERSION);
             printf("Использование: yav_client [опции]\n\n");
             printf("Опции:\n");
             printf("  -h, --help           Показать эту справку\n");
@@ -759,24 +668,7 @@ int main(int argc, char* argv[]) {
             printf("  -k, --skip <N>       Обрабатывать каждый N-й пакет от 240 хоста (по умолчанию 1)\n");
             printf("  -r, --repeat <N>     Отправлять ответный пакет N раз подряд (по умолчанию 1)\n");
             printf("  -b, --byte <N>       Номер байта для команд (по умолчанию %d)\n", COMMAND_BYTE_INDEX_DEFAULT);
-            printf("  -kcp, --kasu-cyclogram-port <N> Порт циклограмм КАСУ (по умолчанию %d)\n", KASU_CYCLOGRAM_PORT);
-            printf("  -ltrp, --local-trigger-port <N> Порт триггера от 240 хоста (по умолчанию %d)\n", LOCAL_TRIGGER_PORT);
-            printf("  -rtrp, --remote-trigger-port <N> Порт для приёма ЯНП от 240 хоста (по умолчанию %d)\n", REMOTE_TRIGGER_PORT);
-            printf("  -ltap, --local-target-port <N>  Порт для приёма ЯЛС от 230 хоста (по умолчанию %d)\n", LOCAL_TARGET_PORT);
-            printf("  -rtap, --remote-target-port <N> Порт отправки на 230 хост (по умолчанию %d)\n", REMOTE_TARGET_PORT);
-            printf("  -kdp, --kasu-diag-port <N> Порт диагностики КАСУ (по умолчанию %d)\n", KASU_DIAG_PORT);
-            printf("  -kcp, --kasu-cmd-port <N>  Порт команд КАСУ (по умолчанию %d)\n", KASU_CMD_PORT);
-            printf("  -lip, --local-ip <N>      Последний октет локального IP (по умолчанию %d)\n", 246);
-            printf("  -tri, --trigger-ip <IP>   IP триггера (по умолчанию %s)\n", TRIGGER_IP);
-            printf("  -tai, --target-ip <IP>    IP цели (по умолчанию %s)\n", TARGET_IP);
-            printf("  -kip, --kasu-ip <IP>      IP КАСУ (по умолчанию %s)\n", KASU_IP);
-            printf("  -t, --time <ЧЧ:ММ:СС>    Задать текущее время и сохранить смещение\n");
-            printf("\nТекущие порты:\n");
-            printf("  %s: %d <-> 192.168.17.%d: %d\n", target_ip, remote_target_port, local_ip_octet, local_target_port);
-            printf("  %s: %d -> 192.168.17.%d: %d\n", trigger_ip, REMOTE_TRIGGER_PORT, local_ip_octet, local_trigger_port);
-            printf("  192.168.17.%d: any -> %s: %d\n", local_ip_octet, kasu_ip, kasu_diag_port);
-            printf("  any: any -> 192.168.17.%d: %d\n", local_ip_octet, kasu_cyclogram_port);
-            printf("  any: any -> 192.168.17.%d: %d\n", local_ip_octet, kasu_cmd_port);
+            printf("  -t, --time <ЧЧ:ММ:СС> Задать текущее время и сохранить смещение\n");
             fclose(log_file);
             return 0;
         }
@@ -848,76 +740,13 @@ int main(int argc, char* argv[]) {
             if (val >= 0 && val < PAYLOAD_SIZE) {
                 command_byte_index = val;
             }
-        } else if ((strcmp(argv[i], "-kcp") == 0 || strcmp(argv[i], "--kasu-cyclogram-port") == 0) && (i + 1) < argc) {
-            int val = KASU_CYCLOGRAM_PORT;
-            sscanf(argv[++i], "%d", &val);
-            if (val > 0 && val <= 65535) {
-                kasu_cyclogram_port = val;
+        } else if ((strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--time") == 0) && (i + 1) < argc) {
+            int h = 0, m = 0, s = 0;
+            if (sscanf(argv[++i], "%d:%d:%d", &h, &m, &s) == 3 && h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 60) {
+                pending_target_sec = h * 3600 + m * 60 + s;
+                time_offset_sec = 0;
+                printf("Целевое время %02d:%02d:%02d, ожидание первого пакета для привязки\n", h, m, s);
             }
-        } else if ((strcmp(argv[i], "-ltrp") == 0 || strcmp(argv[i], "--local-trigger-port") == 0) && (i + 1) < argc) {
-            int val = LOCAL_TRIGGER_PORT;
-            sscanf(argv[++i], "%d", &val);
-            if (val > 0 && val <= 65535) {
-                local_trigger_port = val;
-            }
-        } else if ((strcmp(argv[i], "-rtrp") == 0 || strcmp(argv[i], "--remote-trigger-port") == 0) && (i + 1) < argc) {
-            int val = REMOTE_TRIGGER_PORT;
-            sscanf(argv[++i], "%d", &val);
-            if (val > 0 && val <= 65535) {
-                local_ynp_port = val;
-            }
-        } else if ((strcmp(argv[i], "-ltap") == 0 || strcmp(argv[i], "--local-target-port") == 0) && (i + 1) < argc) {
-            int val = LOCAL_TARGET_PORT;
-            sscanf(argv[++i], "%d", &val);
-            if (val > 0 && val <= 65535) {
-                local_target_port = val;
-            }
-        } else if ((strcmp(argv[i], "-rtap") == 0 || strcmp(argv[i], "--remote-target-port") == 0) && (i + 1) < argc) {
-            int val = REMOTE_TARGET_PORT;
-            sscanf(argv[++i], "%d", &val);
-            if (val > 0 && val <= 65535) {
-                remote_target_port = val;
-            }
-        } else if ((strcmp(argv[i], "-kdp") == 0 || strcmp(argv[i], "--kasu-diag-port") == 0) && (i + 1) < argc) {
-            int val = KASU_DIAG_PORT;
-            sscanf(argv[++i], "%d", &val);
-            if (val > 0 && val <= 65535) {
-                kasu_diag_port = val;
-            }
-        } else if ((strcmp(argv[i], "-kc") == 0 || strcmp(argv[i], "--kasu-cmd-port") == 0) && (i + 1) < argc) {
-            int val = KASU_CMD_PORT;
-            sscanf(argv[++i], "%d", &val);
-            if (val > 0 && val <= 65535) {
-                kasu_cmd_port = val;
-            }
-        } else if ((strcmp(argv[i], "-lip") == 0 || strcmp(argv[i], "--local-ip") == 0) && (i + 1) < argc) {
-            int val = 246;
-            sscanf(argv[++i], "%d", &val);
-            if (val >= 0 && val <= 255) {
-                local_ip_octet = val;
-            }
-        } else if ((strcmp(argv[i], "-tri") == 0 || strcmp(argv[i], "--trigger-ip") == 0) && (i + 1) < argc) {
-            strncpy(trigger_ip, argv[++i], sizeof(trigger_ip) - 1);
-            trigger_ip[sizeof(trigger_ip) - 1] = '\0';
-        } else if ((strcmp(argv[i], "-tai") == 0 || strcmp(argv[i], "--target-ip") == 0) && (i + 1) < argc) {
-            strncpy(target_ip, argv[++i], sizeof(target_ip) - 1);
-            target_ip[sizeof(target_ip) - 1] = '\0';
-        } else if ((strcmp(argv[i], "-kip") == 0 || strcmp(argv[i], "--kasu-ip") == 0) && (i + 1) < argc) {
-            strncpy(kasu_ip, argv[++i], sizeof(kasu_ip) - 1);
-            kasu_ip[sizeof(kasu_ip) - 1] = '\0';
-        } else if (strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--time") == 0) {
-            if ((i + 1) < argc) {
-                int h = 0, m = 0, s = 0;
-                if (sscanf(argv[++i], "%d:%d:%d", &h, &m, &s) == 3 && h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 60) {
-                    pending_target_sec = h * 3600 + m * 60 + s;
-                    time_offset_sec = 0;
-                    printf("Целевое время %02d:%02d:%02d, ожидание первого пакета для привязки\n", h, m, s);
-                }
-            }
-        } else {
-            fprintf(stderr, "Неизвестная опция: %s\n", argv[i]);
-            fclose(log_file);
-            return 1;
         }
     }
 
@@ -971,12 +800,6 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    printf("%s: %d <-> 192.168.17.%d: %d\n", target_ip, remote_target_port, local_ip_octet, local_target_port);
-    printf("%s: %d -> 192.168.17.%d: %d\n", trigger_ip, REMOTE_TRIGGER_PORT, local_ip_octet, local_trigger_port);
-    printf("192.168.17.%d: any -> %s: %d\n", local_ip_octet, kasu_ip, kasu_diag_port);
-    printf("any: any -> 192.168.17.%d: %d\n", local_ip_octet, kasu_cyclogram_port);
-    printf("any: any -> 192.168.17.%d: %d\n", local_ip_octet, kasu_cmd_port);
-
     int recv_sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (recv_sock < 0) {
         fprintf(stderr, "recv socket() failed\n");
@@ -989,11 +812,11 @@ int main(int argc, char* argv[]) {
     struct sockaddr_in trigger_addr;
     memset(&trigger_addr, 0, sizeof(trigger_addr));
     trigger_addr.sin_family = AF_INET;
-    trigger_addr.sin_port = htons(local_trigger_port);
+    trigger_addr.sin_port = htons(LOCAL_TRIGGER_PORT);
     trigger_addr.sin_addr.s_addr = INADDR_ANY;
 
     if (bind(recv_sock, (struct sockaddr*)&trigger_addr, sizeof(trigger_addr)) < 0) {
-        fprintf(stderr, "bind() failed on port %d\n", local_trigger_port);
+        fprintf(stderr, "bind() failed on port %d\n", LOCAL_TRIGGER_PORT);
         close(recv_sock);
         return 1;
     }
@@ -1005,57 +828,25 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    {
-        struct sockaddr_in send_addr;
-        memset(&send_addr, 0, sizeof(send_addr));
-        send_addr.sin_family = AF_INET;
-        send_addr.sin_port = htons(local_target_port);
-        send_addr.sin_addr.s_addr = INADDR_ANY;
-        if (bind(send_sock, (struct sockaddr*)&send_addr, sizeof(send_addr)) < 0) {
-            fprintf(stderr, "bind() failed on port %d\n", local_target_port);
-            close(recv_sock);
-            close(send_sock);
-            return 1;
-        }
-    }
+    setsockopt(send_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
 
-    ynp_sock = socket(AF_INET, SOCK_DGRAM, 0);
-    if (ynp_sock < 0) {
-        fprintf(stderr, "ynp socket() failed\n");
+    struct sockaddr_in target_addr;
+    memset(&target_addr, 0, sizeof(target_addr));
+    target_addr.sin_family = AF_INET;
+    target_addr.sin_port = htons(LOCAL_TARGET_PORT);
+    target_addr.sin_addr.s_addr = INADDR_ANY;
+
+    if (bind(send_sock, (struct sockaddr*)&target_addr, sizeof(target_addr)) < 0) {
+        fprintf(stderr, "bind() failed on port %d\n", LOCAL_TARGET_PORT);
         close(recv_sock);
         close(send_sock);
         return 1;
     }
 
-    
-
-    kasu_cmd_sock = socket(AF_INET, SOCK_DGRAM, 0);
-    if (kasu_cmd_sock < 0) {
-        fprintf(stderr, "kasu_cmd socket() failed\n");
-        close(recv_sock);
-        close(send_sock);
-        close(ynp_sock);
-        return 1;
-    }
-
-    struct sockaddr_in kasu_cmd_addr;
-    memset(&kasu_cmd_addr, 0, sizeof(kasu_cmd_addr));
-    kasu_cmd_addr.sin_family = AF_INET;
-    kasu_cmd_addr.sin_port = htons(kasu_cmd_port);
-    kasu_cmd_addr.sin_addr.s_addr = INADDR_ANY;
-    if (bind(kasu_cmd_sock, (struct sockaddr*)&kasu_cmd_addr, sizeof(kasu_cmd_addr)) < 0) {
-        fprintf(stderr, "bind() failed on port %d\n", kasu_cmd_port);
-        close(recv_sock);
-        close(send_sock);
-        close(ynp_sock);
-        close(kasu_cmd_sock);
-        return 1;
-    }
-
-    memset(&kasu_addr, 0, sizeof(kasu_addr));
-    kasu_addr.sin_family = AF_INET;
-    kasu_addr.sin_port = htons(kasu_diag_port);
-    inet_pton(AF_INET, kasu_ip, &kasu_addr.sin_addr);
+    memset(&target_remote_addr, 0, sizeof(target_remote_addr));
+    target_remote_addr.sin_family = AF_INET;
+    target_remote_addr.sin_port = htons(REMOTE_TARGET_PORT);
+    inet_pton(AF_INET, TARGET_IP, &target_remote_addr.sin_addr);
 
     signal(SIGINT, signal_handler);
     signal(SIGTERM, signal_handler);
@@ -1072,10 +863,10 @@ int main(int argc, char* argv[]) {
         struct sockaddr_in control_addr;
         memset(&control_addr, 0, sizeof(control_addr));
         control_addr.sin_family = AF_INET;
-        control_addr.sin_port = htons(kasu_cyclogram_port);
+        control_addr.sin_port = htons(LOCAL_CONTROL_PORT);
         control_addr.sin_addr.s_addr = INADDR_ANY;
         if (bind(control_sock, (struct sockaddr*)&control_addr, sizeof(control_addr)) < 0) {
-            fprintf(stderr, "bind() failed on port %d\n", kasu_cyclogram_port);
+            fprintf(stderr, "bind() failed on port %d\n", LOCAL_CONTROL_PORT);
             close(recv_sock);
             close(send_sock);
             close(control_sock);
@@ -1111,27 +902,30 @@ int main(int argc, char* argv[]) {
     struct sockaddr_in from_addr;
     socklen_t from_len = sizeof(from_addr);
 
-    int nfds = 4 + (tftp_sock >= 0 ? 1 : 0);
-    struct pollfd fds[5];
+    int nfds = 3 + (tftp_sock >= 0 ? 1 : 0);
+    struct pollfd fds[4];
     fds[0].fd = recv_sock;
     fds[0].events = POLLIN;
     fds[1].fd = send_sock;
     fds[1].events = POLLIN;
-    fds[2].fd = kasu_cmd_sock;
+    fds[2].fd = control_sock;
     fds[2].events = POLLIN;
-    fds[3].fd = control_sock;
-    fds[3].events = POLLIN;
     if (tftp_sock >= 0) {
-        int tftp_idx = 4;
+        int tftp_idx = 3;
         fds[tftp_idx].fd = tftp_sock;
         fds[tftp_idx].events = POLLIN;
     }
 
-    fprintf(log_file, "%s: %d <-> 192.168.17.%d: %d\n", target_ip, remote_target_port, local_ip_octet, local_target_port);
-    fprintf(log_file, "%s: %d -> 192.168.17.%d: %d\n", trigger_ip, REMOTE_TRIGGER_PORT, local_ip_octet, local_trigger_port);
-    fprintf(log_file, "192.168.17.%d: any -> %s: %d\n", local_ip_octet, kasu_ip, kasu_diag_port);
-    fprintf(log_file, "any: any -> 192.168.17.%d: %d\n", local_ip_octet, kasu_cyclogram_port);
-    fprintf(log_file, "any: any -> 192.168.17.%d: %d\n", local_ip_octet, kasu_cmd_port);
+    fprintf(log_file, "Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n",
+            TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT,
+            LOCAL_TARGET_PORT, TARGET_IP, REMOTE_TARGET_PORT,
+            LOCAL_CONTROL_PORT);
+    if (log_to_console) {
+        printf("Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n",
+               TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT,
+               LOCAL_TARGET_PORT, TARGET_IP, REMOTE_TARGET_PORT,
+               LOCAL_CONTROL_PORT);
+    }
 
     uint32_t trigger_counter = 0;
     struct YVToYLSPacket last_response_pkt;
@@ -1253,33 +1047,59 @@ int main(int argc, char* argv[]) {
         if (fds[0].revents & POLLIN) {
             ssize_t recvd = recvfrom(recv_sock, buffer, sizeof(buffer), 0,
                                       (struct sockaddr*)&from_addr, &from_len);
-            if (recvd <= 0) { continue; }
+            if (recvd <= 0) continue;
 
             char from_ip[INET_ADDRSTRLEN];
             inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
 
-            if (strcmp(from_ip, trigger_ip) != 0) { continue; }
+            if (strcmp(from_ip, TRIGGER_IP) != 0) continue;
 
             if (recvd >= 100) {
                 trigger_skip_counter++;
-                if (trigger_skip_counter < (uint32_t)trigger_skip_count) { continue; }
+                if (trigger_skip_counter < (uint32_t)trigger_skip_count) continue;
                 trigger_skip_counter = 0;
                 packet_counter++;
                 log_packet_received();
-                update_active_timecodes();
-                if (timecode_active) {
-                    int32_t elapsed = first_timecode_offset_packets + (int32_t)(packet_counter - timecode_start_packet);
-                    process_timecodes(elapsed);
+            }
+
+            update_active_timecodes();
+
+            if (timecode_active) {
+                int32_t elapsed = first_timecode_offset_packets + (int32_t)(packet_counter - timecode_start_packet);
+                process_timecodes(elapsed);
+            }
+
+            if (debug_mode && (packet_counter - last_active_debug_print) >= 100) {
+                printf("[DEBUG] === Active timecodes (%d) ===\n", active_timecode_count);
+                for (int ai = 0; ai < active_timecode_count; ai++) {
+                    printf("[DEBUG]   %d: %s byte7=0x%02X lifetime=%d packets\n",
+                           ai, active_timecodes[ai].name, active_timecodes[ai].byte7, active_timecodes[ai].lifetime_packets);
+                }
+                printf("[DEBUG] calc_active_byte7=0x%02X\n", calc_active_byte7());
+                last_active_debug_print = packet_counter;
+            }
+
+            if (test_mode) {
+                test_packet_counter++;
+                if (test_packet_counter % 100 == 0) {
+                    test_byte7_toggle = !test_byte7_toggle;
                 }
             }
 
-            if (recvd < 4) { continue; }
+            if (recvd >= 100) {
+                log_bytes(log_file, 100, buffer);
+                if (log_to_console) log_bytes(stdout, 100, buffer);
+            }
+
+            if (recvd < 4) continue;
 
             uint32_t trigger_tact = (uint32_t)buffer[0] | ((uint32_t)buffer[1] << 8) | ((uint32_t)buffer[2] << 16) | ((uint32_t)buffer[3] << 24);
             current_trigger_tact = trigger_tact;
 
             if (prev_trigger_tact > 0 && trigger_tact < prev_trigger_tact && (prev_trigger_tact - trigger_tact) > UINT32_MAX / 2) {
                 overflow_compensation += (int32_t)((uint64_t)UINT32_MAX / 100) + 1;
+                printf("Обнаружено переполнение счётчика пакетов, компенсация: +%d сек\n",
+                       (int32_t)((uint64_t)UINT32_MAX / 100) + 1);
             }
             prev_trigger_tact = trigger_tact;
 
@@ -1288,41 +1108,78 @@ int main(int argc, char* argv[]) {
                 time_offset_sec = (int32_t)(pending_target_sec - (abs_sec % 86400));
                 pending_target_sec = -1;
                 save_time_offset();
+                printf("Привязка времени установлена: пакет %u, смещение: %d сек\n",
+                       trigger_tact, time_offset_sec);
             }
 
             trigger_counter++;
 
             if (send_enabled) {
-                build_and_send_diag_frame(trigger_tact, 0, ynp_sock, send_sock);
-            }
-        }
+                uint8_t byte7_value = 0;
+                if (test_mode) {
+                    byte7_value = test_byte7_toggle ? 1 : 0;
+                } else {
+                    byte7_value = calc_active_byte7();
+                    if (timecode_active && timecode_elapsed_packets >= 0) {
+                        msb_set = 1;
+                    }
+                }
 
-        if (fds[1].revents & POLLIN) {
-            ssize_t recvd = recvfrom(send_sock, buffer, sizeof(buffer), 0,
-                                      (struct sockaddr*)&from_addr, &from_len);
-            if (recvd >= YLS_PACKET_SIZE) {
-                memcpy(yls_cache, buffer, YLS_PACKET_SIZE);
-                yls_valid = 1;
-                received_from_230++;
-            }
-        }
+                fill_response_packet(&last_response_pkt, trigger_tact, byte7_value);
+                has_last_pkt = 1;
+                if (debug_full) {
+                    int32_t elapsed = first_timecode_offset_packets + (int32_t)(packet_counter - timecode_start_packet);
+                    printf("[DEBUG-FULL] SEND byte7=0x%02X at packet %u elapsed=%d packets\n",
+                           byte7_value, packet_counter, elapsed);
+                }
 
-        if (fds[2].revents & POLLIN) {
-            ssize_t recvd = recvfrom(kasu_cmd_sock, buffer, sizeof(buffer), 0,
-                                      (struct sockaddr*)&from_addr, &from_len);
-            if (recvd >= (ssize_t)sizeof(CmdFrame)) {
-                CmdFrame* cmd = (CmdFrame*)buffer;
-                if (cmd->magic == CMD_FRAME_MAGIC && cmd->version == CMD_FRAME_VERSION) {
-                    if (cmd->cmd_seq != prev_cmd_seq) {
-                        prev_cmd_seq = cmd->cmd_seq;
-                        fuse_armed = (cmd->desired_fuse == 0) ? 1 : 0;
-                        last_cmd_seq_echo = cmd->cmd_seq;
+                if (freq_interval_us == 0) {
+                    for (int r = 0; r < send_repeat_count; r++) {
+                        sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
+                               (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
+                        sent_to_230++;
+
+                        log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+                        if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
                     }
                 }
             }
         }
 
-        if (fds[3].revents & POLLIN) {
+        if (send_enabled && freq_interval_us > 0 && has_last_pkt) {
+            for (int r = 0; r < send_repeat_count; r++) {
+                sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
+                       (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
+                sent_to_230++;
+
+                log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+                if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
+            }
+
+            has_last_pkt = 0;
+        }
+
+        if (fds[1].revents & POLLIN) {
+            ssize_t recvd = recvfrom(send_sock, buffer, sizeof(buffer), 0,
+                                      (struct sockaddr*)&from_addr, &from_len);
+            if (recvd > 0) {
+                char from_ip[INET_ADDRSTRLEN];
+                inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
+                if (strcmp(from_ip, TARGET_IP) == 0) {
+                    received_from_230++;
+                }
+                if (recvd >= 8192) {
+                    log_bytes(log_file, 8192, buffer);
+                    fputc('\n', log_file);
+                    if (log_to_console) {
+                        log_bytes(stdout, 8192, buffer);
+                        fputc('\n', stdout);
+                    }
+                }
+            }
+        }
+
+        if (fds[2].revents & POLLIN) {
             ssize_t recvd = recvfrom(control_sock, buffer, sizeof(buffer), 0,
                                       (struct sockaddr*)&from_addr, &from_len);
             if (recvd <= 0) continue;
@@ -1389,7 +1246,7 @@ int main(int argc, char* argv[]) {
         }
 
         if (tftp_sock >= 0) {
-            int tftp_idx = 4;
+            int tftp_idx = 3;
             if (fds[tftp_idx].revents & POLLIN) {
                 static unsigned char tftp_buf[TFTP_BUF_SIZE];
                 static struct sockaddr_in tftp_client;
@@ -1411,7 +1268,10 @@ int main(int argc, char* argv[]) {
 
                 int tftp_n = recvfrom(tftp_sock, tftp_buf, sizeof(tftp_buf), 0,
                                      (struct sockaddr*)&tftp_client, &tftp_client_len);
-                if (tftp_n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) continue;
+                printf("TFTP: recvfrom=%d errno=%d\n", tftp_n, errno);
+                fprintf(log_file, "TFTP: recvfrom=%d errno=%d\n", tftp_n, errno);
+                fflush(log_file);
+
                 if (tftp_n < 4) continue;
 
                 int tftp_op = (tftp_buf[0] << 8) | tftp_buf[1];
@@ -1564,15 +1424,16 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    printf("Отправлено на %s: %u, принято от %s: %u\n",
-           kasu_ip, sent_to_230, target_ip, received_from_230);
-    fprintf(log_file, "Отправлено на %s: %u, принято от %s: %u\n",
-            kasu_ip, sent_to_230, target_ip, received_from_230);
+    printf("Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n",
+           TARGET_IP, sent_to_230, TARGET_IP, received_from_230,
+           sent_to_230 - received_from_230);
+    fprintf(log_file, "Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n",
+            TARGET_IP, sent_to_230, TARGET_IP, received_from_230,
+            sent_to_230 - received_from_230);
     fclose(log_file);
     close(recv_sock);
     close(send_sock);
-    close(kasu_cmd_sock);
     close(control_sock);
-    if (tftp_sock >= 0) { close(tftp_sock); }
+    if (tftp_sock >= 0) close(tftp_sock);
     return 0;
 }
