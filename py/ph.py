@@ -19,6 +19,7 @@ DEFAULT_DIRS = [
     r'C:\Users\root\Desktop\shared\repo\bcvm2505\cpp_system\drivers',
     r'C:\Users\root\Desktop\shared\repo\bcvm2505\cpp_system\bcvm',
     r'C:\Users\root\Desktop\shared\repo\bcvm2505\py',
+    r'C:\Users\root\Desktop\shared\repo\bcvm2505\cpp_system\asn',    
 ]
 ALLOWED_EXTS = {'.c', '.cpp', '.h', '.sh', '.bat', '.ps1', '.json', '.sh', '.py'}
 

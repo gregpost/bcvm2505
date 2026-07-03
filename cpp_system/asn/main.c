@@ -17,7 +17,7 @@
 #include <string.h>
 #include <stdio.h>
 
-#define PROGRAM_VERSION "1.2"
+#define PROGRAM_VERSION "1.3"
 #define BUFFER_SIZE 100
 #define LOCAL_PORT 200
 #define TARGET_PORT 100
@@ -25,6 +25,9 @@
 #define SEND_INTERVAL_MS 10
 
 static int verbose = 0;
+static int local_port = LOCAL_PORT;
+static int target_port = TARGET_PORT;
+static char target_ip[32] = TARGET_IP;
 
 #ifdef _WIN32
     static volatile int running = 1;
@@ -47,9 +50,12 @@ static int verbose = 0;
 #endif
 
 static void print_help(const char *prog) {
-    printf("Usage: %s [-h] [-v]\n", prog);
-    printf("  -h  Show this help\n");
-    printf("  -v  Enable verbose log (packet send details)\n");
+    printf("Usage: %s [-h] [-v] [-lp <port>] [-tp <port>] [-tip <ip>]\n", prog);
+    printf("  -h    Show this help\n");
+    printf("  -v    Enable verbose log (packet send details)\n");
+    printf("  -lp   Local port (default %d)\n", LOCAL_PORT);
+    printf("  -tp   Target port (default %d)\n", TARGET_PORT);
+    printf("  -tip  Target IP (default %s)\n", TARGET_IP);
 }
 
 static uint32_t tact_counter = 0;
@@ -61,6 +67,17 @@ int main(int argc, char *argv[]) {
             return 0;
         } else if (strcmp(argv[i], "-v") == 0) {
             verbose = 1;
+        } else if ((strcmp(argv[i], "-lp") == 0) && (i + 1) < argc) {
+            int val = LOCAL_PORT;
+            sscanf(argv[++i], "%d", &val);
+            if (val > 0 && val <= 65535) local_port = val;
+        } else if ((strcmp(argv[i], "-tp") == 0) && (i + 1) < argc) {
+            int val = TARGET_PORT;
+            sscanf(argv[++i], "%d", &val);
+            if (val > 0 && val <= 65535) target_port = val;
+        } else if ((strcmp(argv[i], "-tip") == 0) && (i + 1) < argc) {
+            strncpy(target_ip, argv[++i], sizeof(target_ip) - 1);
+            target_ip[sizeof(target_ip) - 1] = '\0';
         }
     }
 #ifdef _WIN32
@@ -88,11 +105,11 @@ int main(int argc, char *argv[]) {
     struct sockaddr_in local_addr;
     memset(&local_addr, 0, sizeof(local_addr));
     local_addr.sin_family = AF_INET;
-    local_addr.sin_port = htons(LOCAL_PORT);
+    local_addr.sin_port = htons(local_port);
     local_addr.sin_addr.s_addr = INADDR_ANY;
     
     if (bind(sock, (struct sockaddr*)&local_addr, sizeof(local_addr)) < 0) {
-        fprintf(stderr, "bind() failed on port %d\n", LOCAL_PORT);
+        fprintf(stderr, "bind() failed on port %d\n", local_port);
 #ifdef _WIN32
         closesocket(sock);
         WSACleanup();
@@ -105,14 +122,14 @@ int main(int argc, char *argv[]) {
     struct sockaddr_in target_addr;
     memset(&target_addr, 0, sizeof(target_addr));
     target_addr.sin_family = AF_INET;
-    target_addr.sin_port = htons(TARGET_PORT);
-    inet_pton(AF_INET, TARGET_IP, &target_addr.sin_addr);
+    target_addr.sin_port = htons(target_port);
+    inet_pton(AF_INET, target_ip, &target_addr.sin_addr);
     
     uint8_t buffer[BUFFER_SIZE];
     
-    printf("Local address: 192.168.17.240:%d\n", LOCAL_PORT);
+    printf("Local address: 0.0.0.0:%d\n", local_port);
     printf("Sending 100-byte packets every %d ms to %s:%d\n", 
-           SEND_INTERVAL_MS, TARGET_IP, TARGET_PORT);
+           SEND_INTERVAL_MS, target_ip, target_port);
     printf("Tact counter will wrap to 0 after reaching maximum\n");
     
     while (running) {
