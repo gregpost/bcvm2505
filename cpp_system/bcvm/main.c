@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define PROGRAM_VERSION "1.11.6"
+#define PROGRAM_VERSION "1.12.1"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -25,6 +25,7 @@
 #define LOCAL_CONTROL_PORT 4000
 #define PAYLOAD_SIZE 152
 #define COMMAND_BYTE_INDEX_DEFAULT 7
+#define SIZE_MESSAGE_YLS 8192
 #define PATTERN_PHASE1_PACKETS_DEFAULT 50
 #define COMMAND_DURATION_MS_DEFAULT 500
 #define BYTE7_PHASE1 0x1F
@@ -41,17 +42,48 @@
 #define OP_ACK 4
 #define OP_ERROR 5
 
-struct YVToYLSPacket {
-    uint8_t  yls_index;
-    uint8_t  command;
-    uint32_t counter;
-    uint8_t  yps_mask_BKHO_A;
-    uint8_t  yps_mask[12];
-    int16_t  ykp_angel[12][2];
-    uint8_t  yaz_data[12];
-    uint32_t trigger_number;
-    uint8_t  reserv[69];
-} __attribute__((packed));
+typedef struct __attribute__((packed)) {
+  uint8_t  yps_mask_BKHO_A;
+  uint8_t  yps_mask[12];
+  int16_t  ykp_angel[12][2];
+  int16_t  out_ykp_angel[8];
+} YVToYLSData;
+
+typedef struct __attribute__((packed)) {
+  YVToYLSData data;
+  uint8_t  reserv[PAYLOAD_SIZE - sizeof(YVToYLSData)];
+} YVToYLSPacket;
+
+typedef struct __attribute__((packed)) {
+  uint8_t  health_abonent[30];
+  uint8_t  yps_mask_BKHO_A[3];
+  uint8_t  yps_mask[12][3];
+  int16_t  ykp_angel[12][3][2];
+  int16_t  out_ykp_angel[8];
+  uint8_t  yaz_data[12][3][24];
+  uint8_t  ylk_data[12][16];
+  uint8_t  yvp_data[2][54];
+} YLSToYVData;
+
+typedef struct __attribute__((packed)) {
+  YLSToYVData data;
+  uint8_t  reserv[SIZE_MESSAGE_YLS - sizeof(YLSToYVData)];
+} YLSToYVPacket;
+
+typedef struct __attribute__((packed)) {
+  uint8_t adress;
+  uint8_t bkd_number;
+  uint8_t command;
+  int16_t ykp_angel_1;
+  int16_t ykp_angel_2;
+  int16_t ykp_angel_3;
+  int16_t ykp_angel_4;
+  uint8_t yaz_data;
+  uint8_t yps_mask1;
+  uint8_t yps_mask2;
+  uint8_t reserv;
+  uint8_t srs;
+} YLSToBKDPacket;
 
 struct Timecode {
     char name[MAX_TIMECODE_NAME];
@@ -183,12 +215,10 @@ static uint64_t last_loss_print = 0;
 void signal_handler(int sig) {
     (void)sig;
     if (send_sock >= 0) {
-        struct YVToYLSPacket stop_pkt;
+        YVToYLSPacket stop_pkt;
         memset(&stop_pkt, 0, sizeof(stop_pkt));
-        stop_pkt.yls_index = 1;
-        stop_pkt.command = 8;
-        stop_pkt.yps_mask_BKHO_A = 0xFF;
-        stop_pkt.yps_mask[0] = 0;
+        stop_pkt.data.yps_mask_BKHO_A = 0xFF;
+        stop_pkt.data.yps_mask[0] = 0;
         sendto(send_sock, &stop_pkt, sizeof(stop_pkt), 0,
                (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
         usleep(100000);
@@ -224,14 +254,10 @@ void signal_handler(int sig) {
     running = 0;
 }
 
-void fill_response_packet(struct YVToYLSPacket* pkt, uint32_t trigger_tact, uint8_t byte7_value) {
+void fill_response_packet(YVToYLSPacket* pkt, uint32_t trigger_tact, uint8_t byte7_value) {
     memset(pkt, 0, sizeof(*pkt));
-    pkt->yls_index = 1;
-    pkt->command = 8;
-    pkt->counter = htonl(trigger_tact);
-    pkt->yps_mask_BKHO_A = 0xFF;
+    pkt->data.yps_mask_BKHO_A = 0xFF;
     ((uint8_t*)pkt)[command_byte_index] = byte7_value;
-    pkt->trigger_number = htonl(trigger_tact);
 }
 
 static inline void log_bytes(FILE* out, uint16_t size, const uint8_t* data) {
@@ -928,7 +954,7 @@ int main(int argc, char* argv[]) {
     }
 
     uint32_t trigger_counter = 0;
-    struct YVToYLSPacket last_response_pkt;
+    YVToYLSPacket last_response_pkt;
     int has_last_pkt = 0;
 
     while (running) {
