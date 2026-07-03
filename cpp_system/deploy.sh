@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.4.0"
+BCVM_DEPLOY_VERSION="1.4.1"
 
 PROJECTS=(
     "bcvm"
@@ -53,6 +53,9 @@ for PROJ in "${PROJECTS[@]}"; do
     fi
 
     VERSION=$(grep -oP '#define YAV_MAIN_VERSION "\K[^"]+' "$SOURCE" 2>/dev/null | tr '.' '-')
+    if [ -z "$VERSION" ]; then
+        VERSION=$(grep -oP '#define ASN_VERSION "\K[^"]+' "$SOURCE" 2>/dev/null | tr '.' '-')
+    fi
     if [ -z "$VERSION" ]; then
         VERSION=$(grep -oP '#define PROGRAM_VERSION "\K[^"]+' "$SOURCE" 2>/dev/null | tr '.' '-')
     fi
