@@ -16,8 +16,18 @@ BINARY="$PROJECT_DIR/$DEST_NAME"
 EXTRA_ARGS="$@"
 
 echo "=== bcvm_deploy.sh v${BCVM_DEPLOY_VERSION} ==="
-echo "=== Сборка $DEST_NAME ==="
-$CC $CFLAGS -o "$BINARY" "$SOURCE"
+
+NEED_BUILD=1
+if [ -f "$BINARY" ] && [ "$BINARY" -nt "$SOURCE" ]; then
+    NEED_BUILD=0
+fi
+
+if [ "$NEED_BUILD" -eq 1 ]; then
+    echo "=== Сборка $DEST_NAME ==="
+    $CC $CFLAGS -o "$BINARY" "$SOURCE"
+else
+    echo "=== Бинарник свежее исходников, сборка пропущена ==="
+fi
 
 if [ ! -f "$BINARY" ]; then
     echo "Ошибка: бинарник не собран: $BINARY"
