@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define PROGRAM_VERSION "1.12.6"
+#define PROGRAM_VERSION "1.12.7"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -233,6 +233,7 @@ static int local_control_port = LOCAL_CONTROL_PORT;
 static int local_trigger_port = LOCAL_TRIGGER_PORT;
 static int local_target_port = LOCAL_TARGET_PORT;
 static int local_ynp_port = REMOTE_TRIGGER_PORT;
+static int remote_target_port = REMOTE_TARGET_PORT;
 static int tftp_sock = -1;
 static uint32_t sent_to_230 = 0;
 static uint32_t received_from_230 = 0;
@@ -857,7 +858,7 @@ int main(int argc, char* argv[]) {
             int val = REMOTE_TARGET_PORT;
             sscanf(argv[++i], "%d", &val);
             if (val > 0 && val <= 65535) {
-                local_target_port = val;
+                remote_target_port = val;
             }
         } else if ((strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--time") == 0) && (i + 1) < argc) {
             int h = 0, m = 0, s = 0;
@@ -1070,12 +1071,12 @@ int main(int argc, char* argv[]) {
 
     fprintf(log_file, "Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n",
             TRIGGER_IP, REMOTE_TRIGGER_PORT, local_trigger_port,
-            local_target_port, TARGET_IP, REMOTE_TARGET_PORT,
+            local_target_port, TARGET_IP, remote_target_port,
             local_control_port);
     if (log_to_console) {
         printf("Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n",
                TRIGGER_IP, REMOTE_TRIGGER_PORT, local_trigger_port,
-               local_target_port, TARGET_IP, REMOTE_TARGET_PORT,
+               local_target_port, TARGET_IP, remote_target_port,
                local_control_port);
     }
 
