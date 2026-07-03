@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define YAV_MAIN_VERSION "1.12.21"
+#define YAV_MAIN_VERSION "1.12.20"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -277,16 +277,6 @@ void signal_handler(int sig) {
         }
     }
     running = 0;
-}
-
-static void fill_response_packet(struct YVToYLSPacket* pkt, uint32_t trigger_tact, uint8_t byte7_value) {
-    memset(pkt, 0, sizeof(*pkt));
-    pkt->yls_index = 1;
-    pkt->command = 8;
-    pkt->counter = htonl(trigger_tact);
-    pkt->yps_mask_BKHO_A = 0xFF;
-    ((uint8_t*)pkt)[command_byte_index] = byte7_value;
-    pkt->trigger_number = htonl(trigger_tact);
 }
 
 static void build_and_send_diag_frame(uint32_t bcvm_tick, uint16_t bcvm_step, int ynp_sock_local, int send_sock_local) {
@@ -1067,11 +1057,6 @@ int main(int argc, char* argv[]) {
     kasu_addr.sin_port = htons(kasu_diag_port);
     inet_pton(AF_INET, kasu_ip, &kasu_addr.sin_addr);
 
-    memset(&target_remote_addr, 0, sizeof(target_remote_addr));
-    target_remote_addr.sin_family = AF_INET;
-    target_remote_addr.sin_port = htons(remote_target_port);
-    inet_pton(AF_INET, target_ip, &target_remote_addr.sin_addr);
-
     signal(SIGINT, signal_handler);
     signal(SIGTERM, signal_handler);
 
@@ -1308,11 +1293,6 @@ int main(int argc, char* argv[]) {
             trigger_counter++;
 
             if (send_enabled) {
-                uint8_t byte7_value = calc_active_byte7();
-                struct YVToYLSPacket led_pkt;
-                fill_response_packet(&led_pkt, trigger_tact, byte7_value);
-                sendto(send_sock, &led_pkt, sizeof(led_pkt), 0,
-                       (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
                 build_and_send_diag_frame(trigger_tact, 0, ynp_sock, send_sock);
             }
         }
