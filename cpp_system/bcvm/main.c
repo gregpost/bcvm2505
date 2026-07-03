@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define YAV_MAIN_VERSION "1.12.12"
+#define YAV_MAIN_VERSION "1.12.13"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -986,6 +986,20 @@ int main(int argc, char* argv[]) {
         fprintf(stderr, "send socket() failed\n");
         close(recv_sock);
         return 1;
+    }
+
+    {
+        struct sockaddr_in send_addr;
+        memset(&send_addr, 0, sizeof(send_addr));
+        send_addr.sin_family = AF_INET;
+        send_addr.sin_port = htons(local_target_port);
+        send_addr.sin_addr.s_addr = INADDR_ANY;
+        if (bind(send_sock, (struct sockaddr*)&send_addr, sizeof(send_addr)) < 0) {
+            fprintf(stderr, "bind() failed on port %d\n", local_target_port);
+            close(recv_sock);
+            close(send_sock);
+            return 1;
+        }
     }
 
     ynp_sock = socket(AF_INET, SOCK_DGRAM, 0);
