@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define PROGRAM_VERSION "1.12.1"
+#define PROGRAM_VERSION "1.12.2"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -23,9 +23,11 @@
 #define LOCAL_TARGET_PORT 200
 #define REMOTE_TARGET_PORT 101
 #define LOCAL_CONTROL_PORT 4000
-#define PAYLOAD_SIZE 152
+#define SIZE_MESSAGE_YV 80
+#define PAYLOAD_SIZE SIZE_MESSAGE_YV
 #define COMMAND_BYTE_INDEX_DEFAULT 7
 #define SIZE_MESSAGE_YLS 8192
+#define USART_BUFFER_SIZE 16
 #define PATTERN_PHASE1_PACKETS_DEFAULT 50
 #define COMMAND_DURATION_MS_DEFAULT 500
 #define BYTE7_PHASE1 0x1F
@@ -43,46 +45,46 @@
 #define OP_ERROR 5
 
 typedef struct __attribute__((packed)) {
-  uint8_t  yps_mask_BKHO_A;
-  uint8_t  yps_mask[12];
-  int16_t  ykp_angel[12][2];
-  int16_t  out_ykp_angel[8];
+  uint8_t  yps_mask_BKHO_A;   // [   6   ] Маска пиросредств для БКХО-А
+  uint8_t  yps_mask[12];      // [  7-18 ] Маски пиросредств для 12 блоков
+  int16_t  ykp_angel[12][2];  // [ 19-82 ] 32 Угла для 12 блоков
+  int16_t  out_ykp_angel[8];  // [ 83-98 ] 8 Углов
 } YVToYLSData;
 
 typedef struct __attribute__((packed)) {
   YVToYLSData data;
-  uint8_t  reserv[PAYLOAD_SIZE - sizeof(YVToYLSData)];
+  uint8_t  reserv[SIZE_MESSAGE_YV - sizeof(YVToYLSData)];        // [ X - 79 ] Резерв
 } YVToYLSPacket;
 
 typedef struct __attribute__((packed)) {
-  uint8_t  health_abonent[30];
-  uint8_t  yps_mask_BKHO_A[3];
-  uint8_t  yps_mask[12][3];
-  int16_t  ykp_angel[12][3][2];
-  int16_t  out_ykp_angel[8];
-  uint8_t  yaz_data[12][3][24];
-  uint8_t  ylk_data[12][16];
-  uint8_t  yvp_data[2][54];
+  uint8_t  health_abonent[30];      // [    -    ] Данные о живых процах
+  uint8_t  yps_mask_BKHO_A[3];      // [   6-8   ] Маска пиросредств для БКХО-А
+  uint8_t  yps_mask[12][3];         // [   9-44  ] Маски пиросредств для 12 блоков
+  int16_t  ykp_angel[12][3][2];     // [  45-236 ] 32 Угла 12 блоков c каждого из 3х процессоров
+  int16_t  out_ykp_angel[8];        // [ 237-252 ] 8 Углов
+  uint8_t  yaz_data[12][3][24];     // [ 253-1116] Данные ЯАЗ
+  uint8_t  ylk_data[12][16];        // [1117-1308] Данные ЯЛК
+  uint8_t  yvp_data[2][54];         // [1309-1416] Данные ЯВП
 } YLSToYVData;
 
 typedef struct __attribute__((packed)) {
   YLSToYVData data;
-  uint8_t  reserv[SIZE_MESSAGE_YLS - sizeof(YLSToYVData)];
+  uint8_t  reserv[SIZE_MESSAGE_YLS - sizeof(YLSToYVData)];    // [ X - 8191 ]
 } YLSToYVPacket;
 
 typedef struct __attribute__((packed)) {
-  uint8_t adress;
-  uint8_t bkd_number;
-  uint8_t command;
-  int16_t ykp_angel_1;
-  int16_t ykp_angel_2;
-  int16_t ykp_angel_3;
-  int16_t ykp_angel_4;
-  uint8_t yaz_data;
-  uint8_t yps_mask1;
-  uint8_t yps_mask2;
-  uint8_t reserv;
-  uint8_t srs;
+  uint8_t adress;                   // [    0    ] адрес ячейки
+  uint8_t bkd_number;               // [    1    ] номер блока БКД
+  uint8_t command;                  // [    2    ] Команда
+  int16_t ykp_angel_1;              // [   3-4   ] 1 угл поворота
+  int16_t ykp_angel_2;              // [   5-6   ] 2 угл поворота
+  int16_t ykp_angel_3;              // [   7-8   ] 3 угл поворота
+  int16_t ykp_angel_4;              // [   9-10  ] 4 угл поворота
+  uint8_t yaz_data;                 // [   11    ] начало преобразования ЯАЗ
+  uint8_t yps_mask1;                // [   12    ] Маска пиросредств 1
+  uint8_t yps_mask2;                // [   13    ] Маска пиросредств 2
+  uint8_t reserv;                   // [   14    ]
+  uint8_t srs;                      // [   15    ] crc8
 } YLSToBKDPacket;
 
 struct Timecode {
