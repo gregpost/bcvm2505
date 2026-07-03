@@ -17,7 +17,7 @@
 #include <string.h>
 #include <stdio.h>
 
-#define ASN_VERSION "1.4"
+#define ASN_VERSION "1.5"
 #define BUFFER_SIZE 100
 #define LOCAL_PORT 200
 #define TARGET_PORT 100
@@ -99,6 +99,8 @@ int main(int argc, char *argv[]) {
     signal(SIGTERM, signal_handler);
 #endif
 
+    printf("192.168.17.%d: %d -> %s: %d\n", local_ip_octet, local_port, target_ip, target_port);
+
     int sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (sock < 0) {
         fprintf(stderr, "socket() failed\n");
@@ -132,8 +134,6 @@ int main(int argc, char *argv[]) {
     inet_pton(AF_INET, target_ip, &target_addr.sin_addr);
     
     uint8_t buffer[BUFFER_SIZE];
-    
-    printf("192.168.17.%d: %d -> %s: %d\n", local_ip_octet, local_port, target_ip, target_port);
     
     while (running) {
         memset(buffer, 0, BUFFER_SIZE);
