@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define YAV_MAIN_VERSION "1.12.10"
+#define YAV_MAIN_VERSION "1.12.11"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -884,13 +884,19 @@ int main(int argc, char* argv[]) {
             if (val >= 0 && val <= 255) {
                 local_ip_octet = val;
             }
-        } else if ((strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--time") == 0) && (i + 1) < argc) {
-            int h = 0, m = 0, s = 0;
-            if (sscanf(argv[++i], "%d:%d:%d", &h, &m, &s) == 3 && h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 60) {
-                pending_target_sec = h * 3600 + m * 60 + s;
-                time_offset_sec = 0;
-                printf("Целевое время %02d:%02d:%02d, ожидание первого пакета для привязки\n", h, m, s);
+        } else if (strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--time") == 0) {
+            if ((i + 1) < argc) {
+                int h = 0, m = 0, s = 0;
+                if (sscanf(argv[++i], "%d:%d:%d", &h, &m, &s) == 3 && h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 60) {
+                    pending_target_sec = h * 3600 + m * 60 + s;
+                    time_offset_sec = 0;
+                    printf("Целевое время %02d:%02d:%02d, ожидание первого пакета для привязки\n", h, m, s);
+                }
             }
+        } else {
+            fprintf(stderr, "Неизвестная опция: %s\n", argv[i]);
+            fclose(log_file);
+            return 1;
         }
     }
 
