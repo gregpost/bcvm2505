@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define PROGRAM_VERSION "1.12.10"
+#define YAV_MAIN_VERSION "1.12.10"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -723,7 +723,7 @@ static uint8_t calc_active_byte7(void) {
 int main(int argc, char* argv[]) {
     int i;
 
-    printf("yav_client v%s\n", PROGRAM_VERSION);
+    printf("yav_client v%s\n", YAV_MAIN_VERSION);
 
     program_start_packet = 0;
     journal_start_packet = 0;
@@ -737,7 +737,7 @@ int main(int argc, char* argv[]) {
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-            printf("yav_client v%s\n\n", PROGRAM_VERSION);
+            printf("yav_client v%s\n\n", YAV_MAIN_VERSION);
             printf("Использование: yav_client [опции]\n\n");
             printf("Опции:\n");
             printf("  -h, --help           Показать эту справку\n");
