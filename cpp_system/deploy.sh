@@ -1,9 +1,9 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.4.1"
+BCVM_DEPLOY_VERSION="1.5.0"
 
-PROJECTS=(
+ALL_PROJECTS=(
     "bcvm"
     "asn"
 )
@@ -15,6 +15,7 @@ CFLAGS="-Wall -Wextra -O2 -static -fno-use-linker-plugin"
 TARGET_HOST="root@192.168.17.246"
 TARGET_PATH="/home"
 RUN_PROJECT="bcvm"
+DEPLOY_PROJECTS=()
 LOCAL_RUN=0
 EXTRA_ARGS=""
 
@@ -22,6 +23,10 @@ while [ $# -gt 0 ]; do
     case "$1" in
         -p|--project)
             RUN_PROJECT="$2"
+            shift 2
+            ;;
+        -d|--deploy)
+            DEPLOY_PROJECTS+=("$2")
             shift 2
             ;;
         -l|--local)
@@ -35,20 +40,22 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+if [ ${#DEPLOY_PROJECTS[@]} -eq 0 ]; then
+    DEPLOY_PROJECTS=("$RUN_PROJECT")
+fi
+
 echo "=== bcvm_deploy.sh v${BCVM_DEPLOY_VERSION} ==="
 
 declare -A BINARIES
 
-for PROJ in "${PROJECTS[@]}"; do
+for PROJ in "${ALL_PROJECTS[@]}"; do
     PROJ_DIR="$SCRIPT_DIR/$PROJ"
     if [ ! -d "$PROJ_DIR" ]; then
-        echo "Пропуск $PROJ: папка не найдена"
         continue
     fi
 
     SOURCE="$PROJ_DIR/main.c"
     if [ ! -f "$SOURCE" ]; then
-        echo "Пропуск $PROJ: main.c не найден"
         continue
     fi
 
@@ -60,7 +67,6 @@ for PROJ in "${PROJECTS[@]}"; do
         VERSION=$(grep -oP '#define PROGRAM_VERSION "\K[^"]+' "$SOURCE" 2>/dev/null | tr '.' '-')
     fi
     if [ -z "$VERSION" ]; then
-        echo "Пропуск $PROJ: версия не найдена"
         continue
     fi
 
@@ -80,7 +86,6 @@ for PROJ in "${PROJECTS[@]}"; do
     fi
 
     if [ ! -f "$BINARY" ]; then
-        echo "Ошибка: бинарник $PROJ не собран: $BINARY"
         continue
     fi
 
@@ -88,7 +93,7 @@ for PROJ in "${PROJECTS[@]}"; do
 done
 
 if [ "$LOCAL_RUN" -eq 1 ]; then
-    for PROJ in "${PROJECTS[@]}"; do
+    for PROJ in "${DEPLOY_PROJECTS[@]}"; do
         if [ "$PROJ" = "$RUN_PROJECT" ] && [ -n "${BINARIES[$PROJ]}" ]; then
             IFS=':' read -r BIN DEST <<< "${BINARIES[$PROJ]}"
             echo "=== Локальный запуск $DEST ==="
@@ -97,7 +102,7 @@ if [ "$LOCAL_RUN" -eq 1 ]; then
     done
 else
     echo "=== Заливка на $TARGET_HOST:$TARGET_PATH ==="
-    for PROJ in "${PROJECTS[@]}"; do
+    for PROJ in "${DEPLOY_PROJECTS[@]}"; do
         if [ -n "${BINARIES[$PROJ]}" ]; then
             IFS=':' read -r BIN DEST <<< "${BINARIES[$PROJ]}"
             echo "  $DEST"
@@ -105,7 +110,7 @@ else
         fi
     done
 
-    for PROJ in "${PROJECTS[@]}"; do
+    for PROJ in "${DEPLOY_PROJECTS[@]}"; do
         if [ "$PROJ" = "$RUN_PROJECT" ] && [ -n "${BINARIES[$PROJ]}" ]; then
             IFS=':' read -r BIN DEST <<< "${BINARIES[$PROJ]}"
             echo "=== Запуск $DEST на удалённом хосте ==="
