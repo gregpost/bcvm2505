@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define PROGRAM_VERSION "1.12.5"
+#define PROGRAM_VERSION "1.12.6"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -752,10 +752,11 @@ int main(int argc, char* argv[]) {
             printf("  -k, --skip <N>       Обрабатывать каждый N-й пакет от 240 хоста (по умолчанию 1)\n");
             printf("  -r, --repeat <N>     Отправлять ответный пакет N раз подряд (по умолчанию 1)\n");
             printf("  -b, --byte <N>       Номер байта для команд (по умолчанию %d)\n", COMMAND_BYTE_INDEX_DEFAULT);
-            printf("  -op, --operator-port <N> Порт команд оператора (по умолчанию %d)\n", LOCAL_CONTROL_PORT);
-            printf("  -tp, --trigger-port <N>  Порт триггера от 240 хоста (по умолчанию %d)\n", LOCAL_TRIGGER_PORT);
-            printf("  -ep, --engine-port <N>   Порт для приёма от 230 хоста (по умолчанию %d)\n", LOCAL_TARGET_PORT);
-            printf("  -yp, --ynp-port <N>      Порт для приёма пакетов ЯНП (по умолчанию %d)\n", REMOTE_TRIGGER_PORT);
+            printf("  -op, --local-operator-port <N> Порт команд оператора (по умолчанию %d)\n", LOCAL_CONTROL_PORT);
+            printf("  -ltrp, --local-trigger-port <N> Порт триггера от 240 хоста (по умолчанию %d)\n", LOCAL_TRIGGER_PORT);
+            printf("  -rtrp, --remote-trigger-port <N> Порт для приёма ЯНП от 240 хоста (по умолчанию %d)\n", REMOTE_TRIGGER_PORT);
+            printf("  -ltap, --local-target-port <N>  Порт для приёма ЯЛС от 230 хоста (по умолчанию %d)\n", LOCAL_TARGET_PORT);
+            printf("  -rtap, --remote-target-port <N> Порт отправки на 230 хост (по умолчанию %d)\n", REMOTE_TARGET_PORT);
             printf("  -t, --time <ЧЧ:ММ:СС>    Задать текущее время и сохранить смещение\n");
             fclose(log_file);
             return 0;
@@ -828,29 +829,35 @@ int main(int argc, char* argv[]) {
             if (val >= 0 && val < PAYLOAD_SIZE) {
                 command_byte_index = val;
             }
-        } else if ((strcmp(argv[i], "-op") == 0 || strcmp(argv[i], "--operator-port") == 0) && (i + 1) < argc) {
+        } else if ((strcmp(argv[i], "-op") == 0 || strcmp(argv[i], "--local-operator-port") == 0) && (i + 1) < argc) {
             int val = LOCAL_CONTROL_PORT;
             sscanf(argv[++i], "%d", &val);
             if (val > 0 && val <= 65535) {
                 local_control_port = val;
             }
-        } else if ((strcmp(argv[i], "-tp") == 0 || strcmp(argv[i], "--trigger-port") == 0) && (i + 1) < argc) {
+        } else if ((strcmp(argv[i], "-ltrp") == 0 || strcmp(argv[i], "--local-trigger-port") == 0) && (i + 1) < argc) {
             int val = LOCAL_TRIGGER_PORT;
             sscanf(argv[++i], "%d", &val);
             if (val > 0 && val <= 65535) {
                 local_trigger_port = val;
             }
-        } else if ((strcmp(argv[i], "-ep") == 0 || strcmp(argv[i], "--engine-port") == 0) && (i + 1) < argc) {
+        } else if ((strcmp(argv[i], "-rtrp") == 0 || strcmp(argv[i], "--remote-trigger-port") == 0) && (i + 1) < argc) {
+            int val = REMOTE_TRIGGER_PORT;
+            sscanf(argv[++i], "%d", &val);
+            if (val > 0 && val <= 65535) {
+                local_ynp_port = val;
+            }
+        } else if ((strcmp(argv[i], "-ltap") == 0 || strcmp(argv[i], "--local-target-port") == 0) && (i + 1) < argc) {
             int val = LOCAL_TARGET_PORT;
             sscanf(argv[++i], "%d", &val);
             if (val > 0 && val <= 65535) {
                 local_target_port = val;
             }
-        } else if ((strcmp(argv[i], "-yp") == 0 || strcmp(argv[i], "--ynp-port") == 0) && (i + 1) < argc) {
-            int val = REMOTE_TRIGGER_PORT;
+        } else if ((strcmp(argv[i], "-rtap") == 0 || strcmp(argv[i], "--remote-target-port") == 0) && (i + 1) < argc) {
+            int val = REMOTE_TARGET_PORT;
             sscanf(argv[++i], "%d", &val);
             if (val > 0 && val <= 65535) {
-                local_ynp_port = val;
+                local_target_port = val;
             }
         } else if ((strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--time") == 0) && (i + 1) < argc) {
             int h = 0, m = 0, s = 0;
