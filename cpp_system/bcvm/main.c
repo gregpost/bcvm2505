@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define PROGRAM_VERSION "1.12.7"
+#define PROGRAM_VERSION "1.12.8"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -1069,16 +1069,12 @@ int main(int argc, char* argv[]) {
         fds[tftp_idx].events = POLLIN;
     }
 
-    fprintf(log_file, "Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n",
-            TRIGGER_IP, REMOTE_TRIGGER_PORT, local_trigger_port,
-            local_target_port, TARGET_IP, remote_target_port,
-            local_control_port);
-    if (log_to_console) {
-        printf("Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n",
-               TRIGGER_IP, REMOTE_TRIGGER_PORT, local_trigger_port,
-               local_target_port, TARGET_IP, remote_target_port,
-               local_control_port);
-    }
+    fprintf(log_file, "%s: %d -> %d\n", TARGET_IP, remote_target_port, local_target_port);
+    fprintf(log_file, "%s: %d -> %d\n", TRIGGER_IP, REMOTE_TRIGGER_PORT, local_trigger_port);
+    fprintf(log_file, "operator: %d\n", local_control_port);
+    printf("%s: %d -> %d\n", TARGET_IP, remote_target_port, local_target_port);
+    printf("%s: %d -> %d\n", TRIGGER_IP, REMOTE_TRIGGER_PORT, local_trigger_port);
+    printf("operator: %d\n", local_control_port);
 
     uint32_t trigger_counter = 0;
     struct YVToYLSPacket last_response_pkt;

@@ -1,6 +1,8 @@
 #!/bin/bash
 set -e
 
+BCVM_DEPLOY_VERSION="1.0.0"
+
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
 CROSS_COMPILE="/mnt/c/Users/root/Desktop/data/YaV/buildroot-main/buildroot/output/host/bin/arm-none-linux-gnueabihf-"
 CC="${CROSS_COMPILE}gcc"
@@ -11,8 +13,9 @@ SOURCE="$PROJECT_DIR/main.c"
 VERSION=$(grep -oP '#define PROGRAM_VERSION "\K[^"]+' "$SOURCE" | tr '.' '-')
 DEST_NAME="yav${VERSION}"
 BINARY="$PROJECT_DIR/$DEST_NAME"
-EXTRA_ARGS="${@}"
+EXTRA_ARGS="$@"
 
+echo "=== bcvm_deploy.sh v${BCVM_DEPLOY_VERSION} ==="
 echo "=== Сборка $DEST_NAME ==="
 $CC $CFLAGS -o "$BINARY" "$SOURCE"
 
