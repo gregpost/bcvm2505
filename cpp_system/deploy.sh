@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.1.0"
+BCVM_DEPLOY_VERSION="1.4.0"
 
 PROJECTS=(
     "bcvm"
@@ -14,9 +14,30 @@ CC="${CROSS_COMPILE}gcc"
 CFLAGS="-Wall -Wextra -O2 -static -fno-use-linker-plugin"
 TARGET_HOST="root@192.168.17.246"
 TARGET_PATH="/home"
-EXTRA_ARGS="$@"
+RUN_PROJECT="bcvm"
+LOCAL_RUN=0
+EXTRA_ARGS=""
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -p|--project)
+            RUN_PROJECT="$2"
+            shift 2
+            ;;
+        -l|--local)
+            LOCAL_RUN=1
+            shift
+            ;;
+        *)
+            EXTRA_ARGS="$EXTRA_ARGS $1"
+            shift
+            ;;
+    esac
+done
 
 echo "=== bcvm_deploy.sh v${BCVM_DEPLOY_VERSION} ==="
+
+declare -A BINARIES
 
 for PROJ in "${PROJECTS[@]}"; do
     PROJ_DIR="$SCRIPT_DIR/$PROJ"
@@ -60,8 +81,34 @@ for PROJ in "${PROJECTS[@]}"; do
         continue
     fi
 
-    echo "=== Копирование $DEST_NAME на $TARGET_HOST:$TARGET_PATH ==="
-    scp "$BINARY" "$TARGET_HOST:$TARGET_PATH/$DEST_NAME"
+    BINARIES["$PROJ"]="$BINARY:$DEST_NAME"
 done
+
+if [ "$LOCAL_RUN" -eq 1 ]; then
+    for PROJ in "${PROJECTS[@]}"; do
+        if [ "$PROJ" = "$RUN_PROJECT" ] && [ -n "${BINARIES[$PROJ]}" ]; then
+            IFS=':' read -r BIN DEST <<< "${BINARIES[$PROJ]}"
+            echo "=== Локальный запуск $DEST ==="
+            "$BIN" $EXTRA_ARGS
+        fi
+    done
+else
+    echo "=== Заливка на $TARGET_HOST:$TARGET_PATH ==="
+    for PROJ in "${PROJECTS[@]}"; do
+        if [ -n "${BINARIES[$PROJ]}" ]; then
+            IFS=':' read -r BIN DEST <<< "${BINARIES[$PROJ]}"
+            echo "  $DEST"
+            scp "$BIN" "$TARGET_HOST:$TARGET_PATH/$DEST"
+        fi
+    done
+
+    for PROJ in "${PROJECTS[@]}"; do
+        if [ "$PROJ" = "$RUN_PROJECT" ] && [ -n "${BINARIES[$PROJ]}" ]; then
+            IFS=':' read -r BIN DEST <<< "${BINARIES[$PROJ]}"
+            echo "=== Запуск $DEST на удалённом хосте ==="
+            ssh -t "$TARGET_HOST" "chmod +x $TARGET_PATH/$DEST && $TARGET_PATH/$DEST $EXTRA_ARGS"
+        fi
+    done
+fi
 
 echo "=== Готово ==="
