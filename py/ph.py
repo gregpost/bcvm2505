@@ -20,7 +20,7 @@ DEFAULT_DIRS = [
     r'C:\Users\root\Desktop\shared\repo\bcvm2505\cpp_system\bcvm',
     r'C:\Users\root\Desktop\shared\repo\bcvm2505\py',
 ]
-ALLOWED_EXTS = {'.c', '.cpp', '.h', '.sh', '.bat', '.ps1', '.json', '.ini', '.py'}
+ALLOWED_EXTS = {'.c', '.cpp', '.h', '.sh', '.bat', '.ps1', '.json', '.sh', '.py'}
 
 
 def parse_replacements(content):
