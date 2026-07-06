@@ -11,7 +11,7 @@ import pyperclip
 from datetime import datetime
 from pynput import keyboard
 
-PROMPT_HELPER_VERSION = '1.0.36'
+PROMPT_HELPER_VERSION = '1.0.37'
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
@@ -85,8 +85,6 @@ def process_replacements(root_dirs, content):
 
     _, all_searched = find_file_with_block(root_dirs, "")
     for i, (old, new) in enumerate(replacements, 1):
-        old = old.rstrip()
-        new = new.rstrip()
 
         matches, searched = find_file_with_block(root_dirs, old)
 
