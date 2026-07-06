@@ -4,7 +4,7 @@
 #include "protocol.h"         // FrameHeader, SegDescriptor, parse_frame
 #include "network.h"          // udp_init, udp_recv
 
-#define PROGRAM_VERSION "1.0.0"
+#define KASU_TEST_VERSION "1.0.0"
 
 int main(void) {
     udp_init();
