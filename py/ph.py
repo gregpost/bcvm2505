@@ -11,7 +11,7 @@ import pyperclip
 from datetime import datetime
 from pynput import keyboard
 
-PROMPT_HELPER_VERSION = '1.0.33'
+PROMPT_HELPER_VERSION = '1.0.34'
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
@@ -19,7 +19,7 @@ DEFAULT_DIRS = [
     r'C:\Users\root\Desktop\shared\repo\bcvm2505\cpp_system',
     r'C:\Users\root\Desktop\shared\repo\bcvm2505\py', 
 ]
-ALLOWED_EXTS = {'.c', '.cpp', '.h', '.sh', '.bat', '.ps1', '.json', '.sh', '.py'}
+ALLOWED_EXTS = {'.c', '.cpp', '.h', '.sh', '.bat', '.ps1', '.json', '.py'}
 
 
 def parse_replacements(content):
@@ -91,6 +91,7 @@ def process_replacements(root_dirs, content):
         if len(matches) == 0:
             searched_list = "\n".join(sorted(set(all_searched)))
             print(f"\n\033[91mЗамена {i}: блок не найден\033[0m")
+            print(f"Искомый блок (repr): {repr(old[:200])}")
             print(f"Проверено файлов: {len(set(all_searched))}")
             for f in sorted(set(all_searched)):
                 print(f"  {f}")
