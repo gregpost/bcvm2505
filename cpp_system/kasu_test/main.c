@@ -7,12 +7,12 @@
 #include "log.h"              // log_info
 #include <time.h>
 
-#define KASU_TEST_VERSION "1.0.5"
+#define KASU_TEST_VERSION "1.0.6"
 
 int main(void) {
     log_info("kasu_test v%s started", KASU_TEST_VERSION);
     udp_init();
-    cmd_tx_init("127.0.0.1", 15001);
+    cmd_tx_init("192.168.17.246", 15001);
     uint8_t buf[2048];
     time_t last = 0;
     uint8_t cmd_seq = 0;

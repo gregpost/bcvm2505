@@ -11,7 +11,7 @@
 #include "kasu_proto.h"       // SegDescriptor
 #include "kasu_log.h"         // KASU_LOG_INFO
 
-#define KASU_CLIENT_VERSION "1.0.3"
+#define KASU_CLIENT_VERSION "1.0.4"
 
 static uint8_t yanp_data[100];
 
@@ -23,7 +23,7 @@ static void fill_yanp(void) {
 
 int main(void) {
     KASU_LOG_INFO("kasu_client_test v%s started", KASU_CLIENT_VERSION);
-    kasu_tx_init("127.0.0.1", 15000);
+    kasu_tx_init("192.168.17.11", 15000);
     kasu_rx_init(15001);
     uint32_t tick = 0;
     time_t last = 0;
