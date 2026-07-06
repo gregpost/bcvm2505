@@ -11,7 +11,7 @@ import pyperclip
 from datetime import datetime
 from pynput import keyboard
 
-PROMPT_HELPER_VERSION = '1.0.29'
+PROMPT_HELPER_VERSION = '1.0.30'
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
@@ -19,7 +19,8 @@ DEFAULT_DIRS = [
     r'C:\Users\root\Desktop\shared\repo\bcvm2505\cpp_system\drivers',
     r'C:\Users\root\Desktop\shared\repo\bcvm2505\cpp_system\bcvm',
     r'C:\Users\root\Desktop\shared\repo\bcvm2505\py',
-    r'C:\Users\root\Desktop\shared\repo\bcvm2505\cpp_system\asn',    
+    r'C:\Users\root\Desktop\shared\repo\bcvm2505\cpp_system\asn',   
+    r'C:\Users\root\Desktop\shared\repo\bcvm2505\cpp_system\kasu_test',   
 ]
 ALLOWED_EXTS = {'.c', '.cpp', '.h', '.sh', '.bat', '.ps1', '.json', '.sh', '.py'}
 
@@ -137,9 +138,27 @@ class App:
         root.geometry("400x200")
         root.resizable(False, False)
 
-        self.label = tk.Label(root, text=f"Prompt Helper v{PROMPT_HELPER_VERSION}\n\nCtrl+Alt+Shift — замена из буфера\nCtrl+Alt+1..9 — вставка из f1..f9",
+        self.label = tk.Label(root, text=f"Prompt Helper v{PROMPT_HELPER_VERSION}",
                               justify=tk.LEFT)
-        self.label.pack(pady=10)
+        self.label.pack(pady=5)
+
+        self.btn_frame = tk.Frame(root)
+        self.btn_frame.pack(pady=5)
+        self.btn_replace = tk.Button(self.btn_frame, text="Замена (Ctrl+Alt+Shift)", command=self.on_replace)
+        self.btn_replace.pack(side=tk.LEFT, padx=2)
+        self.paste_buttons = []
+        for digit in range(1, 10):
+            btn = tk.Button(self.btn_frame, text=f"f{digit}", command=lambda d=digit: self.on_paste(d))
+            btn.pack(side=tk.LEFT, padx=1)
+            self.paste_buttons.append(btn)
+
+        self.btn_paste_v_frame = tk.Frame(root)
+        self.btn_paste_v_frame.pack(pady=5)
+        self.paste_v_buttons = []
+        for digit in range(1, 10):
+            btn = tk.Button(self.btn_paste_v_frame, text=f"V-f{digit}", command=lambda d=digit: self.on_paste_v(d))
+            btn.pack(side=tk.LEFT, padx=1)
+            self.paste_v_buttons.append(btn)
 
         self.status = tk.Label(root, text="Ожидание...", fg="gray")
         self.status.pack(pady=5)
