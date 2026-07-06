@@ -11,22 +11,19 @@ import pyperclip
 from datetime import datetime
 from pynput import keyboard
 
-PROMPT_HELPER_VERSION = '1.0.31'
+PROMPT_HELPER_VERSION = '1.0.32'
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
 DEFAULT_DIRS = [
-    r'C:\Users\root\Desktop\shared\repo\bcvm2505\cpp_system\drivers',
-    r'C:\Users\root\Desktop\shared\repo\bcvm2505\cpp_system\bcvm',
-    r'C:\Users\root\Desktop\shared\repo\bcvm2505\py',
-    r'C:\Users\root\Desktop\shared\repo\bcvm2505\cpp_system\asn',   
-    r'C:\Users\root\Desktop\shared\repo\bcvm2505\cpp_system\kasu_test',   
+    r'C:\Users\root\Desktop\shared\repo\bcvm2505\cpp_system',
+    r'C:\Users\root\Desktop\shared\repo\bcvm2505\py', 
 ]
 ALLOWED_EXTS = {'.c', '.cpp', '.h', '.sh', '.bat', '.ps1', '.json', '.sh', '.py'}
 
 
 def parse_replacements(content):
-    """Извлекает список замен (old, new) и коммит из текста."""
+    """Извлекает список замен (old, ``new) и коммит из текста."""
     pattern = r'<<<ЗАМЕНА_\d+>>> НАЧАЛО\s*Заменить:\s*```\s*(.*?)```\s*На:\s*```\s*(.*?)```\s*<<<ЗАМЕНА_\d+>>> КОНЕЦ'
     replacements = re.findall(pattern, content, re.DOTALL)
     commit_match = re.search(r'(?:fix|feat|chore|refactor|secur|build)\(.+?\):\s*.+', content)
@@ -84,16 +81,19 @@ def process_replacements(root_dirs, content):
     if not replacements:
         return False, "Не найдено блоков для замены", ""
 
+    all_searched = []
     for i, (old, new) in enumerate(replacements, 1):
         old = old.rstrip()
         new = new.rstrip()
 
         matches, searched = find_file_with_block(root_dirs, old)
+        all_searched.extend(searched)
 
         if len(matches) == 0:
             print(f"\n\033[91mЗамена {i}: блок не найден\033[0m")
             print(f"Проверено файлов: {len(searched)}")
-            return False, f"Замена {i}: блок не найден ни в одном файле\nПоиск в: {root_dirs}\nПроверено файлов: {len(searched)}", ""
+            searched_list = "\n".join(sorted(set(all_searched)))
+            return False, f"Замена {i}: блок не найден\nПроверено файлов: {len(set(all_searched))}\n{searched_list}", ""
 
         if len(matches) > 1:
             return False, f"Замена {i}: блок найден в нескольких файлах:\n" + "\n".join(matches), ""
