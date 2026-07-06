@@ -1,12 +1,13 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.7.2"
+BCVM_DEPLOY_VERSION="1.7.3"
 
 ALL_PROJECTS=(
     "bcvm"
     "asn"
     "kasu_test"
+    "kasu_client_test"
 )
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -59,6 +60,9 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
     EXTRA_SOURCES=""
     if [ "$PROJ" = "kasu_test" ]; then
         EXTRA_SOURCES="$PROJ_DIR/protocol.c $PROJ_DIR/network.c $PROJ_DIR/log.c"
+    fi
+    if [ "$PROJ" = "kasu_client_test" ]; then
+        EXTRA_SOURCES="$PROJ_DIR/kasu_tx.c $PROJ_DIR/kasu_rx.c"
     fi
     if [ ! -f "$SOURCE" ]; then
         continue
