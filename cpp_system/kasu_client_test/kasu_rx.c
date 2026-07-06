@@ -1,13 +1,14 @@
 /**
  * kasu_rx.c — разбор командного кадра
  */
-#include "kasu_rx.h"
-#include "kasu_proto.h"       // CmdFrame, MAGIC_CMD
-#include "kasu_log.h"         // KASU_LOG_INFO
+#include <stdio.h>
+#include <unistd.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <fcntl.h>
-#include <unistd.h>
+#include "kasu_rx.h"
+#include "kasu_proto.h"       // CmdFrame, MAGIC_CMD
+#include "kasu_log.h"         // KASU_LOG_INFO
 
 static int sock = -1;
 
