@@ -11,7 +11,7 @@ import pyperclip
 from datetime import datetime
 from pynput import keyboard
 
-PROMPT_HELPER_VERSION = '1.0.35'
+PROMPT_HELPER_VERSION = '1.0.36'
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
@@ -94,9 +94,15 @@ def process_replacements(root_dirs, content):
             searched_list = "\n".join(sorted(set(all_searched)))
             print(f"\n\033[91mЗамена {i}: блок не найден\033[0m")
             print(f"Искомый блок (repr): {repr(old[:200])}")
+            for f in searched:
+                try:
+                    with open(f, 'rb') as ff:
+                        fc = ff.read().replace(b'\r\n', b'\n').decode('utf-8')
+                        if old.replace('\r\n', '\n')[:50] in fc:
+                            print(f"  Найден в (частично): {f}")
+                except:
+                    pass
             print(f"Проверено файлов: {len(set(all_searched))}")
-            for f in sorted(set(all_searched)):
-                print(f"  {f}")
             return False, f"Замена {i}: блок не найден\nПроверено файлов: {len(set(all_searched))}\n{searched_list}", ""
 
         if len(matches) > 1:
