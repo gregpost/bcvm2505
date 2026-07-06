@@ -11,7 +11,7 @@ import pyperclip
 from datetime import datetime
 from pynput import keyboard
 
-PROMPT_HELPER_VERSION = '1.0.30'
+PROMPT_HELPER_VERSION = '1.0.31'
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
@@ -137,6 +137,7 @@ class App:
         root.title("Prompt Helper")
         root.geometry("400x200")
         root.resizable(False, False)
+        root.attributes('-topmost', True)
 
         self.label = tk.Label(root, text=f"Prompt Helper v{PROMPT_HELPER_VERSION}",
                               justify=tk.LEFT)
