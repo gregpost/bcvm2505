@@ -1,11 +1,12 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.7.1"
+BCVM_DEPLOY_VERSION="1.7.2"
 
 ALL_PROJECTS=(
     "bcvm"
     "asn"
+    "cpp_system/kasu_test"
 )
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -55,6 +56,10 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
     fi
 
     SOURCE="$PROJ_DIR/main.c"
+    EXTRA_SOURCES=""
+    if [ "$PROJ" = "cpp_system/kasu_test" ]; then
+        EXTRA_SOURCES="$PROJ_DIR/protocol.c $PROJ_DIR/network.c $PROJ_DIR/log.c"
+    fi
     if [ ! -f "$SOURCE" ]; then
         continue
     fi
@@ -64,7 +69,7 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
         VERSION=$(grep -oP '#define ASN_VERSION "\K[^"]+' "$SOURCE" 2>/dev/null | tr '.' '-')
     fi
     if [ -z "$VERSION" ]; then
-        VERSION=$(grep -oP '#define PROGRAM_VERSION "\K[^"]+' "$SOURCE" 2>/dev/null | tr '.' '-')
+        VERSION=$(grep -oP '#define KASU_TEST_VERSION "\K[^"]+' "$SOURCE" 2>/dev/null | tr '.' '-')
     fi
     if [ -z "$VERSION" ]; then
         continue
@@ -80,7 +85,7 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
 
     if [ "$NEED_BUILD" -eq 1 ]; then
         echo "=== Сборка $PROJ: $DEST_NAME ==="
-        $CC $CFLAGS -o "$BINARY" "$SOURCE"
+        $CC $CFLAGS -o "$BINARY" "$SOURCE" $EXTRA_SOURCES
     else
         echo "=== $PROJ: бинарник свежее исходников, сборка пропущена ==="
     fi
