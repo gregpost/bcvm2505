@@ -6,7 +6,7 @@ BCVM_DEPLOY_VERSION="1.7.2"
 ALL_PROJECTS=(
     "bcvm"
     "asn"
-    "cpp_system/kasu_test"
+    "kasu_test"
 )
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -57,7 +57,7 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
 
     SOURCE="$PROJ_DIR/main.c"
     EXTRA_SOURCES=""
-    if [ "$PROJ" = "cpp_system/kasu_test" ]; then
+    if [ "$PROJ" = "kasu_test" ]; then
         EXTRA_SOURCES="$PROJ_DIR/protocol.c $PROJ_DIR/network.c $PROJ_DIR/log.c"
     fi
     if [ ! -f "$SOURCE" ]; then
