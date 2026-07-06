@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.7.3"
+BCVM_DEPLOY_VERSION="1.7.4"
 
 ALL_PROJECTS=(
     "bcvm"
@@ -74,6 +74,9 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
     fi
     if [ -z "$VERSION" ]; then
         VERSION=$(grep -oP '#define KASU_TEST_VERSION "\K[^"]+' "$SOURCE" 2>/dev/null | tr '.' '-')
+    fi
+    if [ -z "$VERSION" ]; then
+        VERSION=$(grep -oP '#define KASU_CLIENT_VERSION "\K[^"]+' "$SOURCE" 2>/dev/null | tr '.' '-')
     fi
     if [ -z "$VERSION" ]; then
         continue
