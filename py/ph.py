@@ -11,7 +11,7 @@ import pyperclip
 from datetime import datetime
 from pynput import keyboard
 
-PROMPT_HELPER_VERSION = '1.0.34'
+PROMPT_HELPER_VERSION = '1.0.35'
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
@@ -34,10 +34,10 @@ def parse_replacements(content):
 
 
 def find_file_with_block(root_dirs, block):
-    """Ищет файл с блоком — точное совпадение с учётом \r\n."""
+    """Ищет файл с блоком с нормализацией переводов строк."""
     matches = []
     searched = []
-    block_bytes = block.encode('utf-8')
+    block_normalized = block.replace('\r\n', '\n').encode('utf-8')
     for root_dir in root_dirs:
         if not os.path.exists(root_dir):
             continue
@@ -49,7 +49,8 @@ def find_file_with_block(root_dirs, block):
                 searched.append(filepath)
                 try:
                     with open(filepath, 'rb') as f:
-                        if block_bytes in f.read():
+                        content = f.read().replace(b'\r\n', b'\n')
+                        if block_normalized in content:
                             matches.append(filepath)
                 except Exception:
                     continue
@@ -57,17 +58,18 @@ def find_file_with_block(root_dirs, block):
 
 
 def apply_replacement(filepath, old, new):
-    """Заменяет old на new через PS, сохраняя переносы строк."""
+    """Заменяет old на new с нормализацией переводов строк."""
     try:
-        old_bytes = old.encode('utf-8')
-        new_bytes = new.encode('utf-8')
         with open(filepath, 'rb') as f:
             content = f.read()
-        if old_bytes not in content:
+        old_normalized = old.replace('\r\n', '\n').encode('utf-8')
+        new_normalized = new.replace('\r\n', '\n').encode('utf-8')
+        content_normalized = content.replace(b'\r\n', b'\n')
+        if old_normalized not in content_normalized:
             return False
-        content = content.replace(old_bytes, new_bytes, 1)
+        content_normalized = content_normalized.replace(old_normalized, new_normalized, 1)
         with open(filepath, 'wb') as f:
-            f.write(content)
+            f.write(content_normalized)
         print(f"\n\033[92mЗамена выполнена: {filepath}\033[0m\n")
         return True
     except Exception as e:
