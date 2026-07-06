@@ -30,7 +30,7 @@ void kasu_tx_send_diag(uint32_t tick, uint16_t step, uint8_t flags,
     hdr->bcvm_step = step;
     hdr->flags = flags;
     hdr->last_cmd_seq = last_cmd_seq;
-    hdr->seg_count = 0;
+    hdr->seg_count = 1;
     hdr->schema_version = 1;
     hdr->reserved[0] = 0;
     hdr->reserved[1] = 0;
