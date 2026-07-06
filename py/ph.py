@@ -11,7 +11,7 @@ import pyperclip
 from datetime import datetime
 from pynput import keyboard
 
-PROMPT_HELPER_VERSION = '1.0.37'
+PROMPT_HELPER_VERSION = '1.0.38'
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
@@ -142,40 +142,35 @@ class App:
     def __init__(self, root, project_dirs):
         self.root = root
         self.project_dirs = project_dirs
-        root.title("Prompt Helper")
-        root.geometry("400x200")
-        root.resizable(False, False)
+        root.overrideredirect(True)
+        root.geometry("+{}+{}".format(root.winfo_screenwidth() - 160, 5))
         root.attributes('-topmost', True)
+        root.configure(bg='SystemButtonFace')
 
-        self.label = tk.Label(root, text=f"Prompt Helper v{PROMPT_HELPER_VERSION}",
-                              justify=tk.LEFT)
-        self.label.pack(pady=5)
+        self.btn_replace = tk.Button(root, text="Замена\nCtrl+Alt+Shift", command=self.on_replace,
+                                     width=18, height=2)
+        self.btn_replace.pack(padx=3, pady=3)
 
-        self.btn_frame = tk.Frame(root)
-        self.btn_frame.pack(pady=5)
-        self.btn_replace = tk.Button(self.btn_frame, text="Замена (Ctrl+Alt+Shift)", command=self.on_replace)
-        self.btn_replace.pack(side=tk.LEFT, padx=2)
-        self.paste_buttons = []
-        for digit in range(1, 10):
-            btn = tk.Button(self.btn_frame, text=f"f{digit}", command=lambda d=digit: self.on_paste(d))
-            btn.pack(side=tk.LEFT, padx=1)
-            self.paste_buttons.append(btn)
-
-        self.btn_paste_v_frame = tk.Frame(root)
-        self.btn_paste_v_frame.pack(pady=5)
-        self.paste_v_buttons = []
-        for digit in range(1, 10):
-            btn = tk.Button(self.btn_paste_v_frame, text=f"V-f{digit}", command=lambda d=digit: self.on_paste_v(d))
-            btn.pack(side=tk.LEFT, padx=1)
-            self.paste_v_buttons.append(btn)
-
-        self.status = tk.Label(root, text="Ожидание...", fg="gray")
-        self.status.pack(pady=5)
+        self.status = tk.Label(root, text="v" + PROMPT_HELPER_VERSION, fg="gray", bg='SystemButtonFace')
+        self.status.pack()
 
         self.listener = None
         self.start_hotkeys()
 
-        root.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.btn_replace.bind('<Button-3>', lambda e: self.root.destroy())
+        self.root.bind('<Button-1>', self.start_move)
+        self.root.bind('<B1-Motion>', self.on_move)
+
+    def start_move(self, event):
+        self.x = event.x
+        self.y = event.y
+
+    def on_move(self, event):
+        deltax = event.x - self.x
+        deltay = event.y - self.y
+        x = self.root.winfo_x() + deltax
+        y = self.root.winfo_y() + deltay
+        self.root.geometry("+%s+%s" % (x, y))
 
     def _make_paste_handler(self, digit):
         return lambda: self.root.after(0, self.on_paste, digit)
@@ -245,11 +240,7 @@ class App:
         self.on_paste(digit)
 
     def flash_window(self):
-        try:
-            self.root.attributes('-topmost', True)
-            self.root.after(200, lambda: self.root.attributes('-topmost', False))
-        except Exception:
-            pass
+        pass
 
     def on_close(self):
         if self.listener:
