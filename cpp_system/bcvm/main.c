@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define BCVM_VERSION "1.11.8"
+#define BCVM_VERSION "1.11.9"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -1114,51 +1114,16 @@ int main(int argc, char* argv[]) {
 
             trigger_counter++;
 
-            if (send_enabled) {
-                uint8_t byte7_value = 0;
-                if (test_mode) {
-                    byte7_value = test_byte7_toggle ? 1 : 0;
-                } else {
-                    byte7_value = calc_active_byte7();
-                    if (timecode_active && timecode_elapsed_packets >= 0) {
-                        msb_set = 1;
-                    }
-                }
-
-                fill_response_packet(&last_response_pkt, trigger_tact, byte7_value);
-                has_last_pkt = 1;
-                if (debug_full) {
-                    int32_t elapsed = first_timecode_offset_packets + (int32_t)(packet_counter - timecode_start_packet);
-                    printf("[DEBUG-FULL] SEND byte7=0x%02X at packet %u elapsed=%d packets\n",
-                           byte7_value, packet_counter, elapsed);
-                }
-
-                if (freq_interval_us == 0) {
-                    for (int r = 0; r < send_repeat_count; r++) {
-                        sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
-                               (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
-                        sent_to_230++;
-
-                        log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
-                        if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
-                    }
-                }
-            }
-        }
-
-        if (send_enabled && freq_interval_us > 0 && has_last_pkt) {
-            for (int r = 0; r < send_repeat_count; r++) {
-                sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
+            {
+                uint8_t send_buf[PAYLOAD_SIZE];
+                memset(send_buf, 0xA5, PAYLOAD_SIZE);
+                sendto(send_sock, send_buf, PAYLOAD_SIZE, 0,
                        (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
                 sent_to_230++;
-
-                log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
-                if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
             }
-
-            has_last_pkt = 0;
         }
 
+        
         if (fds[1].revents & POLLIN) {
             ssize_t recvd = recvfrom(send_sock, buffer, sizeof(buffer), 0,
                                       (struct sockaddr*)&from_addr, &from_len);
