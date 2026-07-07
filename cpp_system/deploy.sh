@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.7.6"
+BCVM_DEPLOY_VERSION="1.7.7"
 
 ALL_PROJECTS=(
     "bcvm"
@@ -82,6 +82,7 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
         VERSION=$(grep -oP '#define BCVM_VERSION "\K[^"]+' "$SOURCE" 2>/dev/null | tr '.' '-')
     fi
     if [ -z "$VERSION" ]; then
+        echo "=== $PROJ: версия не найдена в $SOURCE, пропуск ==="
         continue
     fi
 
