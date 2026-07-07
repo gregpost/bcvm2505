@@ -50,7 +50,7 @@ struct YVToYLSPacket {
     int16_t  ykp_angel[12][2];
     uint8_t  yaz_data[12];
     uint32_t trigger_number;
-    uint8_t  reserv[1];
+    uint8_t  reserv[69];
 } __attribute__((packed));
 
 struct Timecode {
@@ -1168,7 +1168,13 @@ int main(int argc, char* argv[]) {
                 if (strcmp(from_ip, TARGET_IP) == 0) {
                     received_from_230++;
                 }
-                if (recvd >= 8192) {
+                if (recvd == 1432) {
+                    printf("Принят пакет 1432 байт от %s\n", from_ip);
+                    if (log_file) {
+                        fprintf(log_file, "Принят пакет 1432 байт от %s\n", from_ip);
+                        fflush(log_file);
+                    }
+                } else if (recvd >= 8192) {
                     log_bytes(log_file, 8192, buffer);
                     fputc('\n', log_file);
                     if (log_to_console) {
