@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.7.7"
+BCVM_DEPLOY_VERSION="1.7.9"
 
 ALL_PROJECTS=(
     "bcvm"

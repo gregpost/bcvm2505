@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define PROGRAM_VERSION "1.11.6"
+#define BCVM_VERSION "1.12.0"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -23,7 +23,7 @@
 #define LOCAL_TARGET_PORT 200
 #define REMOTE_TARGET_PORT 101
 #define LOCAL_CONTROL_PORT 4000
-#define PAYLOAD_SIZE 152
+#define PAYLOAD_SIZE 80
 #define COMMAND_BYTE_INDEX_DEFAULT 7
 #define PATTERN_PHASE1_PACKETS_DEFAULT 50
 #define COMMAND_DURATION_MS_DEFAULT 500
@@ -42,15 +42,12 @@
 #define OP_ERROR 5
 
 struct YVToYLSPacket {
-    uint8_t  yls_index;
-    uint8_t  command;
-    uint32_t counter;
     uint8_t  yps_mask_BKHO_A;
     uint8_t  yps_mask[12];
     int16_t  ykp_angel[12][2];
     uint8_t  yaz_data[12];
     uint32_t trigger_number;
-    uint8_t  reserv[69];
+    uint8_t  reserv[5];
 } __attribute__((packed));
 
 struct Timecode {
@@ -185,8 +182,6 @@ void signal_handler(int sig) {
     if (send_sock >= 0) {
         struct YVToYLSPacket stop_pkt;
         memset(&stop_pkt, 0, sizeof(stop_pkt));
-        stop_pkt.yls_index = 1;
-        stop_pkt.command = 8;
         stop_pkt.yps_mask_BKHO_A = 0xFF;
         stop_pkt.yps_mask[0] = 0;
         sendto(send_sock, &stop_pkt, sizeof(stop_pkt), 0,
@@ -226,9 +221,6 @@ void signal_handler(int sig) {
 
 void fill_response_packet(struct YVToYLSPacket* pkt, uint32_t trigger_tact, uint8_t byte7_value) {
     memset(pkt, 0, sizeof(*pkt));
-    pkt->yls_index = 1;
-    pkt->command = 8;
-    pkt->counter = htonl(trigger_tact);
     pkt->yps_mask_BKHO_A = 0xFF;
     ((uint8_t*)pkt)[command_byte_index] = byte7_value;
     pkt->trigger_number = htonl(trigger_tact);
@@ -1408,7 +1400,7 @@ int main(int argc, char* argv[]) {
                                                 } else {
                                                     printf("\033[31mОшибка: не указано время старта (START_UTC_TIME) или задержка (START_DELAY_MS), пакет игнорирован\033[0m\n");
                                                 }
-                                            }
+           ёё                                 }
                                             free(tftp_data);
                                         }
                                     }
