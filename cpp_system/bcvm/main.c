@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define PROGRAM_VERSION "1.11.6"
+#define PROGRAM_VERSION "1.11.7"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -23,7 +23,7 @@
 #define LOCAL_TARGET_PORT 200
 #define REMOTE_TARGET_PORT 101
 #define LOCAL_CONTROL_PORT 4000
-#define PAYLOAD_SIZE 152
+#define PAYLOAD_SIZE 80
 #define COMMAND_BYTE_INDEX_DEFAULT 7
 #define PATTERN_PHASE1_PACKETS_DEFAULT 50
 #define COMMAND_DURATION_MS_DEFAULT 500
@@ -50,7 +50,7 @@ struct YVToYLSPacket {
     int16_t  ykp_angel[12][2];
     uint8_t  yaz_data[12];
     uint32_t trigger_number;
-    uint8_t  reserv[69];
+    uint8_t  reserv[1];
 } __attribute__((packed));
 
 struct Timecode {
