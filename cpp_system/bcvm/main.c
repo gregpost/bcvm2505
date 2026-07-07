@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define BCVM_VERSION "1.11.8"
+#define BCVM_VERSION "1.11.9"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -960,38 +960,6 @@ int main(int argc, char* argv[]) {
             format_time(current_trigger_tact, tbuf, sizeof(tbuf));
             printf("[%s] Ожидание команды\n", tbuf);
             last_idle_print = packet_counter;
-        }
-
-        if (sent_to_230 > 0 && (packet_counter - last_loss_print) >= 100) {
-            uint32_t lost = sent_to_230 - received_from_230;
-            printf("[Потери] отправлено: %u, принято: %u, потеряно: %u (%.1f%%)\n",
-                   sent_to_230, received_from_230, lost,
-                   sent_to_230 > 0 ? (float)lost / sent_to_230 * 100.0f : 0.0f);
-            last_loss_print = packet_counter;
-        }
-
-        if (sent_to_230 > 0 && (packet_counter - last_loss_print) >= 100) {
-            uint32_t lost = sent_to_230 - received_from_230;
-            printf("[Потери] отправлено: %u, принято: %u, потеряно: %u (%.1f%%)\n",
-                   sent_to_230, received_from_230, lost,
-                   sent_to_230 > 0 ? (float)lost / sent_to_230 * 100.0f : 0.0f);
-            last_loss_print = packet_counter;
-        }
-
-        if (sent_to_230 > 0 && (packet_counter - last_loss_print) >= 100) {
-            uint32_t lost = sent_to_230 - received_from_230;
-            printf("[Потери] отправлено: %u, принято: %u, потеряно: %u (%.1f%%)\n",
-                   sent_to_230, received_from_230, lost,
-                   sent_to_230 > 0 ? (float)lost / sent_to_230 * 100.0f : 0.0f);
-            last_loss_print = packet_counter;
-        }
-
-        if (sent_to_230 > 0 && (packet_counter - last_loss_print) >= 100) {
-            uint32_t lost = sent_to_230 - received_from_230;
-            printf("[Потери] отправлено: %u, принято: %u, потеряно: %u (%.1f%%)\n",
-                   sent_to_230, received_from_230, lost,
-                   sent_to_230 > 0 ? (float)lost / sent_to_230 * 100.0f : 0.0f);
-            last_loss_print = packet_counter;
         }
 
         if (sent_to_230 > 0 && (packet_counter - last_loss_print) >= 100) {
