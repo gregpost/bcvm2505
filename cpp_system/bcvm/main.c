@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define BCVM_VERSION "1.12.0"
+#define PROGRAM_VERSION "1.11.6"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -23,8 +23,7 @@
 #define LOCAL_TARGET_PORT 200
 #define REMOTE_TARGET_PORT 101
 #define LOCAL_CONTROL_PORT 4000
-#define PAYLOAD_SIZE 80
-#define RESPONSE_SIZE 1432
+#define PAYLOAD_SIZE 152
 #define COMMAND_BYTE_INDEX_DEFAULT 7
 #define PATTERN_PHASE1_PACKETS_DEFAULT 50
 #define COMMAND_DURATION_MS_DEFAULT 500
@@ -43,20 +42,15 @@
 #define OP_ERROR 5
 
 struct YVToYLSPacket {
+    uint8_t  yls_index;
+    uint8_t  command;
+    uint32_t counter;
     uint8_t  yps_mask_BKHO_A;
     uint8_t  yps_mask[12];
     int16_t  ykp_angel[12][2];
     uint8_t  yaz_data[12];
     uint32_t trigger_number;
-    uint8_t  reserv[5];
-} __attribute__((packed));
-
-struct YLSToYVPacket {
-    uint8_t  health[30];
-    uint8_t  reserv1[4];
-    uint8_t  pyro_mask1;
-    uint8_t  pyro_mask2;
-    uint8_t  reserv2[1396];
+    uint8_t  reserv[69];
 } __attribute__((packed));
 
 struct Timecode {
@@ -191,6 +185,8 @@ void signal_handler(int sig) {
     if (send_sock >= 0) {
         struct YVToYLSPacket stop_pkt;
         memset(&stop_pkt, 0, sizeof(stop_pkt));
+        stop_pkt.yls_index = 1;
+        stop_pkt.command = 8;
         stop_pkt.yps_mask_BKHO_A = 0xFF;
         stop_pkt.yps_mask[0] = 0;
         sendto(send_sock, &stop_pkt, sizeof(stop_pkt), 0,
@@ -230,6 +226,9 @@ void signal_handler(int sig) {
 
 void fill_response_packet(struct YVToYLSPacket* pkt, uint32_t trigger_tact, uint8_t byte7_value) {
     memset(pkt, 0, sizeof(*pkt));
+    pkt->yls_index = 1;
+    pkt->command = 8;
+    pkt->counter = htonl(trigger_tact);
     pkt->yps_mask_BKHO_A = 0xFF;
     ((uint8_t*)pkt)[command_byte_index] = byte7_value;
     pkt->trigger_number = htonl(trigger_tact);
@@ -636,7 +635,7 @@ static uint8_t calc_active_byte7(void) {
 int main(int argc, char* argv[]) {
     int i;
 
-    printf("yav_client v%s\n", BCVM_VERSION);
+    printf("yav_client v%s\n", PROGRAM_VERSION);
 
     program_start_packet = 0;
     journal_start_packet = 0;
@@ -650,7 +649,7 @@ int main(int argc, char* argv[]) {
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-            printf("yav_client v%s\n\n", BCVM_VERSION);
+            printf("yav_client v%s\n\n", PROGRAM_VERSION);
             printf("Использование: yav_client [опции]\n\n");
             printf("Опции:\n");
             printf("  -h, --help           Показать эту справку\n");
@@ -1168,15 +1167,13 @@ int main(int argc, char* argv[]) {
                 inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
                 if (strcmp(from_ip, TARGET_IP) == 0) {
                     received_from_230++;
-                    if (recvd >= RESPONSE_SIZE) {
-                        struct YLSToYVPacket* rsp = (struct YLSToYVPacket*)buffer;
-                        if (debug_mode) {
-                            printf("[DEBUG] 230 health: %u, pyro_mask1=0x%02X, pyro_mask2=0x%02X\n",
-                                   (uint32_t)rsp->health[0], rsp->pyro_mask1, rsp->pyro_mask2);
-                            fprintf(log_file, "[DEBUG] 230 health: %u, pyro_mask1=0x%02X, pyro_mask2=0x%02X\n",
-                                    (uint32_t)rsp->health[0], rsp->pyro_mask1, rsp->pyro_mask2);
-                            fflush(log_file);
-                        }
+                }
+                if (recvd >= 8192) {
+                    log_bytes(log_file, 8192, buffer);
+                    fputc('\n', log_file);
+                    if (log_to_console) {
+                        log_bytes(stdout, 8192, buffer);
+                        fputc('\n', stdout);
                     }
                 }
             }
