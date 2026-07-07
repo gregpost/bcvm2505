@@ -103,85 +103,8 @@ int main(int argc, char* argv[]) {
     fds[1].events = POLLIN;
 
     while (running) {
-        if (scheduled_start && packet_counter >= first_timecode_packet) {
-            send_enabled = 1;
-            scheduled_start = 0;
-            countdown_mode = 0;
-            flight_countdown_mode = 1;
-            last_countdown_print = 0;
-            pattern_phase = 0;
-            pattern_packet_count = 0;
-            timecode_active = 1;
-            timecode_start_packet = packet_counter;
-            timecode_elapsed_packets = first_timecode_offset_packets;
-            current_timecode_index = -1;
-            msb_set = 0;
-            active_timecode_count = 0;
-        }
-
-        if (!send_enabled && !scheduled_start && !countdown_mode && (packet_counter - last_idle_print) >= 100) {
-            char tbuf[16];
-            format_time(current_trigger_tact, tbuf, sizeof(tbuf));
-            printf("[%s] Ожидание команды\n", tbuf);
-            last_idle_print = packet_counter;
-        }
-
-        if (stop_activated && (packet_counter - last_idle_print) >= 100) {
-            char tbuf[16];
-            format_time(current_trigger_tact, tbuf, sizeof(tbuf));
-            printf("[%s] Ожидание команды\n", tbuf);
-            last_idle_print = packet_counter;
-        }
-
-        if (sent_to_230 > 0 && (packet_counter - last_loss_print) >= 100) {
-            uint32_t lost = sent_to_230 - received_from_230;
-            printf("[Потери] отправлено: %u, принято: %u, потеряно: %u (%.1f%%)\n",
-                   sent_to_230, received_from_230, lost,
-                   sent_to_230 > 0 ? (float)lost / sent_to_230 * 100.0f : 0.0f);
-            last_loss_print = packet_counter;
-        }
-
-        if (countdown_mode && (packet_counter - last_countdown_print) >= 100) {
-            print_countdown();
-            last_countdown_print = packet_counter;
-        }
-
-        if (flight_countdown_mode && (packet_counter - last_countdown_print) >= 100) {
-            if (timecode_active && active_timecode_count == 0 && current_timecode_index + 1 >= timecode_count) {
-                flight_countdown_mode = 0;
-            } else {
-                print_flight_countdown();
-            }
-            last_countdown_print = packet_counter;
-        }
-
-        int ret = poll(fds, nfds, 100);
+        int ret = poll(fds, 2, 100);
         if (ret < 0) continue;
-
-        if (timecode_active) {
-            if (debug_mode && (packet_counter - last_debug_print) >= 100) {
-                printf("[DEBUG] elapsed_packets=%d, index=%d", timecode_elapsed_packets, current_timecode_index);
-                if (current_timecode_index >= 0) {
-                    printf(", tc=%s (%d packets)", timecodes[current_timecode_index].name, timecodes[current_timecode_index].offset_ms);
-                }
-                printf("\n");
-                last_debug_print = packet_counter;
-            }
-            if (debug_full) {
-                int tick = packet_counter % 4;
-                if (tick != last_debug_byte7_tick) {
-                    int32_t elapsed = first_timecode_offset_packets + (int32_t)(packet_counter - timecode_start_packet);
-                    printf("[DEBUG-FULL] packet=%u elapsed=%d packets byte7=0x%02X, count=%d",
-                           packet_counter, elapsed,
-                           calc_active_byte7(), active_timecode_count);
-                    for (int ai = 0; ai < active_timecode_count; ai++) {
-                        printf(" | %s:0x%02X:%dpackets", active_timecodes[ai].name, active_timecodes[ai].byte7, active_timecodes[ai].lifetime_packets);
-                    }
-                    printf("\n");
-                    last_debug_byte7_tick = tick;
-                }
-            }
-        }
 
         if (fds[0].revents & POLLIN) {
             ssize_t recvd = recvfrom(recv_sock, buffer, sizeof(buffer), 0,
@@ -193,109 +116,13 @@ int main(int argc, char* argv[]) {
 
             if (strcmp(from_ip, TRIGGER_IP) != 0) continue;
 
-            if (recvd >= 100) {
-                trigger_skip_counter++;
-                if (trigger_skip_counter < (uint32_t)trigger_skip_count) continue;
-                trigger_skip_counter = 0;
-                packet_counter++;
-                log_packet_received();
-            }
+            packet_counter++;
 
-            update_active_timecodes();
-
-            if (timecode_active) {
-                int32_t elapsed = first_timecode_offset_packets + (int32_t)(packet_counter - timecode_start_packet);
-                process_timecodes(elapsed);
-            }
-
-            if (debug_mode && (packet_counter - last_active_debug_print) >= 100) {
-                printf("[DEBUG] === Active timecodes (%d) ===\n", active_timecode_count);
-                for (int ai = 0; ai < active_timecode_count; ai++) {
-                    printf("[DEBUG]   %d: %s byte7=0x%02X lifetime=%d packets\n",
-                           ai, active_timecodes[ai].name, active_timecodes[ai].byte7, active_timecodes[ai].lifetime_packets);
-                }
-                printf("[DEBUG] calc_active_byte7=0x%02X\n", calc_active_byte7());
-                last_active_debug_print = packet_counter;
-            }
-
-            if (test_mode) {
-                test_packet_counter++;
-                if (test_packet_counter % 100 == 0) {
-                    test_byte7_toggle = !test_byte7_toggle;
-                }
-            }
-
-            if (recvd >= 100) {
-                log_bytes(log_file, 100, buffer);
-                if (log_to_console) log_bytes(stdout, 100, buffer);
-            }
-
-            if (recvd < 4) continue;
-
-            uint32_t trigger_tact = (uint32_t)buffer[0] | ((uint32_t)buffer[1] << 8) | ((uint32_t)buffer[2] << 16) | ((uint32_t)buffer[3] << 24);
-            current_trigger_tact = trigger_tact;
-
-            if (prev_trigger_tact > 0 && trigger_tact < prev_trigger_tact && (prev_trigger_tact - trigger_tact) > UINT32_MAX / 2) {
-                overflow_compensation += (int32_t)((uint64_t)UINT32_MAX / 100) + 1;
-                printf("Обнаружено переполнение счётчика пакетов, компенсация: +%d сек\n",
-                       (int32_t)((uint64_t)UINT32_MAX / 100) + 1);
-            }
-            prev_trigger_tact = trigger_tact;
-
-            if (pending_target_sec >= 0) {
-                int64_t abs_sec = (int64_t)(trigger_tact / 100) + overflow_compensation;
-                time_offset_sec = (int32_t)(pending_target_sec - (abs_sec % 86400));
-                pending_target_sec = -1;
-                save_time_offset();
-                printf("Привязка времени установлена: пакет %u, смещение: %d сек\n",
-                       trigger_tact, time_offset_sec);
-            }
-
-            trigger_counter++;
-
-            if (send_enabled) {
-                uint8_t byte7_value = 0;
-                if (test_mode) {
-                    byte7_value = test_byte7_toggle ? 1 : 0;
-                } else {
-                    byte7_value = calc_active_byte7();
-                    if (timecode_active && timecode_elapsed_packets >= 0) {
-                        msb_set = 1;
-                    }
-                }
-
-                fill_response_packet(&last_response_pkt, trigger_tact, byte7_value);
-                has_last_pkt = 1;
-                if (debug_full) {
-                    int32_t elapsed = first_timecode_offset_packets + (int32_t)(packet_counter - timecode_start_packet);
-                    printf("[DEBUG-FULL] SEND byte7=0x%02X at packet %u elapsed=%d packets\n",
-                           byte7_value, packet_counter, elapsed);
-                }
-
-                if (freq_interval_us == 0) {
-                    for (int r = 0; r < send_repeat_count; r++) {
-                        sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
-                               (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
-                        sent_to_230++;
-
-                        log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
-                        if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
-                    }
-                }
-            }
-        }
-
-        if (send_enabled && freq_interval_us > 0 && has_last_pkt) {
-            for (int r = 0; r < send_repeat_count; r++) {
-                sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
-                       (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
-                sent_to_230++;
-
-                log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
-                if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
-            }
-
-            has_last_pkt = 0;
+            uint8_t send_buf[PAYLOAD_SIZE];
+            memset(send_buf, 0xA5, PAYLOAD_SIZE);
+            sendto(send_sock, send_buf, PAYLOAD_SIZE, 0,
+                   (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
+            sent_to_230++;
         }
 
         if (fds[1].revents & POLLIN) {
