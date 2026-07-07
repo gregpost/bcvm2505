@@ -14,7 +14,7 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 
-#define BCVM_VERSION "1.11.9"
+#define BCVM_VERSION "1.11.10"
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -1130,6 +1130,7 @@ int main(int argc, char* argv[]) {
         if (fds[1].revents & POLLIN) {
             ssize_t recvd = recvfrom(send_sock, buffer, sizeof(buffer), 0,
                                       (struct sockaddr*)&from_addr, &from_len);
+            printf("Пакет на 200 порту: recvd=%zd байт\n", recvd);
             if (recvd == 1432) {
                 char from_ip[INET_ADDRSTRLEN];
                 inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
