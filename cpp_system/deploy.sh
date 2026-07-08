@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.7.11"
+BCVM_DEPLOY_VERSION="1.7.12"
 
 ALL_PROJECTS=(
     "bcvm"
@@ -66,7 +66,7 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
         EXTRA_SOURCES="$PROJ_DIR/kasu_tx.c $PROJ_DIR/kasu_rx.c"
     fi
     if [ "$PROJ" = "bcvm2" ]; then
-        EXTRA_SOURCES="$PROJ_DIR/bcvm2_core.c $PROJ_DIR/bcvm2_utils.c"
+        EXTRA_SOURCES="$PROJ_DIR/kasu_protocol.c $PROJ_DIR/yls_packet.c"
     fi
     if [ ! -f "$SOURCE" ]; then
         continue
