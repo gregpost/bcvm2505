@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.7.29"
+BCVM_DEPLOY_VERSION="1.7.31"
 
 ALL_PROJECTS=(
     "bcvm"
@@ -112,13 +112,17 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
         echo "=== Сборка $PROJ: $DEST_NAME ==="
         ERR_OUT=$($CC $CFLAGS -o "$BINARY" "$SOURCE" $EXTRA_SOURCES 2>&1) || {
             UNIQUE_FILES=$(echo "$ERR_OUT" | grep -oP '^\S+\.c:\d+' | sed 's|.*/cpp_system/|cpp_system/|' | cut -d: -f1 | sort -u)
-            echo -e "\033[31m=== Ошибка компиляции $PROJ в файлах: ===\033[0m"
-            echo "$UNIQUE_FILES" | while read -r f; do [ -n "$f" ] && echo -e "\033[31m  $f\033[0m"; done
-            
+            if [ -z "$UNIQUE_FILES" ]; then
+                UNIQUE_FILES=$(echo "$ERR_OUT" | grep -oP '^\S+\.c:\d+' | cut -d: -f1 | sort -u)
+            fi
+            echo -e "\033[31m=== Ошибка компиляции $PROJ ===\033[0m"
+            if [ -n "$UNIQUE_FILES" ]; then
+                echo "$UNIQUE_FILES" | while read -r f; do [ -n "$f" ] && echo -e "\033[31m  $f\033[0m"; done
+            fi
             if [ "$LOG_TO_CONSOLE" -eq 1 ]; then
-                echo -e "\n\033[33m=== Лог ошибки (дублирование в консоль) ===\033[0m"
+                echo -e "\n\033[33m=== Лог ошибки ===\033[0m"
                 echo "$ERR_OUT"
-                echo -e "\033[33m=== Конец лога ошибки ===\033[0m\n"
+                echo -e "\033[33m=== Конец лога ===\033[0m\n"
             fi
             
             echo -e "\033[31m=== Вывод скопирован в буфер обмена ===\033[0m"
@@ -128,18 +132,20 @@ $ERR_OUT
 <<<ЛОГ>>> КОНЕЦ
 
 Ознакомься с исходным кодом:"
-            while IFS= read -r f; do
-                [ -z "$f" ] && continue
-                CLIPBOARD_MSG+="
-<<<$f>>> НАЧАЛО"
-                ABS_PATH="$SCRIPT_DIR/../$f"
-                if [ -f "$ABS_PATH" ]; then
+            if [ -n "$UNIQUE_FILES" ]; then
+                while IFS= read -r f; do
+                    [ -z "$f" ] && continue
                     CLIPBOARD_MSG+="
+<<<$f>>> НАЧАЛО"
+                    ABS_PATH="$SCRIPT_DIR/../$f"
+                    if [ -f "$ABS_PATH" ]; then
+                        CLIPBOARD_MSG+="
 $(cat "$ABS_PATH")"
-                fi
-                CLIPBOARD_MSG+="
+                    fi
+                    CLIPBOARD_MSG+="
 <<<$f>>> КОНЕЦ"
-            done <<< "$UNIQUE_FILES"
+                done <<< "$UNIQUE_FILES"
+            fi
             echo "$CLIPBOARD_MSG" | iconv -f UTF-8 -t UTF-16LE | clip.exe 2>/dev/null || echo "=== Ошибка: вывод не скопирован в буфер (clip.exe не найден) ==="
             exit 1
         }
