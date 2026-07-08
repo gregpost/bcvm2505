@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.7.19"
+BCVM_DEPLOY_VERSION="1.7.20"
 
 ALL_PROJECTS=(
     "bcvm"
@@ -115,7 +115,7 @@ $ERR_OUT
 <<<ИСХОДНЫЙ_КОД>>> НАЧАЛО
 
 <<<ИСХОДНЫЙ_КОД>>> КОНЕЦ"
-            echo "$CLIPBOARD_MSG" | clip.exe 2>/dev/null || echo "=== Ошибка: вывод не скопирован в буфер (clip.exe не найден) ==="
+            echo "$CLIPBOARD_MSG" | iconv -f UTF-8 -t UTF-16LE | clip.exe 2>/dev/null || echo "=== Ошибка: вывод не скопирован в буфер (clip.exe не найден) ==="
             exit 1
         }
         CFLAGS="-Wall -Wextra -O2 -static -fno-use-linker-plugin"
