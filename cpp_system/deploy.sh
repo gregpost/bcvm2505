@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.7.20"
+BCVM_DEPLOY_VERSION="1.7.21"
 
 ALL_PROJECTS=(
     "bcvm"
@@ -47,6 +47,7 @@ if [ ${#RUN_PROJECTS[@]} -eq 0 ] && [ ${#DEPLOY_ONLY[@]} -eq 0 ]; then
     RUN_PROJECTS=("bcvm")
 fi
 
+clear
 echo "=== bcvm_deploy.sh v${BCVM_DEPLOY_VERSION} ==="
 
 declare -A BINARIES
