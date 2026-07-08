@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.7.26"
+BCVM_DEPLOY_VERSION="1.7.27"
 
 ALL_PROJECTS=(
     "bcvm"
@@ -106,9 +106,9 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
     if [ "$NEED_BUILD" -eq 1 ]; then
         echo "=== Сборка $PROJ: $DEST_NAME ==="
         ERR_OUT=$($CC $CFLAGS -o "$BINARY" "$SOURCE" $EXTRA_SOURCES 2>&1) || {
-            ERR_FILES=$(echo "$ERR_OUT" | grep -oP '(?<=^|:)[^\s:]+\.c:\d+' | sed 's|.*/cpp_system/|cpp_system/|' | sort -u)
+            UNIQUE_FILES=$(echo "$ERR_OUT" | grep -oP '^\S+\.c:\d+' | sed 's|.*/cpp_system/|cpp_system/|' | cut -d: -f1 | sort -u)
             echo -e "\033[31m=== Ошибка компиляции $PROJ в файлах: ===\033[0m"
-            echo "$ERR_FILES" | while read -r f; do echo -e "\033[31m  $f\033[0m"; done
+            echo "$UNIQUE_FILES" | while read -r f; do [ -n "$f" ] && echo -e "\033[31m  $f\033[0m"; done
             echo -e "\033[31m=== Вывод скопирован в буфер обмена ===\033[0m"
             CLIPBOARD_MSG="Ошибка компиляции:
 <<<ЛОГ>>> НАЧАЛО
@@ -117,7 +117,6 @@ $ERR_OUT
 
 Ознакомься с исходным кодом:
 <<<ИСХОДНЫЙ_КОД>>> НАЧАЛО"
-            UNIQUE_FILES=$(echo "$ERR_OUT" | grep -oP '^\S+\.c:\d+' | sed 's|.*/cpp_system/|cpp_system/|' | cut -d: -f1 | sort -u)
             while IFS= read -r f; do
                 [ -z "$f" ] && continue
                 CLIPBOARD_MSG+="
