@@ -17,7 +17,7 @@
 // e307b694
 #define YNP_IP_HOST 0xC0A811F0      // 192.168.17.240 // a1b2c3d4
 #define YLS_IP_HOST 0xC0A811E6      // 192.168.17.230 // e5f6g7h8
-#define BCVM2_VERSION "1.11.6.07" // f6a2c518
+#define BCVM2_VERSION "1.11.6.08" // f6a2c518
 #define BUFFER_SIZE 65536 // a9d48732
 #define TRIGGER_IP "192.168.17.240" // b5e0f149
 #define LOCAL_TRIGGER_PORT 100 // c2a79685
@@ -178,6 +178,7 @@ static uint8_t flags = KASU_FLAG_FUSE_ARMED | KASU_FLAG_SELFTEST_OK; // нача
 static uint32_t stat_ynp_rx = 0;            // принято от ЯНП за сек // d3e4f700
 static uint32_t stat_yls_rx = 0;            // принято от ЯЛС за сек // b5c6a800
 static uint32_t stat_yls_tx = 0;            // отправлено на ЯЛС за сек // e7f8d900
+static uint32_t stat_kasu_tx = 0;           // отправлено диагностик КАСУ за сек // f9a0b201
 static uint32_t stat_kasu_cmd_rx = 0;       // команд от КАСУ за сек // c1d2b100
 // e7a8c923
 void signal_handler(int sig) { // f1b2d570
@@ -440,7 +441,7 @@ while (running) { // b1d2f573
 /*---|---|---|*/if (ret == 0) { // e5a6c946
 /*---|---|---|---|*/sendto(kasu_sock, diag_buf, diag_len, 0, // f9b0d319
 /*---|---|---|---|---|*/(struct sockaddr*)&kasu_addr, sizeof(kasu_addr)); // a2c4e782
-/*---|---|---|---|*/stat_yls_tx++;   // счётчик отправок диагностики КАСУ // d5e1a302
+/*---|---|---|---|*/stat_kasu_tx++;   // счётчик отправок диагностики КАСУ // d5e1a302
 /*---|---|---|*/} // c0e2a628
 /*---|*/} // d4f6b091
 /*---|*/} // e8a0c464
@@ -453,7 +454,7 @@ while (running) { // b1d2f573
 /*---|---|---|*/printf("  ЯНП(240): принято %u пакетов/сек\n", stat_ynp_rx); // d4a9b279
 /*---|---|---|*/printf("  ЯЛС(230): принято %u пакетов/сек\n", stat_yls_rx); // e8f1c568
 /*---|---|---|*/printf("  ЯЛС(230): отправлено %u пакетов/сек\n", stat_yls_tx); // a3b6d891
-/*---|---|---|*/printf("  КАСУ: команд принято %u\n", stat_kasu_cmd_rx); // b7f3c190
+/*---|---|---|*/printf("  КАСУ: диагностик отправлено %u, команд принято %u\n", stat_kasu_tx, stat_kasu_cmd_rx); // b7f3c190
 /*---|---|---|*/printf("  Предохранитель: %s\n", fuse_state ? "ВЗВЕДЁН" : "СНЯТ"); // c1d2b102
 /*---|---|---|*/printf("  Флаги: %s%s%s%s%s\n", // d3e4f701
 /*---|---|---|---|*/(flags & KASU_FLAG_FUSE_ARMED) ? "FUSE_ARMED " : "", // b5c6a801
@@ -462,7 +463,7 @@ while (running) { // b1d2f573
 /*---|---|---|---|*/(flags & KASU_FLAG_IRREVERSIBLE) ? "IRREVERSIBLE " : "", // d3e4f702
 /*---|---|---|---|*/(flags & KASU_FLAG_SELFTEST_OK) ? "SELFTEST_OK" : ""); // b5c6a802
 /*---|---|---|*/fflush(stdout); // e8f1c569
-/*---|---|---|*/stat_ynp_rx = 0; stat_yls_rx = 0; stat_yls_tx = 0; stat_kasu_cmd_rx = 0; // сброс // a1b2c903
+/*---|---|---|*/stat_ynp_rx = 0; stat_yls_rx = 0; stat_yls_tx = 0; stat_kasu_tx = 0; stat_kasu_cmd_rx = 0; // сброс // a1b2c903
 /*---|*/} // a3b6d892
 /*---|*/} // b1d2f573
 /*---|*/ // a7c8e200
