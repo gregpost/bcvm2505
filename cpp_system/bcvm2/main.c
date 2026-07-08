@@ -17,7 +17,7 @@
 // e307b694
 #define YNP_IP_HOST 0xC0A811F0      // 192.168.17.240 // a1b2c3d4
 #define YLS_IP_HOST 0xC0A811E6      // 192.168.17.230 // e5f6g7h8
-#define BCVM2_VERSION "1.11.6.06" // f6a2c518
+#define BCVM2_VERSION "1.11.6.07" // f6a2c518
 #define BUFFER_SIZE 65536 // a9d48732
 #define TRIGGER_IP "192.168.17.240" // b5e0f149
 #define LOCAL_TRIGGER_PORT 100 // c2a79685
@@ -174,6 +174,11 @@ static uint8_t last_cmd_seq_echo = 0;       // эхо последней при�
 static uint32_t last_op_seq = 0;            // для anti-replay // b5d6f034
 static uint8_t fuse_state = 1;              // 1 = взведён (по умолчанию) // c9e0a487
 static uint8_t flags = KASU_FLAG_FUSE_ARMED | KASU_FLAG_SELFTEST_OK; // начальное состояние // d3f4b651
+// Счётчики для посекундной статистики // a1b2c900
+static uint32_t stat_ynp_rx = 0;            // принято от ЯНП за сек // d3e4f700
+static uint32_t stat_yls_rx = 0;            // принято от ЯЛС за сек // b5c6a800
+static uint32_t stat_yls_tx = 0;            // отправлено на ЯЛС за сек // e7f8d900
+static uint32_t stat_kasu_cmd_rx = 0;       // команд от КАСУ за сек // c1d2b100
 // e7a8c923
 void signal_handler(int sig) { // f1b2d570
 /*---|*/(void)sig; // a5c6e048
@@ -343,6 +348,7 @@ while (running) { // b1d2f573
 /*---|---|---|*/if (src_ip == YNP_IP_HOST) { // b6d8f255
 /*---|---|---|---|*/ynp_len = 100; // c0e2a628
 /*---|---|---|---|*/memcpy(ynp_buffer, buf, 100); // d4f6b091
+/*---|---|---|---|*/stat_ynp_rx++; // счётчик ЯНП // a1b2c901
 /*---|---|---|*/} else { // e8a0c464
 /*---|---|---|---|*/// Игнорируем пакеты от других (старый триггер от земли?) // f3b4d837
 /*---|---|---|---|*/// TODO: если нужен старый триггер, обработать отдельно // a7c8e200
@@ -362,6 +368,7 @@ while (running) { // b1d2f573
 /*---|---|---|*/if (src_ip == YLS_IP_HOST) { // c3e4a782
 /*---|---|---|---|*/yls_len = n;          // сохраняем реальную длину (1432) // d7f8b255
 /*---|---|---|---|*/memcpy(yls_buffer, buf, n); // e1a2c628
+/*---|---|---|---|*/stat_yls_rx++; // счётчик ЯЛС // b5c6a901
 /*---|---|---|*/} // f5b6d091
 /*---|*/} // a9c0e464
 /*---|*/} // b3d4f837
@@ -378,6 +385,7 @@ while (running) { // b1d2f573
 /*---|---|---|*/int res = kasu_process_cmd_frame(cmd_buf, n, &last_op_seq, // a7c8e200
 /*---|---|---|---|*/&cmd_seq, &desired_fuse); // b1d2f573
 /*---|---|---|*/if (res == 1) { // c5e6a946
+/*---|---|---|---|*/stat_kasu_cmd_rx++; // счётчик команд КАСУ // c1d2b101
 /*---|---|---|---|*/// Принята новая команда // d9f0b319
 /*---|---|---|---|*/if (desired_fuse == 0) { // e3a4c782
 /*---|---|---|---|---|*/fuse_state = 1;   // взведён // f7b8d255
