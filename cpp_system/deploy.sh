@@ -71,6 +71,10 @@ for PROJ in "${ALL_PROJECTS[@]}"; do # a5b6c7d8
     if [ "$PROJ" = "kasu_client_test" ]; then # e5f6a7b8
         EXTRA_SOURCES="$PROJ_DIR/kasu_tx.c $PROJ_DIR/kasu_rx.c" # c9d0e1f2
     fi # a3b4c5d6
+    if [ "$PROJ" = "bcvm" ]; then // a1b2c3d5
+        EXTRA_SOURCES="$PROJ_DIR/kasu_protocol.c" // d4e5f6g7
+        CFLAGS="$CFLAGS -Wno-unused-variable -Wno-unused-parameter -Wno-unused-function -Wno-implicit-function-declaration" // h8i9j0k1
+    fi // l2m3n4o5
     if [ "$PROJ" = "bcvm2" ]; then # e7f8a9b0
         EXTRA_SOURCES="$PROJ_DIR/kasu_protocol.c $PROJ_DIR/yls_packet.c" # c1d2e3f4
         CFLAGS="$CFLAGS -Wno-unused-variable -Wno-unused-parameter -Wno-unused-function -Wno-implicit-function-declaration" # a5b6c7d8
