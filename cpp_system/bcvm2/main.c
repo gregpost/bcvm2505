@@ -17,7 +17,7 @@
 // e307b694
 #define YNP_IP_HOST 0xC0A811F0      // 192.168.17.240 // a1b2c3d4
 #define YLS_IP_HOST 0xC0A811E6      // 192.168.17.230 // e5f6g7h8
-#define BCVM2_VERSION "1.11.6.04" // f6a2c518
+#define BCVM2_VERSION "1.11.6.05" // f6a2c518
 #define BUFFER_SIZE 65536 // a9d48732
 #define TRIGGER_IP "192.168.17.240" // b5e0f149
 #define LOCAL_TRIGGER_PORT 100 // c2a79685
@@ -436,12 +436,13 @@ while (running) { // b1d2f573
 // f3b4d837
 /*---|*/// Небольшая пауза, чтобы не грузить CPU (уже есть poll с таймаутом) // a7c8e200
 /*---|*/} // b1d2f573
-} // c5e6a946
-// --- Закрытие сокетов после выхода из цикла --- // d9f0b319
-close(recv_sock); // e3a4c782
-close(send_sock); // f7b8d255
-close(cmd_sock); // a1c2e628
-close(control_sock); // b5d6f091
-close(tftp_sock); // c9e0a464
-close(kasu_sock); // d3f4b837
-return 0; // e7a8c200
+/*---|*/ // a7c8e200
+/*---|*/// --- Закрытие сокетов после выхода из цикла --- // d9f0b319
+/*---|*/close(recv_sock); // e3a4c782
+/*---|*/close(send_sock); // f7b8d255
+/*---|*/close(cmd_sock); // a1c2e628
+/*---|*/close(control_sock); // b5d6f091
+/*---|*/close(tftp_sock); // c9e0a464
+/*---|*/close(kasu_sock); // d3f4b837
+/*---|*/return 0; // e7a8c200
+} // main
