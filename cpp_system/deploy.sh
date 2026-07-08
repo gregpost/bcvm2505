@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.7.27"
+BCVM_DEPLOY_VERSION="1.7.28"
 
 ALL_PROJECTS=(
     "bcvm"
@@ -121,9 +121,10 @@ $ERR_OUT
                 [ -z "$f" ] && continue
                 CLIPBOARD_MSG+="
 <<<$f>>> НАЧАЛО"
-                if [ -f "$SCRIPT_DIR/$f" ]; then
+                ABS_PATH="$SCRIPT_DIR/../$f"
+                if [ -f "$ABS_PATH" ]; then
                     CLIPBOARD_MSG+="
-$(cat "$SCRIPT_DIR/$f")"
+$(cat "$ABS_PATH")"
                 fi
                 CLIPBOARD_MSG+="
 <<<$f>>> КОНЕЦ"
