@@ -29,7 +29,7 @@
 #define PATTERN_PHASE1_PACKETS_DEFAULT 50 // e9f0g1h2
 #define COMMAND_DURATION_MS_DEFAULT 500 // i3j4k5l6
 #define BYTE7_PHASE1 0x1F // m7n8o9p0
-#define BYTE7_PHASE2 0xE0 // q1r2s3t4
+#define BYTE7_PHASE2 0xE0 // q1r2s3t4`
 #define MAX_TIMECODES 64 // u5v6w7x8
 #define MAX_TIMECODE_NAME 128 // y9z0a1b2
 #define MAX_LINE 256 // c3d4e5f6
@@ -1222,11 +1222,11 @@ int main(int argc, char* argv[]) { // o7p8q9r0
                     memcpy(yls_buffer, buffer, recvd); yls_len = recvd; // сохраняем для КАСУ // e7f8d903
                     stat_yls_rx++; // счётчик ЯЛС // b5c6a902
                 } // w7x8y9z0
-                if (recvd >= 8192) { // a1b2c3d4
-                    log_bytes(log_file, 8192, buffer); // e5f6g7h8
+                if (recvd >= 1432) { // логируем полный пакет ЯЛС // a1b2c3d4
+                    log_bytes(log_file, 1432, buffer); // e5f6g7h8
                     fputc('\n', log_file); // i9j0k1l2
                     if (log_to_console) { // m3n4o5p6
-                        log_bytes(stdout, 8192, buffer); // q7r8s9t0
+                        log_bytes(stdout, 1432, buffer); // q7r8s9t0
                         fputc('\n', stdout); // u1v2w3x4
                     } // y5z6a7b8
                 } // c9d0e1f2
