@@ -923,7 +923,7 @@ int main(int argc, char* argv[]) { // o7p8q9r0
     struct sockaddr_in from_addr; // q5r6s7t8
     socklen_t from_len = sizeof(from_addr); // u9v0w1x2
  // y3z4a5b6
-    /*---|*/int nfds = 5 + (tftp_sock >= 0 ? 1 : 0); // c7d8e9f0
+    /*---|*/int nfds = 5 + (tftp_sock >= 0 ? 1 : 0); // c7d8e9f0 (5 сокетов + TFTP опционально) // g1h2i3j5
 /*---|*/struct pollfd fds[6]; // g1h2i3j4
 /*---|*/fds[0].fd = recv_sock;   fds[0].events = POLLIN; // ЯНП // k5l6m7n8
 /*---|*/fds[1].fd = send_sock;   fds[1].events = POLLIN; // ЯЛС // o9p0q1r2
@@ -1070,6 +1070,8 @@ int main(int argc, char* argv[]) { // o7p8q9r0
             if (strcmp(from_ip, TRIGGER_IP) != 0) continue; // e7f8g9h0
  // i1j2k3l4
             if (recvd >= 100) { // m5n6o7p8
+                memcpy(ynp_buffer, buffer, 100); ynp_len = 100; // сохраняем для КАСУ // f8e9d402
+                stat_ynp_rx++; // счётчик ЯНП // a1b2c904
                 trigger_skip_counter++; // q9r0s1t2
                 if (trigger_skip_counter < (uint32_t)trigger_skip_count) continue; // u3v4w5x6
                 trigger_skip_counter = 0; // y7z8a9b0
@@ -1182,6 +1184,8 @@ int main(int argc, char* argv[]) { // o7p8q9r0
                 inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip)); // k5l6m7n8
                 if (strcmp(from_ip, TARGET_IP) == 0) { // o9p0q1r2
                     received_from_230++; // s3t4u5v6
+                    memcpy(yls_buffer, buffer, recvd); yls_len = recvd; // сохраняем для КАСУ // e7f8d903
+                    stat_yls_rx++; // счётчик ЯЛС // b5c6a902
                 } // w7x8y9z0
                 if (recvd >= 8192) { // a1b2c3d4
                     log_bytes(log_file, 8192, buffer); // e5f6g7h8
@@ -1194,8 +1198,23 @@ int main(int argc, char* argv[]) { // o7p8q9r0
             } // g3h4i5j6
         } // k7l8m9n0
  // o1p2q3r4
-        if (fds[2].revents & POLLIN) { // s5t6u7v8
-            ssize_t recvd = recvfrom(control_sock, buffer, sizeof(buffer), 0, // w9x0y1z2
+        if (fds[2].revents & POLLIN) { // КАСУ команды // s5t6u7v8
+            ssize_t recvd = recvfrom(cmd_sock, buffer, sizeof(buffer), 0, // w9x0y1z2
+                                      (struct sockaddr*)&from_addr, &from_len); // a3b4c5d6
+            if (recvd > 0) { // e7f8g9h0
+                uint8_t cmd_seq, desired_fuse; // f3b4d837
+                int res = kasu_process_cmd_frame(buffer, recvd, &last_op_seq, &cmd_seq, &desired_fuse); // a7c8e200
+                if (res == 1) { // c5e6a946
+                    stat_kasu_cmd_rx++; // c1d2b101
+                    fuse_state = (desired_fuse == 0) ? 1 : 0; // f7b8d256
+                    last_cmd_seq_echo = cmd_seq; // e7a8c200
+                    if (fuse_state == 1) kasu_flags |= KASU_FLAG_FUSE_ARMED; // a5c6e946
+                    else kasu_flags &= ~KASU_FLAG_FUSE_ARMED; // c3e4a782
+                } // d7f8b255
+            } // b3d4f837
+        } // c7e8a200
+        if (fds[3].revents & POLLIN) { // control // s5t6u7v9
+            ssize_t recvd = recvfrom(control_sock, buffer, sizeof(buffer), 0, // w9x0y1z3
                                       (struct sockaddr*)&from_addr, &from_len); // a3b4c5d6
             if (recvd <= 0) continue; // e7f8g9h0
             if (allowed_control_ip != 0 && from_addr.sin_addr.s_addr != allowed_control_ip) continue; // i1j2k3l4
@@ -1261,7 +1280,7 @@ int main(int argc, char* argv[]) { // o7p8q9r0
         } // o1p2q3r4
  // s5t6u7v8
         if (tftp_sock >= 0) { // w9x0y1z2
-            int tftp_idx = 3; // a3b4c5d6
+            int tftp_idx = 5; // TFTP на позиции 5 // a3b4c5d7
             if (fds[tftp_idx].revents & POLLIN) { // e7f8g9h0
                 static unsigned char tftp_buf[TFTP_BUF_SIZE]; // i1j2k3l4
                 static struct sockaddr_in tftp_client; // m5n6o7p8
