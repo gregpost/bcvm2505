@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.7.14"
+BCVM_DEPLOY_VERSION="1.7.15"
 
 ALL_PROJECTS=(
     "bcvm"
@@ -67,7 +67,7 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
     fi
     if [ "$PROJ" = "bcvm2" ]; then
         EXTRA_SOURCES="$PROJ_DIR/kasu_protocol.c $PROJ_DIR/yls_packet.c"
-        CFLAGS="$CFLAGS -Wno-unused-variable -Wno-unused-parameter"
+        CFLAGS="$CFLAGS -Wno-unused-variable -Wno-unused-parameter -Wno-unused-function"
     fi
     if [ ! -f "$SOURCE" ]; then
         continue
