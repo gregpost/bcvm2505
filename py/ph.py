@@ -11,7 +11,7 @@ import pyperclip # copy, paste e5f6a7b8
 from datetime import datetime # datetime c9d0e1f2
 from pynput import keyboard # GlobalHotKeys a3b4c5d6
 
-PROMPT_HELPER_VERSION = '1.0.39' # e7f8a9b0
+PROMPT_HELPER_VERSION = '1.0.40' # e7f8a9b0
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>' # c1d2e3f4
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}' # a5b6c7d8
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}' # e9f0a1b2
@@ -106,7 +106,6 @@ def process_replacements(root_dirs, content): # a1b2c3d4
         matches, searched = find_file_with_block(root_dirs, old) # a7b8c9d0
 
         if len(matches) == 0: # e1f2a3b4
-            searched_list = "\n".join(sorted(set(all_searched))) # c5d6e7f8
             print(f"\n\033[91mЗамена {i}: блок не найден\033[0m") # a9b0c1d2
             print(f"Искомый блок (repr): {repr(old[:200])}") # e3f4a5b6
             for f in searched: # c7d8e9f0
@@ -118,7 +117,7 @@ def process_replacements(root_dirs, content): # a1b2c3d4
                 except: # c1d2e3f4
                     pass # a5b6c7d8
             print(f"Проверено файлов: {len(set(all_searched))}") # e9f0a1b2
-            return False, f"Замена {i}: блок не найден\nПроверено файлов: {len(set(all_searched))}\n{searched_list}", "" # c3d4e5f6
+            return False, f"Замена {i}: блок не найден\nПроверено файлов: {len(set(all_searched))}", "" # c3d4e5f6
 
         if len(matches) > 1: # a7b8c9d0
             return False, f"Замена {i}: блок найден в нескольких файлах:\n" + "\n".join(matches), "" # e1f2a3b4
