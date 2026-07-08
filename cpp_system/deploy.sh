@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.7.24"
+BCVM_DEPLOY_VERSION="1.7.26"
 
 ALL_PROJECTS=(
     "bcvm"
@@ -116,8 +116,20 @@ $ERR_OUT
 <<<ЛОГ>>> КОНЕЦ
 
 Ознакомься с исходным кодом:
-<<<ИСХОДНЫЙ_КОД>>> НАЧАЛО
-
+<<<ИСХОДНЫЙ_КОД>>> НАЧАЛО"
+            UNIQUE_FILES=$(echo "$ERR_OUT" | grep -oP '^\S+\.c:\d+' | sed 's|.*/cpp_system/|cpp_system/|' | cut -d: -f1 | sort -u)
+            while IFS= read -r f; do
+                [ -z "$f" ] && continue
+                CLIPBOARD_MSG+="
+<<<$f>>> НАЧАЛО"
+                if [ -f "$SCRIPT_DIR/$f" ]; then
+                    CLIPBOARD_MSG+="
+$(cat "$SCRIPT_DIR/$f")"
+                fi
+                CLIPBOARD_MSG+="
+<<<$f>>> КОНЕЦ"
+            done <<< "$UNIQUE_FILES"
+            CLIPBOARD_MSG+="
 <<<ИСХОДНЫЙ_КОД>>> КОНЕЦ"
             echo "$CLIPBOARD_MSG" | iconv -f UTF-8 -t UTF-16LE | clip.exe 2>/dev/null || echo "=== Ошибка: вывод не скопирован в буфер (clip.exe не найден) ==="
             exit 1
