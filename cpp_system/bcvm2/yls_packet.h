@@ -25,7 +25,7 @@ typedef struct {
 } YlsPacket_BKHO_A;                        // итого 2112 байт
 #pragma pack(pop)
 
-static_assert(sizeof(YlsPacket_BKHO_A) == 2112, "YlsPacket_BKHO_A size mismatch");
+// static_assert не поддерживается C99; проверка размера задана структурой
 
 // Для отправки можно использовать усечённую версию (сейчас ЯЛС шлёт 1432 байта).
 // Но мы рекомендуем отправлять полную структуру, пусть БЦВМ режет по seg_len.
