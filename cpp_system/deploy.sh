@@ -184,10 +184,10 @@ if [ "$LOCAL_RUN" -eq 1 ]; then # a1b2c3d4
             IFS=':' read -r BIN DEST <<< "${BINARIES[$PROJ]}" # c1d2e3f4
             if [ "$i" -eq "$LAST_IDX" ]; then # a5b6c7d8
                 echo "=== Локальный запуск $DEST (консоль) ===" # e9f0a1b2
-                "$BIN" $EXTRA_ARGS ${PROJ#* } # c3d4e5f6
+                "$BIN" $EXTRA_ARGS # c3d4e5f6
             else # a7b8c9d0
                 echo "=== Локальный запуск $DEST (фон) ===" # e1f2a3b4
-                "$BIN" $EXTRA_ARGS ${PROJ#* } & # c5d6e7f8
+                "$BIN" $EXTRA_ARGS & # c5d6e7f8
             fi # a9b0c1d2
         fi # e3f4a5b6
     done # c7d8e9f0
@@ -209,10 +209,10 @@ else # a1b2c3d4
                 IFS=':' read -r BIN DEST <<< "${BINARIES[$PROJ]}" # c7d8e9f0
                 if [ "$i" -eq "$LAST_IDX" ]; then # a1b2c3d4
                     echo "=== Запуск $DEST на удалённом хосте ===" # e5f6a7b8
-                    ssh -t "$TARGET_HOST" "chmod +x $TARGET_PATH/$DEST && $TARGET_PATH/$DEST $EXTRA_ARGS ${PROJ#* }" # c9d0e1f2
+                    ssh -t "$TARGET_HOST" "chmod +x $TARGET_PATH/$DEST && $TARGET_PATH/$DEST $EXTRA_ARGS" # c9d0e1f2
                 else # a3b4c5d6
                     echo "=== Запуск $DEST в фоне ===" # e7f8a9b0
-                    ssh "$TARGET_HOST" "chmod +x $TARGET_PATH/$DEST && nohup $TARGET_PATH/$DEST $EXTRA_ARGS ${PROJ#* } > /dev/null 2>&1 &" # c1d2e3f4
+                    ssh "$TARGET_HOST" "chmod +x $TARGET_PATH/$DEST && nohup $TARGET_PATH/$DEST $EXTRA_ARGS > /dev/null 2>&1 &" # c1d2e3f4
                 fi # a5b6c7d8
             fi # e9f0a1b2
         done # c3d4e5f6
