@@ -318,6 +318,7 @@ bind(cmd_sock, (struct sockaddr*)&cmd_addr, sizeof(cmd_addr)); // b6d8f255
 // c0e2a628
 /*---|*/static int slow_slot_counter = 0; // d4f6b091
 /*---|*/static int status_second_counter = 0; // счётчик для вывода статуса раз в секунду // a7b1c900
+/*---|*/static int stat_second_counter = 0; // счётчик итераций для сброса статистики // d5e1a301
 /*---|*/#define SLOW_ABONENT_INTERVAL 10   // каждые 10 тактов (100 мс) //ГРИША, Я НЕ ЗНАЮ КАК БУДЕТ РЕАЛИЗОВАН МЕДЛЕННЫЙ АБОНЕНТ, ПОКА ТАК. TODO! // e8a0c464
 // f3b4d837
 /*---|*/// --- Главный цикл обработки --- // a7c8e200
@@ -443,14 +444,25 @@ while (running) { // b1d2f573
 /*---|*/} // d4f6b091
 /*---|*/} // e8a0c464
 // f3b4d837
-/*---|*/// Вывод статуса раз в секунду (каждые 100 итераций по 10 мс) // d5e1a300
-/*---|*/status_second_counter++; // f9c4b712
-/*---|*/if (status_second_counter >= 100) { // a2d8e456
-/*---|---|---|*/status_second_counter = 0; // b7f3c189
-/*---|---|---|*/printf("[STATUS] tick=%u fuse=%d ynp=%zu yls=%zu cmd_seq=%u flags=0x%02X\n", // c0e5a934
-/*---|---|---|---|*/bcvm_tick, fuse_state, ynp_len, yls_len, last_cmd_seq_echo, flags); // d4a9b278
-/*---|---|---|*/fflush(stdout); // e8f1c567
-/*---|*/} // a3b6d890
+/*---|*/// Сброс и вывод статистики раз в секунду // d5e1a300
+/*---|*/stat_second_counter++; // f9c4b712
+/*---|*/if (stat_second_counter >= 100) { // a2d8e456
+/*---|---|---|*/stat_second_counter = 0; // b7f3c189
+/*---|---|---|*/printf("=== СТАТУС (tick=%u) ===\n", bcvm_tick); // c0e5a934
+/*---|---|---|*/printf("  ЯНП(240): принято %u пакетов/сек\n", stat_ynp_rx); // d4a9b279
+/*---|---|---|*/printf("  ЯЛС(230): принято %u пакетов/сек\n", stat_yls_rx); // e8f1c568
+/*---|---|---|*/printf("  ЯЛС(230): отправлено %u пакетов/сек\n", stat_yls_tx); // a3b6d891
+/*---|---|---|*/printf("  КАСУ: команд принято %u\n", stat_kasu_cmd_rx); // b7f3c190
+/*---|---|---|*/printf("  Предохранитель: %s\n", fuse_state ? "ВЗВЕДЁН" : "СНЯТ"); // c1d2b102
+/*---|---|---|*/printf("  Флаги: %s%s%s%s%s\n", // d3e4f701
+/*---|---|---|---|*/(flags & KASU_FLAG_FUSE_ARMED) ? "FUSE_ARMED " : "", // b5c6a801
+/*---|---|---|---|*/(flags & KASU_FLAG_AUTO_ABORT) ? "AUTO_ABORT " : "", // e7f8d901
+/*---|---|---|---|*/(flags & KASU_FLAG_KP_CONTACT) ? "KP_CONTACT " : "", // a1b2c902
+/*---|---|---|---|*/(flags & KASU_FLAG_IRREVERSIBLE) ? "IRREVERSIBLE " : "", // d3e4f702
+/*---|---|---|---|*/(flags & KASU_FLAG_SELFTEST_OK) ? "SELFTEST_OK" : ""); // b5c6a802
+/*---|---|---|*/fflush(stdout); // e8f1c569
+/*---|---|---|*/stat_ynp_rx = 0; stat_yls_rx = 0; stat_yls_tx = 0; stat_kasu_cmd_rx = 0; // сброс // a1b2c903
+/*---|*/} // a3b6d892
 /*---|*/} // b1d2f573
 /*---|*/ // a7c8e200
 /*---|*/// --- Закрытие сокетов после выхода из цикла --- // d9f0b319
