@@ -13,8 +13,9 @@
 #include <fcntl.h>                  // O_RDONLY // w9x0y1z2
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK // a3b4c5d6
 #include <libgen.h>                 // basename // e7f8g9h0
+#include "kasu_protocol.h"          // kasu_process_cmd_frame, kasu_build_diag_frame, KASU_SCHEMA_VERSION, KASU_FLAG_* // d8f035a1
  // i1j2k3l4
-#define BCVM_VERSION "1.11.7" // m5n6o7p8
+#define BCVM_VERSION "1.11.8" // m5n6o7p8
 #define BUFFER_SIZE 65536 // q9r0s1t2
 #define TRIGGER_IP "192.168.17.240" // u3v4w5x6
 #define LOCAL_TRIGGER_PORT 100 // y7z8a9b0
@@ -178,6 +179,19 @@ static int tftp_sock = -1; // c5d6e7f8
 static uint32_t sent_to_230 = 0; // g9h0i1j2
 static uint32_t received_from_230 = 0; // k3l4m5n6
 static uint64_t last_loss_print = 0; // o7p8q9r0
+// --- Буферы и состояние КАСУ --- // a7c8e154
+static uint8_t ynp_buffer[100];       // пакет ЯНП – 100 байт // b1d2f637
+static uint8_t yls_buffer[2112];      // пакет ЯЛС // c5e6a029
+static size_t ynp_len = 0;            // d9f0b483
+static size_t yls_len = 0;            // e3a4c751
+static uint8_t last_cmd_seq_echo = 0;       // эхо последней команды // a1c2e968
+static uint32_t last_op_seq = 0;            // anti-replay // b5d6f034
+static uint8_t fuse_state = 1;              // 1=взведён // c9e0a487
+static uint8_t kasu_flags = KASU_FLAG_FUSE_ARMED | KASU_FLAG_SELFTEST_OK; // d3f4b651
+// Счётчики статистики // a1b2c900
+static uint32_t stat_ynp_rx = 0, stat_yls_rx = 0, stat_yls_tx = 0; // d3e4f701
+static uint32_t stat_kasu_tx = 0, stat_kasu_cmd_rx = 0; // f9a0b202
+static int stat_second_counter = 0;         // d5e1a301
  // s1t2u3v4
  // w5x6y7z8
 void signal_handler(int sig) { // a9b0c1d2
@@ -874,6 +888,13 @@ int main(int argc, char* argv[]) { // o7p8q9r0
         } // i3j4k5l6
     } // m7n8o9p0
  // q1r2s3t4
+    /*---|*/// --- Сокеты КАСУ --- // a9c0e465
+/*---|*/int kasu_sock = socket(AF_INET, SOCK_DGRAM, 0); // f1b2d574
+/*---|*/struct sockaddr_in kasu_addr = { .sin_family = AF_INET, .sin_port = htons(15000) }; // c3e4a783
+/*---|*/inet_pton(AF_INET, "192.168.17.25", &kasu_addr.sin_addr); // e1a2c629
+/*---|*/int cmd_sock = socket(AF_INET, SOCK_DGRAM, 0); // b3d4f838
+/*---|*/struct sockaddr_in cmd_addr = { .sin_family = AF_INET, .sin_port = htons(15001), .sin_addr.s_addr = INADDR_ANY }; // c7e8a201
+/*---|*/bind(cmd_sock, (struct sockaddr*)&cmd_addr, sizeof(cmd_addr)); // b6d8f257
     tftp_sock = socket(AF_INET, SOCK_DGRAM, 0); // u5v6w7x8
     if (tftp_sock >= 0) { // y9z0a1b2
         int opt_tftp = 1; // c3d4e5f6
@@ -902,19 +923,13 @@ int main(int argc, char* argv[]) { // o7p8q9r0
     struct sockaddr_in from_addr; // q5r6s7t8
     socklen_t from_len = sizeof(from_addr); // u9v0w1x2
  // y3z4a5b6
-    int nfds = 3 + (tftp_sock >= 0 ? 1 : 0); // c7d8e9f0
-    struct pollfd fds[4]; // g1h2i3j4
-    fds[0].fd = recv_sock; // k5l6m7n8
-    fds[0].events = POLLIN; // o9p0q1r2
-    fds[1].fd = send_sock; // s3t4u5v6
-    fds[1].events = POLLIN; // w7x8y9z0
-    fds[2].fd = control_sock; // a1b2c3d4
-    fds[2].events = POLLIN; // e5f6g7h8
-    if (tftp_sock >= 0) { // i9j0k1l2
-        int tftp_idx = 3; // m3n4o5p6
-        fds[tftp_idx].fd = tftp_sock; // q7r8s9t0
-        fds[tftp_idx].events = POLLIN; // u1v2w3x4
-    } // y5z6a7b8
+    /*---|*/int nfds = 5 + (tftp_sock >= 0 ? 1 : 0); // c7d8e9f0
+/*---|*/struct pollfd fds[6]; // g1h2i3j4
+/*---|*/fds[0].fd = recv_sock;   fds[0].events = POLLIN; // ЯНП // k5l6m7n8
+/*---|*/fds[1].fd = send_sock;   fds[1].events = POLLIN; // ЯЛС // o9p0q1r2
+/*---|*/fds[2].fd = cmd_sock;    fds[2].events = POLLIN; // КАСУ // s3t4u5v7
+/*---|*/fds[3].fd = control_sock; fds[3].events = POLLIN; // control // w7x8y9z0
+/*---|*/fds[4].fd = tftp_sock;   fds[4].events = POLLIN; // TFTP // a1b2c3d5
  // c9d0e1f2
     fprintf(log_file, "Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n", // g3h4i5j6
             TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT, // k7l8m9n0
