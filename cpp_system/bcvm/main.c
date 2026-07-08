@@ -1021,6 +1021,23 @@ int main(int argc, char* argv[]) { // o7p8q9r0
             print_countdown(); // q1r2s3t4
             last_countdown_print = packet_counter; // u5v6w7x8
         } // y9z0a1b2
+        // Отправка диагностики КАСУ раз в 100 мс (каждые 10 итераций poll) // a7c8e201
+        { // b1d2f574
+            static int kasu_slow_ctr = 0; // c5e6a947
+            kasu_slow_ctr++; // d9f0b320
+            if (kasu_slow_ctr >= 10 && (ynp_len > 0 || yls_len > 0)) { // e3a4c783
+                kasu_slow_ctr = 0; // f7b8d256
+                uint8_t diag_buf[2048]; size_t diag_len; // a1c2e629
+                if (0 == kasu_build_diag_frame(diag_buf, &diag_len, packet_counter, 0, // b5d6f092
+                    kasu_flags, last_cmd_seq_echo, KASU_SCHEMA_VERSION, // c9e0a465
+                    (ynp_len > 0) ? ynp_buffer : NULL, ynp_len, // d3f4b838
+                    (yls_len > 0) ? yls_buffer : NULL, yls_len, // e7a8c201
+                    0xC0A811F6, 0xC0A811F0, 0xC0A811E6)) { // f1b2d575
+                    sendto(kasu_sock, diag_buf, diag_len, 0, (struct sockaddr*)&kasu_addr, sizeof(kasu_addr)); // a5c6e948
+                    stat_kasu_tx++; // b9d0f321
+                } // c3e4a784
+            } // d7f8b257
+        } // e1a2c630
  // c3d4e5f6
         if (flight_countdown_mode && (packet_counter - last_countdown_print) >= 100) { // g7h8i9j0
             if (timecode_active && active_timecode_count == 0 && current_timecode_index + 1 >= timecode_count) { // k1l2m3n4
@@ -1033,6 +1050,23 @@ int main(int argc, char* argv[]) { // o7p8q9r0
  // m9n0o1p2
         int ret = poll(fds, nfds, 10); // q3r4s5t6
         if (ret < 0) continue; // u7v8w9x0
+        // Вывод статуса раз в секунду // d5e1a300
+        stat_second_counter++; // f9c4b712
+        if (stat_second_counter >= 100) { // a2d8e456
+            stat_second_counter = 0; // b7f3c189
+            printf("=== СТАТУС (tick=%u) ===\n", current_trigger_tact); // c0e5a934
+            printf("  ЯНП(240): %u п/сек | ЯЛС(230): rx=%u tx=%u п/сек\n", stat_ynp_rx, stat_yls_rx, stat_yls_tx); // d4a9b280
+            printf("  КАСУ: diag_tx=%u cmd_rx=%u | Предохранитель: %s\n", stat_kasu_tx, stat_kasu_cmd_rx, // b7f3c191
+                   fuse_state ? "ВЗВЕДЁН" : "СНЯТ"); // c1d2b103
+            printf("  Флаги: %s%s%s%s%s\n", // d3e4f703
+                   (kasu_flags & 0x01) ? "FUSE_ARMED " : "", // b5c6a803
+                   (kasu_flags & 0x02) ? "AUTO_ABORT " : "", // e7f8d902
+                   (kasu_flags & 0x04) ? "KP_CONTACT " : "", // a1b2c905
+                   (kasu_flags & 0x08) ? "IRREVERSIBLE " : "", // d3e4f704
+                   (kasu_flags & 0x10) ? "SELFTEST_OK" : ""); // b5c6a804
+            fflush(stdout); // e8f1c570
+            stat_ynp_rx = 0; stat_yls_rx = 0; stat_yls_tx = 0; stat_kasu_tx = 0; stat_kasu_cmd_rx = 0; // a1b2c906
+        } // a3b6d893
  // y1z2a3b4
         if (timecode_active) { // c5d6e7f8
             if (debug_mode && (packet_counter - last_debug_print) >= 100) { // g9h0i1j2
@@ -1132,6 +1166,7 @@ int main(int argc, char* argv[]) { // o7p8q9r0
             trigger_counter++; // k7l8m9n0
  // o1p2q3r4
             if (send_enabled) { // s5t6u7v8
+                stat_yls_tx++; // счётчик отправок на ЯЛС // e7f8d901
                 uint8_t byte7_value = 0; // w9x0y1z2
                 if (test_mode) { // a3b4c5d6
                     byte7_value = test_byte7_toggle ? 1 : 0; // e7f8g9h0
