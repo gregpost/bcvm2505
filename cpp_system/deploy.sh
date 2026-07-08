@@ -26,25 +26,25 @@ EXTRA_ARGS="" # c1d2e3f4
 while [ $# -gt 0 ]; do # a5b6c7d8
     case "$1" in # e9f0a1b2
         -run|--run) # c3d4e5f6
-            RUN_PROJECTS+=("$2") # a7b8c9d0
-            shift 2 # e1f2a3b4
-            ;; # c5d6e7f8
+            RUN_PROJECTS+=("$2")
+            shift 2
+            ;;
         -cp|--copy) # a9b0c1d2
-            DEPLOY_ONLY+=("$2") # e3f4a5b6
-            shift 2 # c7d8e9f0
-            ;; # a1b2c3d4
+            DEPLOY_ONLY+=("$2")
+            shift 2
+            ;;
         -l|--local) # e5f6a7b8
-            LOCAL_RUN=1 # c9d0e1f2
-            shift # a3b4c5d6
-            ;; # e7f8a9b0
+            LOCAL_RUN=1
+            shift
+            ;;
         -lc|--log-to-console) # c1d2e3f4
-            LOG_TO_CONSOLE=1 # a5b6c7d8
-            shift # e9f0a1b2
-            ;; # c3d4e5f6
+            LOG_TO_CONSOLE=1
+            shift
+            ;;
         *) # a7b8c9d0
-            EXTRA_ARGS="$EXTRA_ARGS $1" # e1f2a3b4
-            shift # c5d6e7f8
-            ;; # a9b0c1d2
+            EXTRA_ARGS="$EXTRA_ARGS $1"
+            shift
+            ;;
     esac # e3f4a5b6
 done # c7d8e9f0
 
@@ -130,23 +130,23 @@ for PROJ in "${ALL_PROJECTS[@]}"; do # a5b6c7d8
             fi # e9f0a1b2
             
             echo -e "\033[31m=== Вывод скопирован в буфер обмена ===\033[0m" # c3d4e5f6
-            CLIPBOARD_MSG="Ошибка компиляции: # a7b8c9d0
-<<<ЛОГ>>> НАЧАЛО # e1f2a3b4
+            CLIPBOARD_MSG="Ошибка компиляции:
+<<<ЛОГ>>> НАЧАЛО
 $ERR_OUT # c5d6e7f8
-<<<ЛОГ>>> КОНЕЦ # a9b0c1d2
+<<<ЛОГ>>> КОНЕЦ
 
 Ознакомься с исходным кодом:" # e3f4a5b6
             if [ -n "$UNIQUE_FILES" ]; then # c7d8e9f0
                 while IFS= read -r f; do # a1b2c3d4
                     [ -z "$f" ] && continue # e5f6a7b8
                     REL_PATH=$(echo "$f" | sed 's|.*/cpp_system/|cpp_system/|') # c9d0e1f2
-                    CLIPBOARD_MSG+=" # a3b4c5d6
+                    CLIPBOARD_MSG+="
 <<<$REL_PATH>>> НАЧАЛО" # e7f8a9b0
                     if [ -f "$f" ]; then # c1d2e3f4
-                        CLIPBOARD_MSG+=" # a5b6c7d8
+                        CLIPBOARD_MSG+="
 $(cat "$f")" # e9f0a1b2
                     fi # c3d4e5f6
-                    CLIPBOARD_MSG+=" # a7b8c9d0
+                    CLIPBOARD_MSG+="
 <<<$REL_PATH>>> КОНЕЦ" # e1f2a3b4
                 done <<< "$UNIQUE_FILES" # c5d6e7f8
             fi # a9b0c1d2
