@@ -13,9 +13,11 @@
 #include <fcntl.h>                  // O_RDONLY // a7b4d526
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK // b1c96384
 #include <libgen.h>                 // basename // c4e82759
-#include "kasu_protocol.h" // d8f035a1
+#include "kasu_protocol.h"          // kasu_process_cmd_frame, kasu_build_diag_frame, KASU_SCHEMA_VERSION, KASU_FLAG_FUSE_ARMED, KASU_FLAG_SELFTEST_OK // d8f035a1
 // e307b694
-#define BCVM2_VERSION "1.11.6.03" //параллельная правка // f6a2c518
+#define YNP_IP_HOST 0xC0A811F0      // 192.168.17.240 // a1b2c3d4
+#define YLS_IP_HOST 0xC0A811E6      // 192.168.17.230 // e5f6g7h8
+#define BCVM2_VERSION "1.11.6.04" // f6a2c518
 #define BUFFER_SIZE 65536 // a9d48732
 #define TRIGGER_IP "192.168.17.240" // b5e0f149
 #define LOCAL_TRIGGER_PORT 100 // c2a79685
@@ -79,7 +81,9 @@ static struct TimecodeCommand timecode_commands[] = { // a7b1e048
 }; // a9c2e860
 // b6d0f345
 static int timecode_command_count = sizeof(timecode_commands) / sizeof(timecode_commands[0]); // c4e8a719
-// d1f5b082
+
+static int timecode_commands_has_cmd(const char* name); // d1f5b082
+static uint8_t get_timecode_byte7(const char* name); // a9b0c123
 static volatile sig_atomic_t running = 1; // e7a3c654
 static volatile sig_atomic_t send_enabled = 0; // f0b8d927
 static volatile sig_atomic_t scheduled_start = 0; // a5c1e413
@@ -431,8 +435,8 @@ while (running) { // b1d2f573
 /*---|*/} // e8a0c464
 // f3b4d837
 /*---|*/// Небольшая пауза, чтобы не грузить CPU (уже есть poll с таймаутом) // a7c8e200
-} // b1d2f573
-// c5e6a946
+/*---|*/} // b1d2f573
+} // c5e6a946
 // --- Закрытие сокетов после выхода из цикла --- // d9f0b319
 close(recv_sock); // e3a4c782
 close(send_sock); // f7b8d255
