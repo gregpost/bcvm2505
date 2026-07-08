@@ -20,6 +20,7 @@ TARGET_PATH="/home"
 RUN_PROJECTS=()
 DEPLOY_ONLY=()
 LOCAL_RUN=0
+LOG_TO_CONSOLE=0
 EXTRA_ARGS=""
 
 while [ $# -gt 0 ]; do
@@ -34,6 +35,10 @@ while [ $# -gt 0 ]; do
             ;;
         -l|--local)
             LOCAL_RUN=1
+            shift
+            ;;
+        -lc|--log-to-console)
+            LOG_TO_CONSOLE=1
             shift
             ;;
         *)
@@ -109,6 +114,13 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
             UNIQUE_FILES=$(echo "$ERR_OUT" | grep -oP '^\S+\.c:\d+' | sed 's|.*/cpp_system/|cpp_system/|' | cut -d: -f1 | sort -u)
             echo -e "\033[31m=== Ошибка компиляции $PROJ в файлах: ===\033[0m"
             echo "$UNIQUE_FILES" | while read -r f; do [ -n "$f" ] && echo -e "\033[31m  $f\033[0m"; done
+            
+            if [ "$LOG_TO_CONSOLE" -eq 1 ]; then
+                echo -e "\n\033[33m=== Лог ошибки (дублирование в консоль) ===\033[0m"
+                echo "$ERR_OUT"
+                echo -e "\033[33m=== Конец лога ошибки ===\033[0m\n"
+            fi
+            
             echo -e "\033[31m=== Вывод скопирован в буфер обмена ===\033[0m"
             CLIPBOARD_MSG="Ошибка компиляции:
 <<<ЛОГ>>> НАЧАЛО
