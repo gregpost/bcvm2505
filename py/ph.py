@@ -167,6 +167,8 @@ class App:
         self.btn_replace = tk.Button(root, text="Замена\nCtrl+Alt+Shift", command=self.on_replace,
                                      width=18, height=2)
         self.btn_replace.pack(padx=3, pady=3)
+        # Сохраняем исходный цвет кнопки
+        self.btn_original_color = self.btn_replace.cget("bg")
 
         self.status = tk.Label(root, text="v" + PROMPT_HELPER_VERSION, fg="gray", bg='SystemButtonFace')
         self.status.pack()
@@ -209,7 +211,8 @@ class App:
         content = pyperclip.paste()
         if not content.strip():
             self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] Ошибка: буфер обмена пуст", fg="red")
-            self.flash_window()
+            print(f"[{datetime.now().strftime('%H:%M:%S')}] Ошибка: буфер обмена пуст")
+            self.flash_button()
             return
         success, msg, commit_msg = process_replacements(self.project_dirs, content)
         if success:
@@ -219,14 +222,16 @@ class App:
             self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", fg="green")
         else:
             self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", fg="red")
-            self.flash_window()
+            print(f"[{datetime.now().strftime('%H:%M:%S')}] Ошибка: {msg}")
+            self.flash_button()
 
     def on_paste(self, digit):
         list_file = f"f{digit}"
         content, error = paste_files(list_file)
         if error:
             self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] {error}", fg="red")
-            self.flash_window()
+            print(f"[{datetime.now().strftime('%H:%M:%S')}] Ошибка: {error}")
+            self.flash_button()
             return
         pyperclip.copy(content)
         self.root.clipboard_clear()
@@ -256,6 +261,20 @@ class App:
     def on_paste_v(self, digit):
         self.on_paste(digit)
 
+    def flash_button(self):
+        """Мигает кнопкой три раза красным цветом"""
+        def flash(count):
+            if count <= 0:
+                self.btn_replace.config(bg=self.btn_original_color)
+                return
+            if count % 2 == 1:
+                self.btn_replace.config(bg="red")
+            else:
+                self.btn_replace.config(bg=self.btn_original_color)
+            self.root.after(200, flash, count - 1)
+        
+        flash(6)  # 6 переключений = 3 мигания
+
     def flash_window(self):
         pass
 
@@ -274,12 +293,12 @@ def main():
     project_dirs = args.dir if args.dir else DEFAULT_DIRS
     for d in project_dirs:
         if not os.path.exists(d):
-            mb.showerror("Ошибка", f"Папка {d} не найдена")
+            print(f"Ошибка: Папка {d} не найдена")
             sys.exit(1)
 
     if args.input_file:
         if not os.path.exists(args.input_file):
-            mb.showerror("Ошибка", f"Файл {args.input_file} не найден")
+            print(f"Ошибка: Файл {args.input_file} не найден")
             sys.exit(1)
 
         with open(args.input_file, 'r', encoding='utf-8') as f:
@@ -290,9 +309,9 @@ def main():
             if commit_msg:
                 pyperclip.copy(commit_msg)
                 print(f"\n\033[92mКоммит в буфер: {commit_msg}\033[0m\n")
-            mb.showinfo("Готово", msg)
+            print(f"Готово: {msg}")
         else:
-            mb.showerror("Ошибка", msg)
+            print(f"Ошибка: {msg}")
             sys.exit(1)
 
     print(f"\nPrompt Helper v{PROMPT_HELPER_VERSION}\n")
