@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.7.18"
+BCVM_DEPLOY_VERSION="1.7.19"
 
 ALL_PROJECTS=(
     "bcvm"
@@ -105,7 +105,7 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
     if [ "$NEED_BUILD" -eq 1 ]; then
         echo "=== Сборка $PROJ: $DEST_NAME ==="
         ERR_OUT=$($CC $CFLAGS -o "$BINARY" "$SOURCE" $EXTRA_SOURCES 2>&1) || {
-            echo "$ERR_OUT"
+            echo -e "\033[31m=== Ошибка компиляции $PROJ, вывод скопирован в буфер обмена ===\033[0m"
             CLIPBOARD_MSG="Ошибка компиляции:
 <<<ЛОГ>>> НАЧАЛО
 $ERR_OUT
