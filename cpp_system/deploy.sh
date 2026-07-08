@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.7.16"
+BCVM_DEPLOY_VERSION="1.7.18"
 
 ALL_PROJECTS=(
     "bcvm"
@@ -104,7 +104,20 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
 
     if [ "$NEED_BUILD" -eq 1 ]; then
         echo "=== Сборка $PROJ: $DEST_NAME ==="
-        $CC $CFLAGS -o "$BINARY" "$SOURCE" $EXTRA_SOURCES
+        ERR_OUT=$($CC $CFLAGS -o "$BINARY" "$SOURCE" $EXTRA_SOURCES 2>&1) || {
+            echo "$ERR_OUT"
+            CLIPBOARD_MSG="Ошибка компиляции:
+<<<ЛОГ>>> НАЧАЛО
+$ERR_OUT
+<<<ЛОГ>>> КОНЕЦ
+
+Ознакомься с исходным кодом:
+<<<ИСХОДНЫЙ_КОД>>> НАЧАЛО
+
+<<<ИСХОДНЫЙ_КОД>>> КОНЕЦ"
+            echo "$CLIPBOARD_MSG" | clip.exe 2>/dev/null || echo "=== Ошибка: вывод не скопирован в буфер (clip.exe не найден) ==="
+            exit 1
+        }
         CFLAGS="-Wall -Wextra -O2 -static -fno-use-linker-plugin"
     else
         echo "=== $PROJ: бинарник свежее исходников, сборка пропущена ==="
