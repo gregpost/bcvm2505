@@ -1,10 +1,11 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.7.9"
+BCVM_DEPLOY_VERSION="1.7.10"
 
 ALL_PROJECTS=(
     "bcvm"
+    "bcvm2"
     "asn"
     "kasu_test"
     "kasu_client_test"
@@ -44,7 +45,7 @@ done
 
 if [ ${#RUN_PROJECTS[@]} -eq 0 ] && [ ${#DEPLOY_ONLY[@]} -eq 0 ]; then
     RUN_PROJECTS=("bcvm")
-fi
+fi``
 
 echo "=== bcvm_deploy.sh v${BCVM_DEPLOY_VERSION} ==="
 
@@ -64,6 +65,9 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
     if [ "$PROJ" = "kasu_client_test" ]; then
         EXTRA_SOURCES="$PROJ_DIR/kasu_tx.c $PROJ_DIR/kasu_rx.c"
     fi
+    if [ "$PROJ" = "bcvm2" ]; then
+        EXTRA_SOURCES="$PROJ_DIR/bcvm2_core.c $PROJ_DIR/bcvm2_utils.c"
+    fi
     if [ ! -f "$SOURCE" ]; then
         continue
     fi
@@ -80,6 +84,9 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
     fi
     if [ -z "$VERSION" ]; then
         VERSION=$(grep -oP '#define BCVM_VERSION "\K[^"]+' "$SOURCE" 2>/dev/null | tr '.' '-')
+    fi
+    if [ -z "$VERSION" ]; then
+        VERSION=$(grep -oP '#define BCVM2_VERSION "\K[^"]+' "$SOURCE" 2>/dev/null | tr '.' '-')
     fi
     if [ -z "$VERSION" ]; then
         echo "=== $PROJ: версия не найдена в $SOURCE, пропуск ==="
