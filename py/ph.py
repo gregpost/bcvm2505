@@ -11,7 +11,7 @@ import pyperclip
 from datetime import datetime
 from pynput import keyboard
 
-PROMPT_HELPER_VERSION = '1.0.38'
+PROMPT_HELPER_VERSION = '1.0.39'
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>'
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}'
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}'
@@ -23,9 +23,24 @@ ALLOWED_EXTS = {'.c', '.cpp', '.h', '.sh', '.bat', '.ps1', '.json', '.py'}
 
 
 def parse_replacements(content):
-    """Извлекает список замен (old, ``new) и коммит из текста."""
-    pattern = r'<<<ЗАМЕНА_\d+>>> НАЧАЛО\s*Заменить:\s*```\s*(.*?)```\s*На:\s*```\s*(.*?)```\s*<<<ЗАМЕНА_\d+>>> КОНЕЦ'
-    replacements = re.findall(pattern, content, re.DOTALL)
+    """Извлекает список замен (old, new, comment) и коммит из текста."""
+    pattern = (
+        r'<<<ЗАМЕНА_\d+>>> НАЧАЛО\s*'
+        r'Заменить:\s*```\s*(.*?)```\s*'
+        r'На:\s*```\s*(.*?)```\s*'
+        r'(.*?)'  # Захватываем комментарий (может быть многострочным)
+        r'<<<ЗАМЕНА_\d+>>> КОНЕЦ'
+    )
+    raw_matches = re.findall(pattern, content, re.DOTALL)
+    
+    # Очищаем: старый код, новый код, и комментарий (убираем пустые строки по краям)
+    replacements = []
+    for old, new, comment in raw_matches:
+        old_clean = old.strip('\r\n')
+        new_clean = new.strip('\r\n')
+        comment_clean = comment.strip()
+        replacements.append((old_clean, new_clean, comment_clean))
+    
     commit_match = re.search(r'(?:fix|feat|chore|refactor|secur|build)\(.+?\):\s*.+', content)
     commit_msg = commit_match.group(0).strip() if commit_match else ''
     if not commit_msg:
@@ -84,7 +99,9 @@ def process_replacements(root_dirs, content):
         return False, "Не найдено блоков для замены", ""
 
     _, all_searched = find_file_with_block(root_dirs, "")
-    for i, (old, new) in enumerate(replacements, 1):
+    for i, (old, new, comment) in enumerate(replacements, 1):
+        if comment:
+            print(f"\n\033[94mЗамена {i}: {comment}\033[0m")
 
         matches, searched = find_file_with_block(root_dirs, old)
 
@@ -286,4 +303,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-
