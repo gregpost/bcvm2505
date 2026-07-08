@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.7.10"
+BCVM_DEPLOY_VERSION="1.7.11"
 
 ALL_PROJECTS=(
     "bcvm"
@@ -45,7 +45,7 @@ done
 
 if [ ${#RUN_PROJECTS[@]} -eq 0 ] && [ ${#DEPLOY_ONLY[@]} -eq 0 ]; then
     RUN_PROJECTS=("bcvm")
-fi``
+fi
 
 echo "=== bcvm_deploy.sh v${BCVM_DEPLOY_VERSION} ==="
 
