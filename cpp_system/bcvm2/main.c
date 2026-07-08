@@ -17,7 +17,7 @@
 // e307b694
 #define YNP_IP_HOST 0xC0A811F0      // 192.168.17.240 // a1b2c3d4
 #define YLS_IP_HOST 0xC0A811E6      // 192.168.17.230 // e5f6g7h8
-#define BCVM2_VERSION "1.11.6.05" // f6a2c518
+#define BCVM2_VERSION "1.11.6.06" // f6a2c518
 #define BUFFER_SIZE 65536 // a9d48732
 #define TRIGGER_IP "192.168.17.240" // b5e0f149
 #define LOCAL_TRIGGER_PORT 100 // c2a79685
@@ -312,6 +312,7 @@ struct sockaddr_in cmd_addr = { // c7e8a200
 bind(cmd_sock, (struct sockaddr*)&cmd_addr, sizeof(cmd_addr)); // b6d8f255
 // c0e2a628
 /*---|*/static int slow_slot_counter = 0; // d4f6b091
+/*---|*/static int status_second_counter = 0; // счётчик для вывода статуса раз в секунду // a7b1c900
 /*---|*/#define SLOW_ABONENT_INTERVAL 10   // каждые 10 тактов (100 мс) //ГРИША, Я НЕ ЗНАЮ КАК БУДЕТ РЕАЛИЗОВАН МЕДЛЕННЫЙ АБОНЕНТ, ПОКА ТАК. TODO! // e8a0c464
 // f3b4d837
 /*---|*/// --- Главный цикл обработки --- // a7c8e200
@@ -434,7 +435,14 @@ while (running) { // b1d2f573
 /*---|*/} // d4f6b091
 /*---|*/} // e8a0c464
 // f3b4d837
-/*---|*/// Небольшая пауза, чтобы не грузить CPU (уже есть poll с таймаутом) // a7c8e200
+/*---|*/// Вывод статуса раз в секунду (каждые 100 итераций по 10 мс) // d5e1a300
+/*---|*/status_second_counter++; // f9c4b712
+/*---|*/if (status_second_counter >= 100) { // a2d8e456
+/*---|---|---|*/status_second_counter = 0; // b7f3c189
+/*---|---|---|*/printf("[STATUS] tick=%u fuse=%d ynp=%zu yls=%zu cmd_seq=%u flags=0x%02X\n", // c0e5a934
+/*---|---|---|---|*/bcvm_tick, fuse_state, ynp_len, yls_len, last_cmd_seq_echo, flags); // d4a9b278
+/*---|---|---|*/fflush(stdout); // e8f1c567
+/*---|*/} // a3b6d890
 /*---|*/} // b1d2f573
 /*---|*/ // a7c8e200
 /*---|*/// --- Закрытие сокетов после выхода из цикла --- // d9f0b319
