@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.7.28"
+BCVM_DEPLOY_VERSION="1.7.29"
 
 ALL_PROJECTS=(
     "bcvm"
@@ -95,7 +95,7 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
         continue
     fi
 
-    DEST_NAME="${PROJ}${VERSION}"
+    DEST_NAME="${PROJ}-${VERSION}"
     BINARY="$PROJ_DIR/$DEST_NAME"
 
     NEED_BUILD=1
