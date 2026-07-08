@@ -115,8 +115,7 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
 $ERR_OUT
 <<<ЛОГ>>> КОНЕЦ
 
-Ознакомься с исходным кодом:
-<<<ИСХОДНЫЙ_КОД>>> НАЧАЛО"
+Ознакомься с исходным кодом:"
             while IFS= read -r f; do
                 [ -z "$f" ] && continue
                 CLIPBOARD_MSG+="
@@ -129,8 +128,6 @@ $(cat "$ABS_PATH")"
                 CLIPBOARD_MSG+="
 <<<$f>>> КОНЕЦ"
             done <<< "$UNIQUE_FILES"
-            CLIPBOARD_MSG+="
-<<<ИСХОДНЫЙ_КОД>>> КОНЕЦ"
             echo "$CLIPBOARD_MSG" | iconv -f UTF-8 -t UTF-16LE | clip.exe 2>/dev/null || echo "=== Ошибка: вывод не скопирован в буфер (clip.exe не найден) ==="
             exit 1
         }
