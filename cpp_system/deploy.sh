@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.7.31"
+BCVM_DEPLOY_VERSION="1.7.32"
 
 ALL_PROJECTS=(
     "bcvm"
@@ -111,9 +111,9 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
     if [ "$NEED_BUILD" -eq 1 ]; then
         echo "=== Сборка $PROJ: $DEST_NAME ==="
         ERR_OUT=$($CC $CFLAGS -o "$BINARY" "$SOURCE" $EXTRA_SOURCES 2>&1) || {
-            UNIQUE_FILES=$(echo "$ERR_OUT" | grep -oP '^\S+\.c:\d+' | sed 's|.*/cpp_system/|cpp_system/|' | cut -d: -f1 | sort -u)
+            UNIQUE_FILES=$(echo "$ERR_OUT" | grep -oP '^/[^:]+\.\w+:\d+' | cut -d: -f1 | sort -u)
             if [ -z "$UNIQUE_FILES" ]; then
-                UNIQUE_FILES=$(echo "$ERR_OUT" | grep -oP '^\S+\.c:\d+' | cut -d: -f1 | sort -u)
+                UNIQUE_FILES=$(echo "$ERR_OUT" | grep -oP '^\./[^:]+\.\w+:\d+' | cut -d: -f1 | sort -u)
             fi
             echo -e "\033[31m=== Ошибка компиляции $PROJ ===\033[0m"
             if [ -n "$UNIQUE_FILES" ]; then
@@ -121,7 +121,7 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
             fi
             if [ "$LOG_TO_CONSOLE" -eq 1 ]; then
                 echo -e "\n\033[33m=== Лог ошибки ===\033[0m"
-                echo "$ERR_OUT"
+                echo "$ERR_OUT" | head -n 50
                 echo -e "\033[33m=== Конец лога ===\033[0m\n"
             fi
             
@@ -135,15 +135,15 @@ $ERR_OUT
             if [ -n "$UNIQUE_FILES" ]; then
                 while IFS= read -r f; do
                     [ -z "$f" ] && continue
+                    REL_PATH=$(echo "$f" | sed 's|.*/cpp_system/|cpp_system/|')
                     CLIPBOARD_MSG+="
-<<<$f>>> НАЧАЛО"
-                    ABS_PATH="$SCRIPT_DIR/../$f"
-                    if [ -f "$ABS_PATH" ]; then
+<<<$REL_PATH>>> НАЧАЛО"
+                    if [ -f "$f" ]; then
                         CLIPBOARD_MSG+="
-$(cat "$ABS_PATH")"
+$(cat "$f")"
                     fi
                     CLIPBOARD_MSG+="
-<<<$f>>> КОНЕЦ"
+<<<$REL_PATH>>> КОНЕЦ"
                 done <<< "$UNIQUE_FILES"
             fi
             echo "$CLIPBOARD_MSG" | iconv -f UTF-8 -t UTF-16LE | clip.exe 2>/dev/null || echo "=== Ошибка: вывод не скопирован в буфер (clip.exe не найден) ==="
