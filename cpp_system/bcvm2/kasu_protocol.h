@@ -1,6 +1,3 @@
-Вот файл с хэшами строк и комментариями с правильными отступами:
-
-```c
 #ifndef KASU_PROTOCOL_H // a1b2c3d4
 #define KASU_PROTOCOL_H // e5f6a7b8
 
@@ -132,4 +129,3 @@ static inline uint8_t kasu_set_flag(uint8_t flags, uint8_t bit) { // c1d2e3f4
 } // e9f0a1b2
 
 #endif // KASU_PROTOCOL_H // c3d4e5f6
-```
