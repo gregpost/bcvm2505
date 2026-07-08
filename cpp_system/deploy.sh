@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BCVM_DEPLOY_VERSION="1.7.23"
+BCVM_DEPLOY_VERSION="1.7.24"
 
 ALL_PROJECTS=(
     "bcvm"
@@ -106,8 +106,9 @@ for PROJ in "${ALL_PROJECTS[@]}"; do
     if [ "$NEED_BUILD" -eq 1 ]; then
         echo "=== Сборка $PROJ: $DEST_NAME ==="
         ERR_OUT=$($CC $CFLAGS -o "$BINARY" "$SOURCE" $EXTRA_SOURCES 2>&1) || {
-            ERR_FILES=$(echo "$ERR_OUT" | grep -oP '(?<=^|:)[^\s:]+\.c:\d+' | sed 's|.*/cpp_system/|cpp_system/|' | sort -u | tr '\n' ' ')
-            echo -e "\033[31m=== Ошибка компиляции $PROJ в файлах: $ERR_FILES ===\033[0m"
+            ERR_FILES=$(echo "$ERR_OUT" | grep -oP '(?<=^|:)[^\s:]+\.c:\d+' | sed 's|.*/cpp_system/|cpp_system/|' | sort -u)
+            echo -e "\033[31m=== Ошибка компиляции $PROJ в файлах: ===\033[0m"
+            echo "$ERR_FILES" | while read -r f; do echo -e "\033[31m  $f\033[0m"; done
             echo -e "\033[31m=== Вывод скопирован в буфер обмена ===\033[0m"
             CLIPBOARD_MSG="Ошибка компиляции:
 <<<ЛОГ>>> НАЧАЛО
