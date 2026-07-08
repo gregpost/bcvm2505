@@ -891,7 +891,7 @@ int main(int argc, char* argv[]) { // o7p8q9r0
     /*---|*/// --- Сокеты КАСУ --- // a9c0e465
 /*---|*/int kasu_sock = socket(AF_INET, SOCK_DGRAM, 0); // f1b2d574
 /*---|*/struct sockaddr_in kasu_addr = { .sin_family = AF_INET, .sin_port = htons(15000) }; // c3e4a783
-/*---|*/inet_pton(AF_INET, "192.168.17.25", &kasu_addr.sin_addr); // e1a2c629
+/*---|*/inet_pton(AF_INET, "192.168.17.12", &kasu_addr.sin_addr); // e1a2c629
 /*---|*/int cmd_sock = socket(AF_INET, SOCK_DGRAM, 0); // b3d4f838
 /*---|*/struct sockaddr_in cmd_addr = { .sin_family = AF_INET, .sin_port = htons(15001), .sin_addr.s_addr = INADDR_ANY }; // c7e8a201
 /*---|*/bind(cmd_sock, (struct sockaddr*)&cmd_addr, sizeof(cmd_addr)); // b6d8f257
@@ -1237,8 +1237,10 @@ int main(int argc, char* argv[]) { // o7p8q9r0
             ssize_t recvd = recvfrom(cmd_sock, buffer, sizeof(buffer), 0, // w9x0y1z2
                                       (struct sockaddr*)&from_addr, &from_len); // a3b4c5d6
             if (recvd > 0) { // e7f8g9h0
+                printf("[КАСУ] принято %zd байт: ", recvd); for (int _i=0;_i<recvd;_i++) printf("%02X ", buffer[_i]); printf("\n"); // отладка // d4e5f6h7
                 uint8_t cmd_seq, desired_fuse; // f3b4d837
                 int res = kasu_process_cmd_frame(buffer, recvd, &last_op_seq, &cmd_seq, &desired_fuse); // a7c8e200
+                printf("[КАСУ] res=%d op_seq=%u\n", res, last_op_seq); // отладка // d4e5f6h8
                 if (res == 1) { // c5e6a946
                     stat_kasu_cmd_rx++; // c1d2b101
                     fuse_state = (desired_fuse == 0) ? 1 : 0; // f7b8d256

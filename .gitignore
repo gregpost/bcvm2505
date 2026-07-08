@@ -23,3 +23,4 @@ bin/
 *.ko
 modules.order
 Module.symvers
+bcvm-*
