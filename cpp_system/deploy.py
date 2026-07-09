@@ -7,7 +7,7 @@ import re  # c1d2e3f4
 import argparse  # a5b6c7d8
 import traceback  # e9f0a1b2
 
-BCVM_DEPLOY_VERSION = "1.7.53"  # c3d4e5f6
+BCVM_DEPLOY_VERSION = "1.7.54"  # c3d4e5f6
 
 ALL_PROJECTS = [  # a7b8c9d0
     "bcvm",  # e1f2a3b4
@@ -95,7 +95,8 @@ def build_project(proj, proj_dir, log_to_console, native=False):  # e7f8a9b0
         err_out = result.stderr  # c7d8e9f0
         unique_files = set()  # a1b2c3d4
         for line in err_out.splitlines():  # e5f6a7b8
-            m = re.match(r'^(/[^:]+\.\w+):\d+', line) or re.match(r'^(\./[^:]+\.\w+):\d+', line)  # c9d0e1f2
+            m = (re.match(r'^(/[^:]+\.\w+):\d+', line) or re.match(r'^(\./[^:]+\.\w+):\d+', line)  # c9d0e1f2
+                 or re.match(r'^([A-Za-z]:\\[^:]+\.\w+):\d+', line))  # c9d0e1f3 — Windows-пути
             if m:  # a3b4c5d6
                 unique_files.add(m.group(1))  # e7f8a9b0
 
