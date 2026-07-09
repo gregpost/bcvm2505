@@ -26,4 +26,28 @@ int32_t udp_socket_init(const char *src_ip, uint16_t src_port) {
 
     return sock_fd;                      // Возврат дескриптора сокета
 }
-// ...
+
+int32_t udp_socket_send(int32_t sock_fd, const char *dst_ip, uint16_t dst_port,
+                        const uint8_t *data, uint16_t data_len) {
+    struct sockaddr_in dst_addr;         // Структура адреса назначения
+    dst_addr.sin_family = AF_INET;       // Семейство IPv4
+    dst_addr.sin_port = htons(dst_port); // Порт в сетевом порядке байт
+    if (inet_pton(AF_INET, dst_ip, &dst_addr.sin_addr) != 1) { // Преобразование IP
+        return -1;                       // Ошибка преобразования IP
+    }
+
+    // Отправка датаграммы
+    int32_t sent = sendto(sock_fd, data, data_len, 0,
+                          (struct sockaddr *)&dst_addr, sizeof(dst_addr));
+    return sent;                         // Количество отправленных байт или -1
+}
+
+int32_t udp_socket_recv(int32_t sock_fd, uint8_t *buf, uint16_t buf_len) {
+    // Приём датаграммы, адрес отправителя не сохраняем
+    int32_t received = recvfrom(sock_fd, buf, buf_len, 0, NULL, NULL);
+    return received;                     // Количество принятых байт или -1
+}
+
+void udp_socket_close(int32_t sock_fd) {
+    close(sock_fd);                      // Закрытие сокета
+}
