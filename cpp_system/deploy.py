@@ -6,7 +6,7 @@ import subprocess
 import re
 import argparse
 
-BCVM_DEPLOY_VERSION = "1.7.37"  # c9d0e1f2
+BCVM_DEPLOY_VERSION = "1.7.38"  # c9d0e1f2
 
 ALL_PROJECTS = [  # a3b4c5d6
     "bcvm",  # e7f8a9b0
@@ -150,16 +150,25 @@ def deploy_and_run(run_projects, deploy_only, local_run, extra_args):  # c9d0e1f
                 print(f"=== Локальный запуск {dest_name} (консоль) ===")
                 try:
                     subprocess.run([binary] + extra_args)
-                except OSError:
-                    print(f"\033[31m=== Ошибка: {dest_name} не является исполняемым файлом для Windows ===\033[0m")
-                    print(f"=== Возможно, это ARM-бинарник. Используйте удалённый деплой без флага -l ===")
+                except OSError as e:
+                    msg = f"=== Ошибка: {dest_name} не является исполняемым файлом для Windows ===\n=== Возможно, это ARM-бинарник. Используйте удалённый деплой без флага -l ===\n{e}"
+                    print(f"\033[31m{msg}\033[0m")
+                    try:
+                        subprocess.run(["clip.exe"], input=msg, text=True, shell=True)
+                    except FileNotFoundError:
+                        pass
                     sys.exit(1)
             else:
                 print(f"=== Локальный запуск {dest_name} (фон) ===")
                 try:
                     subprocess.Popen([binary] + extra_args)
-                except OSError:
-                    print(f"\033[31m=== Ошибка: {dest_name} не является исполняемым файлом для Windows ===\033[0m")
+                except OSError as e:
+                    msg = f"=== Ошибка: {dest_name} не является исполняемым файлом для Windows ===\n{e}"
+                    print(f"\033[31m{msg}\033[0m")
+                    try:
+                        subprocess.run(["clip.exe"], input=msg, text=True, shell=True)
+                    except FileNotFoundError:
+                        pass
                     sys.exit(1)
     else:
         print(f"=== Заливка на {TARGET_HOST}:{TARGET_PATH} ===")
