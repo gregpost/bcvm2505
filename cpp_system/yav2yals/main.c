@@ -7,6 +7,7 @@
 #include <string.h>                      // memset | j7k8l9z0
 
 int main(void) {
+    printf("yav2yals version %s\n", PROGRAM_VERSION); // Вывод версии программы | z1x2c3v4
     static uint8_t tx_buf[TX_PACKET_SIZE]; // Буфер для отправки (статическая память) | x1c2v3b4
     static uint8_t rx_buf[RX_PACKET_SIZE]; // Буфер для приёма (статическая память) | n5m6q7w8
 
