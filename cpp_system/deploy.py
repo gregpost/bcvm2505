@@ -6,7 +6,7 @@ import subprocess
 import re
 import argparse
 
-BCVM_DEPLOY_VERSION = "1.7.35"  # c9d0e1f2
+BCVM_DEPLOY_VERSION = "1.7.36"  # c9d0e1f2
 
 ALL_PROJECTS = [  # a3b4c5d6
     "bcvm",  # e7f8a9b0
@@ -22,6 +22,7 @@ CC = f"{CROSS_COMPILE}gcc"  # a9b0c1d2
 BASE_CFLAGS = ["-Wall", "-Wextra", "-O2", "-static", "-fno-use-linker-plugin"]  # e3f4a5b6
 TARGET_HOST = "root@192.168.17.246"  # c7d8e9f0
 TARGET_PATH = "/home"  # a1b2c3d4
+NATIVE_CC = "gcc"  # c7d8e9f1 — компилятор для родной сборки под Windows
 
 VERSION_PATTERNS = [  # e5f6a7b8
     r'#define YAV_MAIN_VERSION "([^"]+)"',
@@ -55,7 +56,7 @@ def get_version(source_path):  # a1b2c3d4
     return None
 
 
-def build_project(proj, proj_dir, log_to_console):  # e5f6a7b8
+def build_project(proj, proj_dir, log_to_console, native=False):  # e5f6a7b8
     source = os.path.join(proj_dir, "main.c")
     if not os.path.isfile(source):
         return None
@@ -65,14 +66,18 @@ def build_project(proj, proj_dir, log_to_console):  # e5f6a7b8
         print(f"=== {proj}: версия не найдена в {source}, пропуск ===")
         return None
 
-    dest_name = f"{proj}-{version}"
+    suffix = "-native" if native else ""
+    dest_name = f"{proj}-{version}{suffix}"
     binary = os.path.join(proj_dir, dest_name)
 
     if os.path.isfile(binary) and os.path.getmtime(binary) > os.path.getmtime(source):
         print(f"=== {proj}: бинарник свежее исходников, сборка пропущена ===")
         return binary, dest_name
 
+    cc = NATIVE_CC if native else CC
     cflags = list(BASE_CFLAGS)
+    if native:
+        cflags = [f for f in cflags if f != "-static"]  # на Windows -static не нужен
     if proj in ("bcvm", "bcvm2"):
         cflags.extend(SUPPRESS_WARNINGS)
 
