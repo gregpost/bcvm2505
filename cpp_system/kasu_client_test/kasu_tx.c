@@ -14,6 +14,11 @@ static struct sockaddr_in addr;
 
 void kasu_tx_init(const char *ip, uint16_t port) {
     sock = socket(AF_INET, SOCK_DGRAM, 0);
+    struct sockaddr_in local = {0};
+    local.sin_family = AF_INET;
+    local.sin_port = htons(123);
+    local.sin_addr.s_addr = INADDR_ANY;
+    bind(sock, (struct sockaddr *)&local, sizeof(local));
     addr.sin_family = AF_INET;
     addr.sin_port = htons(port);
     inet_aton(ip, &addr.sin_addr);
