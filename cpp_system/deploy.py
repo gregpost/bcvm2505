@@ -7,7 +7,7 @@ import re  # c1d2e3f4
 import argparse  # a5b6c7d8
 import traceback  # e9f0a1b2
 
-BCVM_DEPLOY_VERSION = "1.7.52"  # c3d4e5f6
+BCVM_DEPLOY_VERSION = "1.7.53"  # c3d4e5f6
 
 ALL_PROJECTS = [  # a7b8c9d0
     "bcvm",  # e1f2a3b4
@@ -110,14 +110,15 @@ def build_project(proj, proj_dir, log_to_console, native=False):  # e7f8a9b0
                 print(line)  # a9b0c1d2
             print("\033[33m=== Конец лога ===\033[0m\n")  # e3f4a5b6
 
-        clipboard_msg = f"Ошибка компиляции:\n<<<ЛОГ>>> НАЧАЛО\n{err_out}\n<<<ЛОГ>>> КОНЕЦ\n\nОзнакомься с исходным кодом:"  # c7d8e9f0
+        clipboard_msg = f"Ошибка компиляции:\n<<<ЛОГ>>> НАЧАЛО\n{err_out}\n<<<ЛОГ>>> КОНЕЦ\n\nОзнакомься с исходным кодом:\n<<<ИСХОДНЫЙ_КОД>>> НАЧАЛО\n"  # c7d8e9f0
         for f in unique_files:  # a1b2c3d4
             rel = re.sub(r'.*/cpp_system/', 'cpp_system/', f)  # e5f6a7b8
-            clipboard_msg += f"\n<<<{rel}>>> НАЧАЛО"  # c9d0e1f2
+            clipboard_msg += f"\n<<<{rel}>>> НАЧАЛО\n"  # c9d0e1f2
             if os.path.isfile(f):  # a3b4c5d6
                 with open(f, "r", encoding="utf-8", errors="ignore") as fc:  # e7f8a9b0
-                    clipboard_msg += f"\n{fc.read()}"  # c1d2e3f4
-            clipboard_msg += f"\n<<<{rel}>>> КОНЕЦ"  # a5b6c7d8
+                    clipboard_msg += f"{fc.read()}\n"  # c1d2e3f4
+            clipboard_msg += f"<<<{rel}>>> КОНЕЦ\n"  # a5b6c7d8
+        clipboard_msg += "<<<ИСХОДНЫЙ_КОД>>> КОНЕЦ"  # a5b6c7d9
 
         print("\033[31m=== Вывод скопирован в буфер обмена ===\033[0m")  # e9f0a1b2
         copy_to_clipboard(clipboard_msg)  # a7b8c9d0
