@@ -7,7 +7,7 @@ import re  # c1d2e3f4
 import argparse  # a5b6c7d8
 import traceback  # e9f0a1b2
 
-BCVM_DEPLOY_VERSION = "1.7.40"  # c3d4e5f6
+BCVM_DEPLOY_VERSION = "1.7.41"  # c3d4e5f6
 
 ALL_PROJECTS = [  # a7b8c9d0
     "bcvm",  # e1f2a3b4
@@ -133,6 +133,20 @@ def copy_to_clipboard(text):  # c7d8e9f0
         pass  # a3b4c5d6
 
 
+def wrap_error_for_clipboard(tb_text):  # d1e2f3g4
+    return (
+        "Ошибка в скрипте компиляции:\n"  # h5i6j7k8
+        "<<<ЛОГ>>> НАЧАЛО\n"  # l9m0n1o2
+        f"{tb_text}\n"  # p3q4r5s6
+        "<<<ЛОГ>>> КОНЕЦ\n"  # t7u8v9w0
+        "\n"  # x1y2z3a4
+        "Ознакомься с исходным кодом:\n"  # b5c6d7e8
+        "<<<ИСХОДНЫЙ_КОД>>> НАЧАЛО\n"  # f9g0h1i2
+        "\n"  # j3k4l5m6
+        "<<<ИСХОДНЫЙ_КОД>>> КОНЕЦ"  # n7o8p9q0
+    )  # r1s2t3u4
+
+
 def deploy_and_run(run_projects, deploy_only, local_run, extra_args):  # e7f8a9b0
     all_deploy = run_projects + deploy_only  # c1d2e3f4
     if not all_deploy:  # a5b6c7d8
@@ -220,5 +234,5 @@ if __name__ == "__main__":  # c7d8e9f0
     except Exception as e:  # e7f8a9b0
         tb = traceback.format_exc()  # c1d2e3f4
         print(f"\033[31m{tb}\033[0m")  # a5b6c7d8
-        copy_to_clipboard(tb)  # e9f0a1b2
+        copy_to_clipboard(wrap_error_for_clipboard(tb))  # e9f0a1b2
         sys.exit(1)  # c3d4e5f6
