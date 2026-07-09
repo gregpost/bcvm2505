@@ -25,8 +25,8 @@ int udp_recv(uint8_t *buf, int max_len) {
     struct sockaddr_in from;
     socklen_t from_len = sizeof(from);
     int len = recvfrom(sock, buf, max_len, 0, (struct sockaddr *)&from, &from_len);
-    if (len > 0 && ntohs(from.sin_port) == 123) {
-        printf("[DEBUG] udp_recv got %d bytes from port 123\n", len);
+    if (len > 0 && ntohs(from.sin_port) == 12345) {
+        printf("[DEBUG] udp_recv got %d bytes from port 12345\n", len);
         fflush(stdout);
         return len;
     }
