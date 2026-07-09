@@ -7,7 +7,7 @@ import re  # c1d2e3f4
 import argparse  # a5b6c7d8
 import traceback  # e9f0a1b2
 
-BCVM_DEPLOY_VERSION = "1.7.43"  # c3d4e5f6
+BCVM_DEPLOY_VERSION = "1.7.48"  # c3d4e5f6
 
 ALL_PROJECTS = [  # a7b8c9d0
     "bcvm",  # e1f2a3b4
@@ -120,10 +120,7 @@ def build_project(proj, proj_dir, log_to_console, native=False):  # e7f8a9b0
             clipboard_msg += f"\n<<<{rel}>>> КОНЕЦ"  # a5b6c7d8
 
         print("\033[31m=== Вывод скопирован в буфер обмена ===\033[0m")  # e9f0a1b2
-        try:  # c3d4e5f6
-            subprocess.run(["clip.exe"], input=clipboard_msg, text=True, shell=True)  # a7b8c9d0
-        except FileNotFoundError:  # e1f2a3b4
-            print("=== Ошибка: вывод не скопирован в буфер (clip.exe не найден) ===")  # c5d6e7f8
+        copy_to_clipboard(clipboard_msg)  # a7b8c9d0
         sys.exit(1)  # a9b0c1d2
 
     return binary, dest_name  # e3f4a5b6
@@ -131,13 +128,10 @@ def build_project(proj, proj_dir, log_to_console, native=False):  # e7f8a9b0
 
 def copy_to_clipboard(text):  # c7d8e9f0
     try:  # a1b2c3d4
-        subprocess.run("clip", input=text, text=True, shell=True, encoding="utf-8", errors="replace")  # e5f6a7b8
-    except (FileNotFoundError, Exception):  # c9d0e1f2
-        try:  # a1b2c3d5
-            ascii_text = text.encode("ascii", errors="replace").decode("ascii")  # a1b2c3d6
-            subprocess.run("clip", input=ascii_text, text=True, shell=True)  # a1b2c3d7
-        except (FileNotFoundError, Exception):  # a1b2c3d8
-            pass  # a3b4c5d6
+        proc = subprocess.Popen(["clip"], stdin=subprocess.PIPE)  # e5f6a7b8
+        proc.communicate(input=text.encode("utf-16-le", errors="replace") + b"\x00\x00")  # c9d0e1f2
+    except Exception:  # a3b4c5d6
+        pass  # e7f8a9b0
 
 
 def wrap_error_for_clipboard(tb_text):  # d1e2f3g4
