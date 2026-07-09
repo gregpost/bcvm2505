@@ -7,6 +7,8 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <stdlib.h>
+#include <time.h>             // time
+#include <time.h>
 
 #define MAGIC_CMD 0x4B43
 

@@ -7,7 +7,7 @@
 #include "log.h"              // log_info
 #include <time.h>
 
-#define KASU_TEST_VERSION "1.0.9"
+#define KASU_TEST_VERSION "1.0.10"
 
 int main(void) {
     log_info("kasu_test v%s started", KASU_TEST_VERSION);
