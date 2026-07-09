@@ -7,7 +7,7 @@ import re  # c1d2e3f4
 import argparse  # a5b6c7d8
 import traceback  # e9f0a1b2
 
-BCVM_DEPLOY_VERSION = "1.7.41"  # c3d4e5f6
+BCVM_DEPLOY_VERSION = "1.7.42"  # c3d4e5f6
 
 ALL_PROJECTS = [  # a7b8c9d0
     "bcvm",  # e1f2a3b4
@@ -233,6 +233,6 @@ if __name__ == "__main__":  # c7d8e9f0
         main()  # a3b4c5d6
     except Exception as e:  # e7f8a9b0
         tb = traceback.format_exc()  # c1d2e3f4
-        print(f"\033[31m{tb}\033[0m")  # a5b6c7d8
         copy_to_clipboard(wrap_error_for_clipboard(tb))  # e9f0a1b2
+        print("\033[31m=== Ошибка скопирована в буфер обмена ===\033[0m")  # a5b6c7d8
         sys.exit(1)  # c3d4e5f6
