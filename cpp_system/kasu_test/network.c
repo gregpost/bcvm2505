@@ -19,6 +19,14 @@ void udp_init(void) {
     bind(sock, (struct sockaddr *)&addr, sizeof(addr));
 }
 
+#include <stdio.h>              // printf (отладка)
+
 int udp_recv(uint8_t *buf, int max_len) {
-    return recvfrom(sock, buf, max_len, 0, NULL, NULL);
+    int len = recvfrom(sock, buf, max_len, 0, NULL, NULL);
+    if (len > 0) {
+        printf("[DEBUG] udp_recv got %d bytes, magic=0x%04X\n", len,
+               (len >= 2) ? (buf[0] | (buf[1] << 8)) : 0);
+        fflush(stdout);
+    }
+    return len;
 }
