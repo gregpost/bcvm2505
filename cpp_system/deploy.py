@@ -6,7 +6,7 @@ import subprocess
 import re
 import argparse
 
-BCVM_DEPLOY_VERSION = "1.7.39"  # c9d0e1f2
+BCVM_DEPLOY_VERSION = "1.7.40"  # c9d0e1f2
 
 ALL_PROJECTS = [  # a3b4c5d6
     "bcvm",  # e7f8a9b0
@@ -153,10 +153,7 @@ def deploy_and_run(run_projects, deploy_only, local_run, extra_args):  # c9d0e1f
                 except OSError as e:
                     msg = f"=== Ошибка: {dest_name} не является исполняемым файлом для Windows ===\n=== Возможно, это ARM-бинарник. Используйте удалённый деплой без флага -l ===\n{e}"
                     print(f"\033[31m{msg}\033[0m")
-                    try:
-                        subprocess.run("clip", input=msg, text=True, shell=True)
-                    except FileNotFoundError:
-                        pass
+                    copy_to_clipboard(msg)
                     sys.exit(1)
             else:
                 print(f"=== Локальный запуск {dest_name} (фон) ===")
@@ -165,10 +162,7 @@ def deploy_and_run(run_projects, deploy_only, local_run, extra_args):  # c9d0e1f
                 except OSError as e:
                     msg = f"=== Ошибка: {dest_name} не является исполняемым файлом для Windows ===\n{e}"
                     print(f"\033[31m{msg}\033[0m")
-                    try:
-                        subprocess.run("clip", input=msg, text=True, shell=True)
-                    except FileNotFoundError:
-                        pass
+                    copy_to_clipboard(msg)
                     sys.exit(1)
     else:
         print(f"=== Заливка на {TARGET_HOST}:{TARGET_PATH} ===")
@@ -196,6 +190,13 @@ def deploy_and_run(run_projects, deploy_only, local_run, extra_args):  # c9d0e1f
     print("=== Готово ===")
 
 
+def copy_to_clipboard(text):  # a7b8c9d1
+    try:
+        subprocess.run("clip", input=text, text=True, shell=True)
+    except FileNotFoundError:
+        pass
+
+
 def main():  # a3b4c5d6
     parser = argparse.ArgumentParser(description="deploy.py — кросс-компиляция и деплой")
     parser.add_argument("-run", "--run", action="append", default=[], help="проекты для запуска")
@@ -213,4 +214,11 @@ def main():  # a3b4c5d6
 if __name__ == "__main__":
     os.system("cls" if os.name == "nt" else "clear")
     print(f"=== deploy.py v{BCVM_DEPLOY_VERSION} ===")
-    main()
+    try:
+        main()
+    except Exception as e:
+        import traceback
+        tb = traceback.format_exc()
+        print(f"\033[31m{tb}\033[0m")
+        copy_to_clipboard(tb)
+        sys.exit(1)
