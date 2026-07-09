@@ -7,7 +7,7 @@
 #include "log.h"              // log_info
 #include <time.h>
 
-#define KASU_TEST_VERSION "1.0.10"
+#define KASU_TEST_VERSION "1.0.11"
 
 int main(void) {
     log_info("kasu_test v%s started", KASU_TEST_VERSION);
@@ -17,6 +17,7 @@ int main(void) {
     time_t last = 0;
     uint8_t cmd_seq = 0;
     uint32_t op_seq = 0;
+    uint8_t fuse_state = 0;
     while (1) {
         int len = udp_recv(buf, sizeof(buf));
         if (len > 0) {
@@ -25,8 +26,9 @@ int main(void) {
         }
         time_t now = time(NULL);
         if (now != last) {
-            cmd_tx_send(0, cmd_seq, op_seq);
-            log_info("kasu_test alive, cmd sent seq=%u", cmd_seq);
+            fuse_state = !fuse_state;
+            cmd_tx_send(fuse_state, cmd_seq, op_seq);
+            log_info("kasu_test alive, cmd sent seq=%u fuse=%u", cmd_seq, fuse_state);
             cmd_seq++;
             op_seq++;
             last = now;
