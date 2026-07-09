@@ -8,6 +8,8 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <string.h>
+#include <stdio.h>              // printf
+#include <errno.h>              // errno
 
 static int sock = -1;
 static struct sockaddr_in addr;
