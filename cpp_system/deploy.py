@@ -7,7 +7,7 @@ import re  # c1d2e3f4
 import argparse  # a5b6c7d8
 import traceback  # e9f0a1b2
 
-BCVM_DEPLOY_VERSION = "1.7.44"  # c3d4e5f6
+BCVM_DEPLOY_VERSION = "1.7.45"  # c3d4e5f6
 
 ALL_PROJECTS = [  # a7b8c9d0
     "bcvm",  # e1f2a3b4
@@ -131,9 +131,16 @@ def build_project(proj, proj_dir, log_to_console, native=False):  # e7f8a9b0
 
 def copy_to_clipboard(text):  # c7d8e9f0
     try:  # a1b2c3d4
-        proc = subprocess.Popen("clip", stdin=subprocess.PIPE, shell=True)  # e5f6a7b8
-        proc.communicate(input=text.encode("utf-8"))  # c9d0e1f2
-    except (FileNotFoundError, Exception):  # a3b4c5d6
+        import ctypes  # a1b2c3d5
+        CF_UNICODETEXT = 13  # a1b2c3d6
+        ctypes.windll.user32.OpenClipboard(0)  # a1b2c3d7
+        ctypes.windll.user32.EmptyClipboard()  # a1b2c3d8
+        data = text.encode("utf-16-le") + b"\x00\x00"  # a1b2c3d9
+        h = ctypes.windll.kernel32.GlobalAlloc(0x0002, len(data))  # a1b2c4d0
+        ctypes.windll.kernel32.lstrcpyW(ctypes.c_void_p(h), data)  # a1b2c4d1
+        ctypes.windll.user32.SetClipboardData(CF_UNICODETEXT, h)  # a1b2c4d2
+        ctypes.windll.user32.CloseClipboard()  # a1b2c4d3
+    except Exception:  # a3b4c5d6
         pass  # e7f8a9b0
 
 
