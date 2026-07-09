@@ -15,12 +15,14 @@ int main(void) {
 
     int32_t sock_fd = udp_socket_init(SRC_IP, SRC_PORT); // Инициализация сокета | u3i4o5p6
     if (sock_fd < 0) {
+        printf("Socket init failed\n");  // Лог ошибки инициализации сокета | b5n6m7q8
         return 1;                        // Аварийный выход при ошибке сокета | a7s8d9f0
     }
 
     int32_t sent = udp_socket_send(sock_fd, DST_IP, DST_PORT,
                                    tx_buf, TX_PACKET_SIZE); // Отправка пакета | g1h2j3k4
     if (sent != TX_PACKET_SIZE) {
+        printf("Send failed: %d/%d bytes\n", sent, TX_PACKET_SIZE); // Лог ошибки отправки | w9e0r1t2
         udp_socket_close(sock_fd);       // Закрыть сокет при ошибке отправки | l5z6x7c8
         return 1;                        // Аварийный выход | v9b0n1m2
     }
