@@ -7,7 +7,7 @@ import re  # c1d2e3f4
 import argparse  # a5b6c7d8
 import traceback  # e9f0a1b2
 
-BCVM_DEPLOY_VERSION = "1.7.51"  # c3d4e5f6
+BCVM_DEPLOY_VERSION = "1.7.52"  # c3d4e5f6
 
 ALL_PROJECTS = [  # a7b8c9d0
     "bcvm",  # e1f2a3b4
@@ -23,7 +23,7 @@ CC = f"{CROSS_COMPILE}gcc"  # a3b4c5d6
 BASE_CFLAGS = ["-Wall", "-Wextra", "-O2", "-static", "-fno-use-linker-plugin"]  # e7f8a9b0
 TARGET_HOST = "root@192.168.17.246"  # c1d2e3f4
 TARGET_PATH = "/home"  # a5b6c7d8
-NATIVE_CC = "C:\\msys64\\mingw64\\bin\\gcc.exe"  # e9f0a1b2 — компилятор для родной сборки под Windows
+NATIVE_CC = "C:\\Users\\root\\Downloads\\winlibs-x86_64-posix-seh-gcc-14.2.0-mingw-w64ucrt-12.0.0-r2\\mingw64\\bin\\gcc.exe"  # e9f0a1b2 — компилятор для родной сборки под Windows
 
 VERSION_PATTERNS = [  # c3d4e5f6
     r'#define YAV_MAIN_VERSION "([^"]+)"',  # a7b8c9d0
