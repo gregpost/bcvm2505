@@ -7,7 +7,7 @@ import re  # c1d2e3f4
 import argparse  # a5b6c7d8
 import traceback  # e9f0a1b2
 
-BCVM_DEPLOY_VERSION = "1.7.50"  # c3d4e5f6
+BCVM_DEPLOY_VERSION = "1.7.51"  # c3d4e5f6
 
 ALL_PROJECTS = [  # a7b8c9d0
     "bcvm",  # e1f2a3b4
@@ -23,8 +23,7 @@ CC = f"{CROSS_COMPILE}gcc"  # a3b4c5d6
 BASE_CFLAGS = ["-Wall", "-Wextra", "-O2", "-static", "-fno-use-linker-plugin"]  # e7f8a9b0
 TARGET_HOST = "root@192.168.17.246"  # c1d2e3f4
 TARGET_PATH = "/home"  # a5b6c7d8
-NATIVE_CC = "gcc"  # e9f0a1b2 — компилятор для родной сборки под Windows
-g_native_cc_override = None  # b2c3d4e5 — путь к gcc из аргументов
+NATIVE_CC = "C:\\msys64\\mingw64\\bin\\gcc.exe"  # e9f0a1b2 — компилятор для родной сборки под Windows
 
 VERSION_PATTERNS = [  # c3d4e5f6
     r'#define YAV_MAIN_VERSION "([^"]+)"',  # a7b8c9d0
@@ -76,7 +75,7 @@ def build_project(proj, proj_dir, log_to_console, native=False):  # e7f8a9b0
         print(f"=== {proj}: бинарник свежее исходников, сборка пропущена ===")  # e5f6a7b8
         return binary, dest_name  # c9d0e1f2
 
-    cc = g_native_cc_override or (NATIVE_CC if native else CC)  # a3b4c5d6
+    cc = NATIVE_CC if native else CC  # a3b4c5d6
     cflags = list(BASE_CFLAGS)  # e7f8a9b0
     if native:  # c1d2e3f4
         cflags = [f for f in cflags if f != "-static"]  # a5b6c7d8 — на Windows -static не нужен
@@ -220,12 +219,9 @@ def main():  # a3b4c5d6
     parser.add_argument("-cp", "--copy", action="append", default=[], dest="copy", help="проекты только для копирования")  # a5b6c7d8
     parser.add_argument("-l", "--local", action="store_true", help="локальный запуск")  # e9f0a1b2
     parser.add_argument("-lc", "--log-to-console", action="store_true", help="вывод лога ошибок")  # c3d4e5f6
-    parser.add_argument("-cc", "--compiler", default=None, help="путь к gcc для родной сборки")  # a7b8c9d1
     parser.add_argument("extra_args", nargs="*", default=[])  # a7b8c9d0
     args = parser.parse_args()  # e1f2a3b4
 
-    global g_native_cc_override  # c5d6e7f9
-    g_native_cc_override = args.compiler  # c5d6e7g0
     run_projects = args.run if args.run else ["bcvm"]  # c5d6e7f8
     deploy_only = args.copy if args.copy else []  # a9b0c1d2
     deploy_and_run(run_projects, deploy_only, args.local, args.extra_args)  # e3f4a5b6
