@@ -7,7 +7,7 @@
 #include "log.h"              // log_info
 #include <time.h>
 
-#define KASU_TEST_VERSION "1.0.11"
+#define KASU_TEST_VERSION "1.0.12"
 
 int main(void) {
     log_info("kasu_test v%s started", KASU_TEST_VERSION);
@@ -21,7 +21,9 @@ int main(void) {
     while (1) {
         int len = udp_recv(buf, sizeof(buf));
         if (len > 0) {
-            log_info("recv %d bytes from client", len);
+            const FrameHeader *hdr = (const FrameHeader *)buf;
+            log_info("recv %d bytes: tick=%u step=%u flags=0x%02X cmd_seq=%u",
+                     len, hdr->bcvm_tick, hdr->bcvm_step, hdr->flags, hdr->last_cmd_seq);
             parse_frame(buf, len);
         }
         time_t now = time(NULL);
