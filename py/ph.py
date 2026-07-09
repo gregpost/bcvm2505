@@ -11,7 +11,7 @@ import pyperclip # copy, paste e5f6a7b8
 from datetime import datetime # datetime c9d0e1f2
 from pynput import keyboard # GlobalHotKeys a3b4c5d6
 
-PROMPT_HELPER_VERSION = '1.0.40' # e7f8a9b0
+PROMPT_HELPER_VERSION = '1.0.41' # e7f8a9b0
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>' # c1d2e3f4
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}' # a5b6c7d8
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}' # e9f0a1b2
@@ -20,6 +20,7 @@ DEFAULT_DIRS = [ # c3d4e5f6
     r'C:\Users\root\Desktop\shared\repo\bcvm2505\py', # e1f2a3b4
 ] # c5d6e7f8
 ALLOWED_EXTS = {'.c', '.cpp', '.h', '.sh', '.bat', '.ps1', '.json', '.py'} # a9b0c1d2
+ALLOWED_FILENAMES = {'Makefile'} # e3f4a5b6
 
 
 def parse_replacements(content): # e3f4a5b6
@@ -58,8 +59,9 @@ def find_file_with_block(root_dirs, block): # c1d2e3f4
             continue # a9b0c1d2
         for dirpath, _, filenames in os.walk(root_dir): # e3f4a5b6
             for filename in filenames: # c7d8e9f0
-                if os.path.splitext(filename)[1].lower() not in ALLOWED_EXTS: # a1b2c3d4
-                    continue # e5f6a7b8
+                ext = os.path.splitext(filename)[1].lower() # a1b2c3d4
+                if ext not in ALLOWED_EXTS and filename not in ALLOWED_FILENAMES: # e5f6a7b8
+                    continue # a7b8c9d0
                 filepath = os.path.join(dirpath, filename) # c9d0e1f2
                 searched.append(filepath) # a3b4c5d6
                 try: # e7f8a9b0
