@@ -22,11 +22,13 @@ void udp_init(void) {
 #include <stdio.h>              // printf (отладка)
 
 int udp_recv(uint8_t *buf, int max_len) {
-    int len = recvfrom(sock, buf, max_len, 0, NULL, NULL);
-    if (len > 0) {
-        printf("[DEBUG] udp_recv got %d bytes, magic=0x%04X\n", len,
-               (len >= 2) ? (buf[0] | (buf[1] << 8)) : 0);
+    struct sockaddr_in from;
+    socklen_t from_len = sizeof(from);
+    int len = recvfrom(sock, buf, max_len, 0, (struct sockaddr *)&from, &from_len);
+    if (len > 0 && ntohs(from.sin_port) == 123) {
+        printf("[DEBUG] udp_recv got %d bytes from port 123\n", len);
         fflush(stdout);
+        return len;
     }
-    return len;
+    return 0;
 }
