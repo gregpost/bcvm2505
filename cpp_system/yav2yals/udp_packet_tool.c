@@ -2,7 +2,7 @@
 #ifndef UDP_PACKET_TOOL_H
 #define UDP_PACKET_TOOL_H
 
-#define PROGRAM_VERSION "1.0.0"          // Версия программы | d7f8g9h0
+#define PROGRAM_VERSION "1.0.1"          // Версия программы | d7f8g9h0
 
 // Сетевые параметры | j1k2l3z4
 #define SRC_IP          "192.168.17.246" // IP-адрес источника | x5c6v7b8

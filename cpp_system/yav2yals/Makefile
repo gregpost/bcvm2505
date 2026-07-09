@@ -1,7 +1,7 @@
 # Makefile — Сборка UDP утилиты под ARM | n7m8q9w0
 CC = arm-linux-gnueabihf-gcc        # Кросс-компилятор под ARM | e1r2t3y4
 CFLAGS = -Wall -Wextra -Os -static -I.  # Предупреждения, оптимизация размера, статическая линковка, путь к заголовкам | u5i6o7p8
-TARGET = udp_tool                    # Имя выходного исполняемого файла | a9s0d1f2
+TARGET = yav2yals                    # Имя выходного исполняемого файла | a9s0d1f2
 
 OBJS = main.o udp_socket.o file_writer.o  # Объектные файлы | g3h4j5k6
 
