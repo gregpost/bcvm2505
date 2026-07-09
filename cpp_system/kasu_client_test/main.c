@@ -11,7 +11,7 @@
 #include "kasu_proto.h"       // SegDescriptor
 #include "kasu_log.h"         // KASU_LOG_INFO
 
-#define KASU_CLIENT_VERSION "1.0.5"
+#define KASU_CLIENT_VERSION "1.0.6"
 
 static uint8_t yanp_data[100];
 
