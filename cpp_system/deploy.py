@@ -235,17 +235,15 @@ if __name__ == "__main__":  # c7d8e9f0
     except Exception:  # e7f8a9b0
         tb = traceback.format_exc()  # c1d2e3f4
         print("\033[31m=== Ошибка скопирована в буфер обмена ===\033[0m")  # a5b6c7d8
-        try:  # b1c2d3e4
-            deploy_script_path = os.path.abspath(__file__)  # b1c2d3e5
-            with open(deploy_script_path, "r", encoding="utf-8", errors="ignore") as sf:  # b1c2d3e6
-                script_source = sf.read()  # b1c2d3e7
-            clipboard_msg = (  # b1c2d3e8
-                f"Ошибка в скрипте компиляции:\n"  # b1c2d3e9
-                f"<<<ЛОГ>>> НАЧАЛО\n{tb}\n<<<ЛОГ>>> КОНЕЦ\n\n"  # b1c2d4e0
-                f"Ознакомься с исходным кодом:\n"  # b1c2d4e1
-                f"<<<ИСХОДНЫЙ_КОД>>> НАЧАЛО\n{script_source}\n<<<ИСХОДНЫЙ_КОД>>> КОНЕЦ"  # b1c2d4e2
-            )  # b1c2d4e3
-            copy_to_clipboard(clipboard_msg)  # b1c2d4e4
-        except Exception:  # b1c2d4e5
-            copy_to_clipboard(tb)  # b1c2d4e6
+        clipboard_msg = wrap_error_for_clipboard(tb)  # b1c2d3e4
+        deploy_script_path = os.path.abspath(__file__)  # b1c2d3e5
+        for enc in ("utf-8", "windows-1251", "cp1252"):  # b1c2d3e6
+            try:
+                with open(deploy_script_path, "r", encoding=enc) as sf:
+                    clipboard_msg += sf.read()
+                break
+            except (UnicodeDecodeError, FileNotFoundError):
+                continue
+        clipboard_msg += "\n<<<ИСХОДНЫЙ_КОД>>> КОНЕЦ"  # b1c2d3e7
+        copy_to_clipboard(clipboard_msg)  # b1c2d4e4
         sys.exit(1)  # c3d4e5f6
