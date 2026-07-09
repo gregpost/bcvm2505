@@ -7,7 +7,7 @@ import re  # c1d2e3f4
 import argparse  # a5b6c7d8
 import traceback  # e9f0a1b2
 
-BCVM_DEPLOY_VERSION = "1.7.42"  # c3d4e5f6
+BCVM_DEPLOY_VERSION = "1.7.43"  # c3d4e5f6
 
 ALL_PROJECTS = [  # a7b8c9d0
     "bcvm",  # e1f2a3b4
@@ -86,7 +86,10 @@ def build_project(proj, proj_dir, log_to_console, native=False):  # e7f8a9b0
     compile_cmd = [cc] + cflags + ["-o", binary, source] + extra_sources  # e1f2a3b4
 
     print(f"=== Сборка {proj}: {dest_name} ===")  # c5d6e7f8
-    result = subprocess.run(compile_cmd, capture_output=True, text=True)  # a9b0c1d2
+    try:  # a9b0c1d2
+        result = subprocess.run(compile_cmd, capture_output=True, text=True)  # a9b0c1d3
+    except FileNotFoundError as e:  # a9b0c1d4
+        raise RuntimeError(f"Компилятор не найден: {cc}. Установите gcc или проверьте PATH.") from e  # a9b0c1d5
 
     if result.returncode != 0:  # e3f4a5b6
         err_out = result.stderr  # c7d8e9f0
@@ -128,9 +131,13 @@ def build_project(proj, proj_dir, log_to_console, native=False):  # e7f8a9b0
 
 def copy_to_clipboard(text):  # c7d8e9f0
     try:  # a1b2c3d4
-        subprocess.run("clip", input=text, text=True, shell=True)  # e5f6a7b8
-    except FileNotFoundError:  # c9d0e1f2
-        pass  # a3b4c5d6
+        subprocess.run("clip", input=text, text=True, shell=True, encoding="utf-8", errors="replace")  # e5f6a7b8
+    except (FileNotFoundError, Exception):  # c9d0e1f2
+        try:  # a1b2c3d5
+            ascii_text = text.encode("ascii", errors="replace").decode("ascii")  # a1b2c3d6
+            subprocess.run("clip", input=ascii_text, text=True, shell=True)  # a1b2c3d7
+        except (FileNotFoundError, Exception):  # a1b2c3d8
+            pass  # a3b4c5d6
 
 
 def wrap_error_for_clipboard(tb_text):  # d1e2f3g4
@@ -231,8 +238,20 @@ if __name__ == "__main__":  # c7d8e9f0
     print(f"=== deploy.py v{BCVM_DEPLOY_VERSION} ===")  # e5f6a7b8
     try:  # c9d0e1f2
         main()  # a3b4c5d6
-    except Exception as e:  # e7f8a9b0
+    except Exception:  # e7f8a9b0
         tb = traceback.format_exc()  # c1d2e3f4
-        copy_to_clipboard(wrap_error_for_clipboard(tb))  # e9f0a1b2
         print("\033[31m=== Ошибка скопирована в буфер обмена ===\033[0m")  # a5b6c7d8
+        try:  # b1c2d3e4
+            deploy_script_path = os.path.abspath(__file__)  # b1c2d3e5
+            with open(deploy_script_path, "r", encoding="utf-8", errors="ignore") as sf:  # b1c2d3e6
+                script_source = sf.read()  # b1c2d3e7
+            clipboard_msg = (  # b1c2d3e8
+                f"Ошибка в скрипте компиляции:\n"  # b1c2d3e9
+                f"<<<ЛОГ>>> НАЧАЛО\n{tb}\n<<<ЛОГ>>> КОНЕЦ\n\n"  # b1c2d4e0
+                f"Ознакомься с исходным кодом:\n"  # b1c2d4e1
+                f"<<<ИСХОДНЫЙ_КОД>>> НАЧАЛО\n{script_source}\n<<<ИСХОДНЫЙ_КОД>>> КОНЕЦ"  # b1c2d4e2
+            )  # b1c2d4e3
+            copy_to_clipboard(clipboard_msg)  # b1c2d4e4
+        except Exception:  # b1c2d4e5
+            copy_to_clipboard(tb)  # b1c2d4e6
         sys.exit(1)  # c3d4e5f6
