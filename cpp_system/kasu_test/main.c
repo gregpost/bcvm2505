@@ -7,7 +7,7 @@
 #include "log.h"              // log_info
 #include <time.h>
 
-#define KASU_TEST_VERSION "1.0.14"
+#define KASU_TEST_VERSION "1.0.15"
 
 int main(void) {
     log_info("kasu_test v%s started", KASU_TEST_VERSION);
@@ -21,7 +21,7 @@ int main(void) {
     while (1) {
         int len = udp_recv(buf, sizeof(buf));
         if (len > 0) {
-            log_info("recv %d bytes", len);
+            log_info("pkt on 15000");
         }
         time_t now = time(NULL);
         if (now != last) {
