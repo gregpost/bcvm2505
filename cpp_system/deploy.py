@@ -6,7 +6,7 @@ import subprocess
 import re
 import argparse
 
-BCVM_DEPLOY_VERSION = "1.7.34"  # c9d0e1f2
+BCVM_DEPLOY_VERSION = "1.7.35"  # c9d0e1f2
 
 ALL_PROJECTS = [  # a3b4c5d6
     "bcvm",  # e7f8a9b0
@@ -143,10 +143,19 @@ def deploy_and_run(run_projects, deploy_only, local_run, extra_args):  # c9d0e1f
             binary, dest_name = binaries[proj]
             if i == last_idx:
                 print(f"=== Локальный запуск {dest_name} (консоль) ===")
-                subprocess.run([binary] + extra_args)
+                try:
+                    subprocess.run([binary] + extra_args)
+                except OSError:
+                    print(f"\033[31m=== Ошибка: {dest_name} не является исполняемым файлом для Windows ===\033[0m")
+                    print(f"=== Возможно, это ARM-бинарник. Используйте удалённый деплой без флага -l ===")
+                    sys.exit(1)
             else:
                 print(f"=== Локальный запуск {dest_name} (фон) ===")
-                subprocess.Popen([binary] + extra_args)
+                try:
+                    subprocess.Popen([binary] + extra_args)
+                except OSError:
+                    print(f"\033[31m=== Ошибка: {dest_name} не является исполняемым файлом для Windows ===\033[0m")
+                    sys.exit(1)
     else:
         print(f"=== Заливка на {TARGET_HOST}:{TARGET_PATH} ===")
         for proj in all_deploy:
