@@ -1,6 +1,6 @@
 # Makefile — сборка kasu_client_test под ARM buildroot
 
-CC = $(CROSS_COMPILE)gcc # f1a2b3c4
+CC = arm-linux-gnueabihf-gcc # f1a2b3c4
 CFLAGS = -Wall -Wextra -Os -static -march=armv7-a -mfpu=neon # d5e6f7a8
 TARGET = kasu_client_test # b9c0d1e2
 SRCS = main.c kasu_tx.c kasu_rx.c # f3a4b5c6
