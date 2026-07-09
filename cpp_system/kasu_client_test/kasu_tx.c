@@ -18,10 +18,10 @@ void kasu_tx_init(const char *ip, uint16_t port) {
     sock = socket(AF_INET, SOCK_DGRAM, 0);
     struct sockaddr_in local = {0};
     local.sin_family = AF_INET;
-    local.sin_port = htons(123);
+    local.sin_port = htons(12345);
     local.sin_addr.s_addr = INADDR_ANY;
     int ret = bind(sock, (struct sockaddr *)&local, sizeof(local));
-    printf("[CLIENT] bind 123 ret=%d errno=%d\n", ret, errno);
+    printf("[CLIENT] bind 12345 ret=%d errno=%d\n", ret, errno);
     addr.sin_family = AF_INET;
     addr.sin_port = htons(port);
     inet_aton(ip, &addr.sin_addr);
@@ -45,5 +45,6 @@ void kasu_tx_send_diag(uint32_t tick, uint16_t step, uint8_t flags,
     if (segs && segs_len > 0) {
         memcpy(buf + sizeof(FrameHeader), segs, segs_len);
     }
-    sendto(sock, buf, hdr->frame_len, 0, (struct sockaddr *)&addr, sizeof(addr));
+    int sent = sendto(sock, buf, hdr->frame_len, 0, (struct sockaddr *)&addr, sizeof(addr));
+    printf("[CLIENT] sendto ret=%d errno=%d\n", sent, errno);
 }
