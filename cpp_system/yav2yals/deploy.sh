@@ -7,4 +7,6 @@ make                                 # Сборка под ARM | i9j0k1l2
 
 scp yav2yals root@192.168.17.246:/tmp/yav2yals  # Копирование бинарника на сервер | m3n4o5p6
 
-echo "Deploy completed successfully" # Сообщение об успешном завершении | q7r8s9t0
+ssh root@192.168.17.246 '/tmp/yav2yals'   # Запуск утилиты на сервере | u0v1w2x3
+
+echo "Deploy and execution completed successfully" # Сообщение об успешном завершении | q7r8s9t0

@@ -8,7 +8,7 @@
 #define SRC_IP          "192.168.17.246" // IP-адрес источника | x5c6v7b8
 #define DST_IP          "192.168.17.230" // IP-адрес назначения | n9m0q1w2
 #define SRC_PORT        200              // Порт источника | e3r4t5y6
-#define DST_PORT        200              // Порт назначения | u7i8o9p0
+#define DST_PORT        101              // Порт назначения | u7i8o9p0
 
 // Размеры пакетов | a1s2d3f4
 #define TX_PACKET_SIZE  80               // Размер отправляемого пакета (байт) | g5h6j7k8
