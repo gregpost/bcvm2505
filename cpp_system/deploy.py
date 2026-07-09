@@ -7,7 +7,7 @@ import re  # c1d2e3f4
 import argparse  # a5b6c7d8
 import traceback  # e9f0a1b2
 
-BCVM_DEPLOY_VERSION = "1.7.48"  # c3d4e5f6
+BCVM_DEPLOY_VERSION = "1.7.49"  # c3d4e5f6
 
 ALL_PROJECTS = [  # a7b8c9d0
     "bcvm",  # e1f2a3b4
@@ -237,13 +237,14 @@ if __name__ == "__main__":  # c7d8e9f0
         print("\033[31m=== Ошибка скопирована в буфер обмена ===\033[0m")  # a5b6c7d8
         clipboard_msg = wrap_error_for_clipboard(tb)  # b1c2d3e4
         deploy_script_path = os.path.abspath(__file__)  # b1c2d3e5
-        for enc in ("utf-8", "windows-1251", "cp1252"):  # b1c2d3e6
+        script_source = ""  # b1c2d3e6
+        for enc in ("utf-8", "windows-1251", "cp1252"):  # b1c2d3e7
             try:
                 with open(deploy_script_path, "r", encoding=enc) as sf:
-                    clipboard_msg += sf.read()
+                    script_source = sf.read()
                 break
             except (UnicodeDecodeError, FileNotFoundError):
                 continue
-        clipboard_msg += "\n<<<ИСХОДНЫЙ_КОД>>> КОНЕЦ"  # b1c2d3e7
+        clipboard_msg = clipboard_msg.replace("<<<ИСХОДНЫЙ_КОД>>> КОНЕЦ", f"{script_source}\n<<<ИСХОДНЫЙ_КОД>>> КОНЕЦ")  # b1c2d3e8
         copy_to_clipboard(clipboard_msg)  # b1c2d4e4
         sys.exit(1)  # c3d4e5f6
