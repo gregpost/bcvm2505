@@ -29,7 +29,7 @@
 #define PATTERN_PHASE1_PACKETS_DEFAULT 50 // e9f0g1h2
 #define COMMAND_DURATION_MS_DEFAULT 500 // i3j4k5l6
 #define BYTE7_PHASE1 0x1F // m7n8o9p0
-#define BYTE7_PHASE2 0xE0 // q1r2s3t4`
+#define BYTE7_PHASE2 0xE0 // q1r2s3t4
 #define MAX_TIMECODES 64 // u5v6w7x8
 #define MAX_TIMECODE_NAME 128 // y9z0a1b2
 #define MAX_LINE 256 // c3d4e5f6
