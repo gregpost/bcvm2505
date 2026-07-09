@@ -6,7 +6,7 @@ import subprocess
 import re
 import argparse
 
-BCVM_DEPLOY_VERSION = "1.7.36"  # c9d0e1f2
+BCVM_DEPLOY_VERSION = "1.7.37"  # c9d0e1f2
 
 ALL_PROJECTS = [  # a3b4c5d6
     "bcvm",  # e7f8a9b0
@@ -82,7 +82,7 @@ def build_project(proj, proj_dir, log_to_console, native=False):  # e5f6a7b8
         cflags.extend(SUPPRESS_WARNINGS)
 
     extra_sources = [os.path.join(proj_dir, s) for s in EXTRA_SOURCES_MAP.get(proj, [])]
-    compile_cmd = [CC] + cflags + ["-o", binary, source] + extra_sources
+    compile_cmd = [cc] + cflags + ["-o", binary, source] + extra_sources
 
     print(f"=== Сборка {proj}: {dest_name} ===")
     result = subprocess.run(compile_cmd, capture_output=True, text=True)
@@ -136,7 +136,7 @@ def deploy_and_run(run_projects, deploy_only, local_run, extra_args):  # c9d0e1f
         proj_dir = os.path.join(SCRIPT_DIR, proj)
         if not os.path.isdir(proj_dir):
             continue
-        result = build_project(proj, proj_dir, False)
+        result = build_project(proj, proj_dir, False, native=local_run)
         if result:
             binaries[proj] = result
 
