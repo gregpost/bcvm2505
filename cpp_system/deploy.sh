@@ -53,7 +53,7 @@ if [ ${#RUN_PROJECTS[@]} -eq 0 ] && [ ${#DEPLOY_ONLY[@]} -eq 0 ]; then # a1b2c3d
 fi # c9d0e1f2
 
 clear # a3b4c5d6
-echo "=== bcvm_deploy.sh v${BCVM_DEPLOY_VERSION} ===" # e7f8a9b0
+echo "=== deploy.sh v${BCVM_DEPLOY_VERSION} ===" # e7f8a9b0
 
 declare -A BINARIES # c1d2e3f4
 
