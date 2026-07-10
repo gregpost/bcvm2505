@@ -5,17 +5,25 @@
 // pr_info, pr_err удалены для скорости
 #include <linux/net.h>        // kernel_recvmsg, kernel_sendmsg, kernel_sock_shutdown
 #include <linux/in.h>         // struct sockaddr_in, INADDR_ANY
-#include <linux/fs.h>         // struct file_operations, register_chrdev, unregister_chrdev, nonseekable_open
-#include <linux/uaccess.h>    // copy_to_user, copy_from_user
-#include <linux/poll.h>       // poll_table, poll_wait, EPOLLIN, EPOLLOUT
-#include <linux/wait.h>       // DECLARE_WAIT_QUEUE_HEAD, wait_event_interruptible, wake_up_interruptible
+#include <linux/fs.h>         // struct file_operations, register_chrdev, unregister_chrdev
+#include <linux/mm.h>         // remap_pfn_range, PAGE_SHIFT
+#include <linux/slab.h>       // kmalloc, kfree
 #include <linux/atomic.h>     // atomic_t, ATOMIC_INIT, atomic_read, atomic_set
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 
-#define KERNEL_MODULE_VERSION "2.2.0"
-#define DEVICE_NAME_YANP_TO_YAV "yavnr"
-#define DEVICE_NAME_YAV_TO_YALS "yavlw"
-#define DEVICE_NAME_YALS_TO_YAV "yavlr"
+#define KERNEL_MODULE_VERSION "4.0.0"
+#define DEVICE_NAME "yavshm" // Единое устройство shared memory
+#define SHM_SIZE 4096        // Общий размер: 100B + 80B + 1432B + флаги
+#define SHM_OFF_100B 0       // Смещение буфера 100B
+#define SHM_OFF_80B 128      // Смещение буфера 80B (выравнивание)
+#define SHM_OFF_1432B 256    // Смещение буфера 1432B
+#define SHM_OFF_FLAGS 1792   // Смещение atomic-флагов
+#define FLAG_100_RDY 0       // Ядро выставило: 100B готовы
+#define FLAG_100_DONE 4      // Userspace сбросил: 100B обработаны
+#define FLAG_80_RDY 8        // Userspace выставил: 80B готовы
+#define FLAG_80_DONE 12      // Ядро сбросило: 80B отправлены
+#define FLAG_1432_RDY 16     // Ядро выставило: 1432B готовы
+#define FLAG_1432_DONE 20    // Userspace сбросил: 1432B обработаны
 #define HOST_240_IP 0xF011A8C0        // 192.168.17.240
 #define HOST_230_IP 0xE611A8C0        // 192.168.17.230
 #define PORT_100 100
@@ -28,96 +36,20 @@
 static struct socket *sock_100 = NULL;
 static struct socket *sock_200 = NULL;
 static struct task_struct *kthread = NULL;
-static char yanp_to_yav_buf[RCV_BUF_100];
-static char yav_to_yals_buf[SND_BUF_80];
-static char yals_to_yav_buf[RCV_BUF_1432];
-static DECLARE_WAIT_QUEUE_HEAD(yanp_to_yav_wq);
-static DECLARE_WAIT_QUEUE_HEAD(yav_to_yals_wq);
-static DECLARE_WAIT_QUEUE_HEAD(yals_to_yav_wq);
-static atomic_t yav_to_yals_ready_atomic = ATOMIC_INIT(0);
-static DECLARE_WAIT_QUEUE_HEAD(yav_to_yals_read_wq); // Ожидание данных от userspace для отправки 80B
-static atomic_t yals_to_yav_ready_atomic = ATOMIC_INIT(0);
-static atomic_t pkt_100_id = ATOMIC_INIT(-1);
+static char *shm_buf = NULL; // Указатель на shared memory
 static atomic_t awaiting_1432 = ATOMIC_INIT(0); // Счётчик ожидаемых ответов 1432B от 230
 
-static int yanp_to_yav_open(struct inode *i, struct file *f) { return nonseekable_open(i, f); }
-static int yanp_to_yav_release(struct inode *i, struct file *f) { return 0; }
-
-static unsigned int yanp_to_yav_poll(struct file *f, poll_table *wait)
+// Единый mmap для устройства
+static int yav_mmap(struct file *f, struct vm_area_struct *vma)
 {
-    poll_wait(f, &yanp_to_yav_wq, wait);
-    return atomic_read(&pkt_100_id) >= 0 ? POLLOUT | POLLWRNORM : 0; // Ждём готовности писать 100B
+    unsigned long pfn = virt_to_phys(shm_buf) >> PAGE_SHIFT;
+    return remap_pfn_range(vma, vma->vm_start, pfn,
+                           vma->vm_end - vma->vm_start, vma->vm_page_prot);
 }
 
-// yavnr: запись 100B из userspace (для передачи в userspace из ядра)
-static ssize_t yanp_to_yav_write(struct file *f, const char __user *buf, size_t len, loff_t *off)
-{
-    if (len > RCV_BUF_100) len = RCV_BUF_100;
-    if (copy_from_user(yanp_to_yav_buf, buf, len)) return -EFAULT;
-    atomic_set(&pkt_100_id, (int)len); // Сигнал: данные готовы к отправке в userspace
-    wake_up_interruptible(&yanp_to_yav_wq);
-    return len;
-}
-
-static int yav_to_yals_open(struct inode *i, struct file *f) { return nonseekable_open(i, f); }
-static int yav_to_yals_release(struct inode *i, struct file *f) { return 0; }
-
-static unsigned int yav_to_yals_poll(struct file *f, poll_table *wait)
-{
-    poll_wait(f, &yav_to_yals_read_wq, wait);
-    return atomic_read(&yav_to_yals_ready_atomic) ? POLLIN | POLLRDNORM : 0; // Ждём когда ядро просит 80B
-}
-
-// yavlw: чтение 80B userspace'ом когда ядро запросило данные для отправки на 230
-static ssize_t yav_to_yals_read(struct file *f, char __user *buf, size_t len, loff_t *off)
-{
-    if (len > SND_BUF_80) len = SND_BUF_80;
-    if (copy_to_user(buf, yav_to_yals_buf, len)) return -EFAULT;
-    atomic_set(&yav_to_yals_ready_atomic, 0); // Данные прочитаны, сбрасываем флаг
-    return len;
-}
-
-static int yals_to_yav_open(struct inode *i, struct file *f) { return nonseekable_open(i, f); }
-static int yals_to_yav_release(struct inode *i, struct file *f) { return 0; }
-
-static unsigned int yals_to_yav_poll(struct file *f, poll_table *wait)
-{
-    poll_wait(f, &yals_to_yav_wq, wait);
-    return atomic_read(&yals_to_yav_ready_atomic) ? POLLOUT | POLLWRNORM : 0; // Ждём готовности писать 1432B
-}
-
-// yavlr: запись 1432B из ядра в userspace
-static ssize_t yals_to_yav_write(struct file *f, const char __user *buf, size_t len, loff_t *off)
-{
-    if (len > RCV_BUF_1432) len = RCV_BUF_1432;
-    if (copy_from_user(yals_to_yav_buf, buf, len)) return -EFAULT;
-    atomic_set(&yals_to_yav_ready_atomic, (int)len); // Сигнал: данные готовы для userspace
-    wake_up_interruptible(&yals_to_yav_wq);
-    return len;
-}
-
-static struct file_operations yanp_to_yav_fops = {
+static struct file_operations yav_fops = {
     .owner = THIS_MODULE,
-    .open = yanp_to_yav_open,
-    .release = yanp_to_yav_release,
-    .write = yanp_to_yav_write, // 100B пишутся в устройство
-    .poll = yanp_to_yav_poll,
-};
-
-static struct file_operations yav_to_yals_fops = {
-    .owner = THIS_MODULE,
-    .open = yav_to_yals_open,
-    .release = yav_to_yals_release,
-    .read = yav_to_yals_read, // 80B читаются из устройства
-    .poll = yav_to_yals_poll,
-};
-
-static struct file_operations yals_to_yav_fops = {
-    .owner = THIS_MODULE,
-    .open = yals_to_yav_open,
-    .release = yals_to_yav_release,
-    .write = yals_to_yav_write, // 1432B пишутся в устройство
-    .poll = yals_to_yav_poll,
+    .mmap = yav_mmap,
 };
 
 static int net_thread(void *data)
@@ -154,12 +86,16 @@ static int net_thread(void *data)
         iov.iov_len = RCV_BUF_100;
         ret = kernel_recvmsg(sock_100, &msg, &iov, 1, RCV_BUF_100, MSG_DONTWAIT);
         if (ret >= RCV_BUF_100) {
-            // Сигналим userspace что есть 100B для записи в yavnr
-            atomic_set(&pkt_100_id, 1);
-            wake_up_interruptible(&yanp_to_yav_wq);
+            // Копируем 100B в shm и выставляем флаг готовности
+            memcpy(shm_buf + SHM_OFF_100B, yanp_to_yav_buf, RCV_BUF_100);
+            *(int *)(shm_buf + SHM_OFF_FLAGS + FLAG_100_RDY) = 1;
 
-            // Ждём пока userspace прочитает 80B из yavlw
-            wait_event_interruptible(yav_to_yals_read_wq, atomic_read(&yav_to_yals_ready_atomic));
+            // Ждём пока userspace подготовит 80B (выставит FLAG_80_RDY)
+            while (!*(int *)(shm_buf + SHM_OFF_FLAGS + FLAG_80_RDY)) {
+                if (kthread_should_stop()) goto out;
+            }
+            *(int *)(shm_buf + SHM_OFF_FLAGS + FLAG_80_RDY) = 0; // Сбрасываем флаг готовности
+
             // Отправляем 80 байт на 230
             memset(&addr_230, 0, sizeof(addr_230));
             addr_230.sin_family = AF_INET;
@@ -168,10 +104,11 @@ static int net_thread(void *data)
             memset(&msg, 0, sizeof(msg));
             msg.msg_name = &addr_230;
             msg.msg_namelen = sizeof(addr_230);
-            iov.iov_base = yav_to_yals_buf;
+            iov.iov_base = shm_buf + SHM_OFF_80B;
             iov.iov_len = SND_BUF_80;
             kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_80);
-            atomic_inc(&awaiting_1432); // Увеличили счётчик ожидаемых ответов
+            *(int *)(shm_buf + SHM_OFF_FLAGS + FLAG_80_DONE) = 1; // Сигнал: 80B отправлены
+            atomic_inc(&awaiting_1432);
         }
 
         // Приём 1432 байт от 230 (неблокирующий), пока есть ожидаемые ответы
@@ -181,9 +118,14 @@ static int net_thread(void *data)
             iov.iov_len = RCV_BUF_1432;
             ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_1432, MSG_DONTWAIT);
             if (ret >= RCV_BUF_1432) {
-                // Сигналим userspace что есть 1432B для записи в yavlr
-                atomic_set(&yals_to_yav_ready_atomic, 1);
-                wake_up_interruptible(&yals_to_yav_wq);
+                // Копируем 1432B в shm и выставляем флаг готовности
+                memcpy(shm_buf + SHM_OFF_1432B, yals_to_yav_buf, RCV_BUF_1432);
+                *(int *)(shm_buf + SHM_OFF_FLAGS + FLAG_1432_RDY) = 1;
+
+                // Ждём пока userspace обработает (сбросит FLAG_1432_RDY)
+                while (*(int *)(shm_buf + SHM_OFF_FLAGS + FLAG_1432_RDY)) {
+                    if (kthread_should_stop()) goto out;
+                }
                 atomic_dec(&awaiting_1432);
             }
         }
@@ -198,9 +140,10 @@ out:
 static int __init yav_init(void)
 {
     pr_info("yav v%s\n", KERNEL_MODULE_VERSION);
-    register_chrdev(0, DEVICE_NAME_YANP_TO_YAV, &yanp_to_yav_fops);
-    register_chrdev(0, DEVICE_NAME_YAV_TO_YALS, &yav_to_yals_fops);
-    register_chrdev(0, DEVICE_NAME_YALS_TO_YAV, &yals_to_yav_fops);
+    shm_buf = kmalloc(SHM_SIZE, GFP_KERNEL); // Выделяем shared memory
+    if (!shm_buf) return -ENOMEM;
+    memset(shm_buf, 0, SHM_SIZE); // Обнуляем буфер и флаги
+    register_chrdev(0, DEVICE_NAME, &yav_fops); // Регистрируем одно устройство
     kthread = kthread_run(net_thread, NULL, "yav_thread");
     return 0;
 }
@@ -208,9 +151,8 @@ static int __init yav_init(void)
 static void __exit yav_exit(void)
 {
     if (kthread) kthread_stop(kthread);
-    unregister_chrdev(0, DEVICE_NAME_YANP_TO_YAV);
-    unregister_chrdev(0, DEVICE_NAME_YAV_TO_YALS);
-    unregister_chrdev(0, DEVICE_NAME_YALS_TO_YAV);
+    unregister_chrdev(0, DEVICE_NAME);
+    if (shm_buf) { kfree(shm_buf); shm_buf = NULL; }
     pr_info("yav unloaded\n");
 }
 
