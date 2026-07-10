@@ -13,7 +13,7 @@
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 #include <linux/jiffies.h>    // jiffies, time_after, HZ
 
-#define KERNEL_MODULE_VERSION "2.1.6"
+#define KERNEL_MODULE_VERSION "2.1.4"
 #define DEVICE_NAME_YANP_TO_YAV "yavnr"
 #define DEVICE_NAME_YAV_TO_YALS "yavlw"
 #define DEVICE_NAME_YALS_TO_YAV "yavlr"
@@ -52,8 +52,6 @@ static unsigned int yanp_to_yav_poll(struct file *f, poll_table *wait)
 static ssize_t yanp_to_yav_read(struct file *f, char __user *buf, size_t len, loff_t *off)
 {
     if (len > RCV_BUF_100) len = RCV_BUF_100;
-    pr_info("yav: user read %zu bytes from yavnr, data[0]=%02x [1]=%02x [2]=%02x [3]=%02x\n",
-        len, yanp_to_yav_buf[0], yanp_to_yav_buf[1], yanp_to_yav_buf[2], yanp_to_yav_buf[3]);
     if (copy_to_user(buf, yanp_to_yav_buf, len)) return -EFAULT;
     atomic_set(&pkt_100_id, -1);
     return len;
@@ -72,8 +70,6 @@ static ssize_t yav_to_yals_write(struct file *f, const char __user *buf, size_t 
 {
     if (len > SND_BUF_80) len = SND_BUF_80;
     if (copy_from_user(yav_to_yals_buf, buf, len)) return -EFAULT;
-    pr_info("yav: user wrote %zu bytes to yavlw, data[0]=%02x [1]=%02x [2]=%02x [3]=%02x\n",
-        len, yav_to_yals_buf[0], yav_to_yals_buf[1], yav_to_yals_buf[2], yav_to_yals_buf[3]);
     atomic_set(&yav_to_yals_ready_atomic, 1);
     wake_up_interruptible(&yav_to_yals_wq);
     return len;
@@ -91,8 +87,6 @@ static unsigned int yals_to_yav_poll(struct file *f, poll_table *wait)
 static ssize_t yals_to_yav_read(struct file *f, char __user *buf, size_t len, loff_t *off)
 {
     if (len > RCV_BUF_1432) len = RCV_BUF_1432;
-    pr_info("yav: user read %zu bytes from yavlr, data[0]=%02x [1]=%02x [2]=%02x [3]=%02x\n",
-        len, yals_to_yav_buf[0], yals_to_yav_buf[1], yals_to_yav_buf[2], yals_to_yav_buf[3]);
     if (copy_to_user(buf, yals_to_yav_buf, len)) return -EFAULT;
     atomic_set(&yals_to_yav_ready_atomic, 0);
     return len;
@@ -170,11 +164,7 @@ static int net_thread(void *data)
             atomic_set(&pkt_100_id, id);
             wake_up_interruptible(&yanp_to_yav_wq);
 
-            // Ждём, пока пользователь запишет данные в yavlw
-            wait_event_interruptible(yav_to_yals_wq, atomic_read(&yav_to_yals_ready_atomic));
-            atomic_set(&yav_to_yals_ready_atomic, 0);
-
-            // Отправляем 80 байт на 230
+            // Сразу отправляем 80 байт на 230
             memset(&addr_230, 0, sizeof(addr_230));
             addr_230.sin_family = AF_INET;
             addr_230.sin_port = htons(PORT_101);
