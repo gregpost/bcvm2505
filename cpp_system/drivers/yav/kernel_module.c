@@ -2,7 +2,7 @@
 // yav: 240->100B->yavnr, auto->80B->230, 230->1432B->yavlr
 
 #include <linux/module.h>     // MODULE_LICENSE, MODULE_AUTHOR, module_init, module_exit
-// pr_info, pr_err удалены для скорости
+#include <linux/kernel.h>     // pr_info, pr_err
 #include <linux/net.h>        // kernel_recvmsg, kernel_sendmsg, kernel_sock_shutdown
 #include <linux/in.h>         // struct sockaddr_in, INADDR_ANY
 #include <linux/fs.h>         // struct file_operations, register_chrdev, unregister_chrdev
@@ -11,7 +11,7 @@
 #include <linux/atomic.h>     // atomic_t, ATOMIC_INIT, atomic_read, atomic_set
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 
-#define KERNEL_MODULE_VERSION "4.0.1"
+#define KERNEL_MODULE_VERSION "4.0.2"
 #define DEVICE_NAME "yavshm" // Единое устройство shared memory
 #define SHM_SIZE 4096        // Общий размер: 100B + 80B + 1432B + флаги
 #define SHM_OFF_100B 0       // Смещение буфера 100B
@@ -87,6 +87,7 @@ static int net_thread(void *data)
         iov.iov_len = RCV_BUF_100;
         ret = kernel_recvmsg(sock_100, &msg, &iov, 1, RCV_BUF_100, MSG_DONTWAIT);
         if (ret >= RCV_BUF_100) {
+            pr_info("yav: rcvd 100B from 240\n");
             // Копируем 100B в shm и выставляем флаг готовности
             memcpy(shm_buf + SHM_OFF_100B, rcv_100_buf, RCV_BUF_100);
             *(int *)(shm_buf + SHM_OFF_FLAGS + FLAG_100_RDY) = 1;
@@ -108,6 +109,7 @@ static int net_thread(void *data)
             iov.iov_base = shm_buf + SHM_OFF_80B;
             iov.iov_len = SND_BUF_80;
             kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_80);
+            pr_info("yav: sent 80B to 230\n");
             *(int *)(shm_buf + SHM_OFF_FLAGS + FLAG_80_DONE) = 1; // Сигнал: 80B отправлены
             atomic_inc(&awaiting_1432);
         }
@@ -120,6 +122,7 @@ static int net_thread(void *data)
             iov.iov_len = RCV_BUF_1432;
             ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_1432, MSG_DONTWAIT);
             if (ret >= RCV_BUF_1432) {
+                pr_info("yav: rcvd 1432B from 230\n");
                 // Копируем 1432B в shm и выставляем флаг готовности
                 memcpy(shm_buf + SHM_OFF_1432B, rcv_1432_buf, RCV_BUF_1432);
                 *(int *)(shm_buf + SHM_OFF_FLAGS + FLAG_1432_RDY) = 1;
