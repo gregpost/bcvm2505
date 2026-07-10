@@ -1,7 +1,7 @@
 // main.c — Точка входа UDP утилиты, один запрос-ответ | q1w2e3r4
 #include "udp_packet_tool.h"             // PROGRAM_VERSION, SRC_IP, DST_IP, SRC_PORT, DST_PORT, TX_PACKET_SIZE, RX_PACKET_SIZE, OUTPUT_FILENAME | t5y6u7i8
 #include "udp_socket.h"                  // udp_socket_init, udp_socket_send, udp_socket_recv, udp_socket_close | o9p0a1s2
-#include "file_writer.h"                 // file_writer_save | d3f4g5h6
+#include "chardev_writer.h"              // chardev_writer_save | d3f4g5h6
 
 #include <stdio.h>                       // printf | t6y7u8i9
 #include <string.h>                      // memset | j7k8l9z0
