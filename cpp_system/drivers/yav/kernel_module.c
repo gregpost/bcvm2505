@@ -14,7 +14,7 @@
 #include <linux/jiffies.h>    // jiffies, time_after, HZ
 #include <linux/string.h>     // memset
 
-#define KERNEL_MODULE_VERSION "2.3.2"
+#define KERNEL_MODULE_VERSION "2.3.2-stable"
 #define PROC_DIR_NAME "yav"            // каталог в /proc/yav
 #define PROC_FILE_YANP_TO_YAV "yavnr"  // файл для данных от 240
 #define PROC_FILE_YAV_TO_YALS "yavlw"  // файл для данных на 230
