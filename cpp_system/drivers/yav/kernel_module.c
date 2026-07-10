@@ -2,7 +2,7 @@
 // yav: 240->100B->yavnr, auto->80B->230, 230->1432B->yavlr
 
 #include <linux/module.h>     // MODULE_LICENSE, MODULE_AUTHOR, module_init, module_exit
-// pr_info, pr_err удалены для скорости
+#include <linux/kernel.h>     // pr_info, pr_err
 #include <linux/net.h>        // kernel_recvmsg, kernel_sendmsg, kernel_sock_shutdown
 #include <linux/in.h>         // struct sockaddr_in, INADDR_ANY
 #include <linux/fs.h>         // struct file_operations, register_chrdev, unregister_chrdev, nonseekable_open
@@ -12,7 +12,7 @@
 #include <linux/atomic.h>     // atomic_t, ATOMIC_INIT, atomic_read, atomic_set
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 
-#define KERNEL_MODULE_VERSION "2.1.3"
+#define KERNEL_MODULE_VERSION "2.1.2"
 #define DEVICE_NAME_YANP_TO_YAV "yavnr"
 #define DEVICE_NAME_YAV_TO_YALS "yavlw"
 #define DEVICE_NAME_YALS_TO_YAV "yavlr"
@@ -149,8 +149,10 @@ static int net_thread(void *data)
         iov.iov_len = RCV_BUF_100;
         ret = kernel_recvmsg(sock_100, &msg, &iov, 1, RCV_BUF_100, MSG_DONTWAIT);
         if (ret >= RCV_BUF_100) {
-            atomic_set(&pkt_100_id, yanp_to_yav_buf[0] | (yanp_to_yav_buf[1] << 8) |
-                     (yanp_to_yav_buf[2] << 16) | (yanp_to_yav_buf[3] << 24));
+            int id = yanp_to_yav_buf[0] | (yanp_to_yav_buf[1] << 8) |
+                     (yanp_to_yav_buf[2] << 16) | (yanp_to_yav_buf[3] << 24);
+            pr_info("yav: rcvd 100B from 240, id=%d\n", id);
+            atomic_set(&pkt_100_id, id);
             wake_up_interruptible(&yanp_to_yav_wq);
 
             // Сразу отправляем 80 байт на 230
@@ -164,6 +166,7 @@ static int net_thread(void *data)
             iov.iov_base = yav_to_yals_buf;
             iov.iov_len = SND_BUF_80;
             kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_80);
+            pr_info("yav: sent 80B to 230\n");
             atomic_inc(&awaiting_1432); // Увеличили счётчик ожидаемых ответов
         }
 
@@ -173,7 +176,11 @@ static int net_thread(void *data)
             iov.iov_base = yals_to_yav_buf;
             iov.iov_len = RCV_BUF_1432;
             ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_1432, MSG_DONTWAIT);
+            if (ret > 0) {
+                pr_info("yav: rcvd %dB from 230 (awaiting=%d)\n", ret, atomic_read(&awaiting_1432));
+            }
             if (ret >= RCV_BUF_1432) {
+                pr_info("yav: rcvd full 1432B from 230\n");
                 atomic_set(&yals_to_yav_ready_atomic, 1);
                 wake_up_interruptible(&yals_to_yav_wq);
                 atomic_dec(&awaiting_1432);
