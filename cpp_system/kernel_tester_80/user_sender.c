@@ -5,7 +5,7 @@
 #include <unistd.h>       // usleep
 #include <stdint.h>       // uint8_t
 
-#define PROGRAM_VERSION "1.0.0"
+#define PROGRAM_VERSION "1.0.1"
 #define DEVICE_PATH "/dev/yavlw"
 #define PACKET_SIZE 80
 #define INTERVAL_US 500000  // полсекунды
@@ -28,6 +28,5 @@ int main(void)
         val = (uint8_t)(val * 2 + 1);          // 0→1, 1→3, 3→7, ... 255→0 (за счёт uint8_t)
         usleep(INTERVAL_US);
     }
-    // fclose(dev); // недостижимо, но компилятор требует return
     return 0;
 }
