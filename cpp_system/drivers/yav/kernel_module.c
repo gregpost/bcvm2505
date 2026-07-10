@@ -11,7 +11,7 @@
 #include <linux/atomic.h>     // atomic_t, ATOMIC_INIT, atomic_read, atomic_set
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 
-#define KERNEL_MODULE_VERSION "4.0.0"
+#define KERNEL_MODULE_VERSION "4.0.1"
 #define DEVICE_NAME "yavshm" // Единое устройство shared memory
 #define SHM_SIZE 4096        // Общий размер: 100B + 80B + 1432B + флаги
 #define SHM_OFF_100B 0       // Смещение буфера 100B
@@ -80,14 +80,15 @@ static int net_thread(void *data)
     if (ret < 0) { pr_err("bind 200 failed\n"); goto out; }
 
     while (!kthread_should_stop()) {
+        char rcv_100_buf[RCV_BUF_100]; // Временный буфер для приёма 100B
         // Приём 100 байт от 240 (неблокирующий)
         memset(&msg, 0, sizeof(msg));
-        iov.iov_base = yanp_to_yav_buf;
+        iov.iov_base = rcv_100_buf;
         iov.iov_len = RCV_BUF_100;
         ret = kernel_recvmsg(sock_100, &msg, &iov, 1, RCV_BUF_100, MSG_DONTWAIT);
         if (ret >= RCV_BUF_100) {
             // Копируем 100B в shm и выставляем флаг готовности
-            memcpy(shm_buf + SHM_OFF_100B, yanp_to_yav_buf, RCV_BUF_100);
+            memcpy(shm_buf + SHM_OFF_100B, rcv_100_buf, RCV_BUF_100);
             *(int *)(shm_buf + SHM_OFF_FLAGS + FLAG_100_RDY) = 1;
 
             // Ждём пока userspace подготовит 80B (выставит FLAG_80_RDY)
@@ -113,13 +114,14 @@ static int net_thread(void *data)
 
         // Приём 1432 байт от 230 (неблокирующий), пока есть ожидаемые ответы
         if (atomic_read(&awaiting_1432) > 0) {
+            char rcv_1432_buf[RCV_BUF_1432]; // Временный буфер для приёма 1432B
             memset(&msg, 0, sizeof(msg));
-            iov.iov_base = yals_to_yav_buf;
+            iov.iov_base = rcv_1432_buf;
             iov.iov_len = RCV_BUF_1432;
             ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_1432, MSG_DONTWAIT);
             if (ret >= RCV_BUF_1432) {
                 // Копируем 1432B в shm и выставляем флаг готовности
-                memcpy(shm_buf + SHM_OFF_1432B, yals_to_yav_buf, RCV_BUF_1432);
+                memcpy(shm_buf + SHM_OFF_1432B, rcv_1432_buf, RCV_BUF_1432);
                 *(int *)(shm_buf + SHM_OFF_FLAGS + FLAG_1432_RDY) = 1;
 
                 // Ждём пока userspace обработает (сбросит FLAG_1432_RDY)
