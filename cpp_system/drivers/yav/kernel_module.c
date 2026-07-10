@@ -5,8 +5,8 @@
 #include <linux/kernel.h>     // pr_info, pr_err
 #include <linux/net.h>        // kernel_recvmsg, kernel_sendmsg, kernel_sock_shutdown
 #include <linux/in.h>         // struct sockaddr_in, INADDR_ANY
-#include <linux/fs.h>         // struct file_operations, register_chrdev, unregister_chrdev, nonseekable_open
-#include <linux/device.h>     // struct class, class_create, device_create, class_destroy, device_destroy
+#include <linux/proc_fs.h>    // proc_create, proc_remove, struct proc_dir_entry, struct file_operations
+#include <linux/fs.h>         // struct file_operations, nonseekable_open
 #include <linux/uaccess.h>    // copy_to_user, copy_from_user
 #include <linux/wait.h>       // DECLARE_WAIT_QUEUE_HEAD, wait_event_interruptible, wake_up_interruptible
 #include <linux/atomic.h>     // atomic_t, ATOMIC_INIT, atomic_read, atomic_set
@@ -14,10 +14,11 @@
 #include <linux/jiffies.h>    // jiffies, time_after, HZ
 #include <linux/string.h>     // memset
 
-#define KERNEL_MODULE_VERSION "3.2.0"
-#define DEVICE_NAME_YANP_TO_YAV "yavnr" // символьное устройство данных от 240
-#define DEVICE_NAME_YAV_TO_YALS "yavlw" // символьное устройство данных на 230
-#define DEVICE_NAME_YALS_TO_YAV "yavlr" // символьное устройство данных от 230
+#define KERNEL_MODULE_VERSION "2.3.2-stable"
+#define PROC_DIR_NAME "yav"            // каталог в /proc/yav
+#define PROC_FILE_YANP_TO_YAV "yavnr"  // файл для данных от 240
+#define PROC_FILE_YAV_TO_YALS "yavlw"  // файл для данных на 230
+#define PROC_FILE_YALS_TO_YAV "yavlr"  // файл для данных от 230
 #define HOST_240_IP 0xF011A8C0        // 192.168.17.240
 #define HOST_230_IP 0xE611A8C0        // 192.168.17.230
 #define PORT_100 100
@@ -33,13 +34,10 @@ static struct task_struct *kthread = NULL;
 static char yanp_to_yav_buf[RCV_BUF_100];
 static char yav_to_yals_buf[SND_BUF_80];
 static char yals_to_yav_buf[RCV_BUF_1432];
-static int major_yavnr = 0; // старший номер устройства yavnr
-static int major_yavlw = 0; // старший номер устройства yavlw
-static int major_yavlr = 0; // старший номер устройства yavlr
-static struct class *yav_class = NULL; // класс для автосоздания /dev/yav*
-static struct device *dev_yavnr = NULL; // устройство /dev/yavnr
-static struct device *dev_yavlw = NULL; // устройство /dev/yavlw
-static struct device *dev_yavlr = NULL; // устройство /dev/yavlr
+static struct proc_dir_entry *proc_dir = NULL; // корневая директория /proc/yav
+static struct proc_dir_entry *proc_yavnr = NULL; // /proc/yav/yavnr
+static struct proc_dir_entry *proc_yavlw = NULL; // /proc/yav/yavlw
+static struct proc_dir_entry *proc_yavlr = NULL; // /proc/yav/yavlr
 static DECLARE_WAIT_QUEUE_HEAD(yanp_to_yav_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yav_to_yals_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yals_to_yav_wq);
@@ -49,73 +47,49 @@ static atomic_t pkt_100_id = ATOMIC_INIT(-1);
 static atomic_t awaiting_1432 = ATOMIC_INIT(0); // Счётчик ожидаемых ответов 1432B от 230
 static int pkt_100_count = 0;                   // счётчик пакетов от 240 для логов раз в 5с
 
-// chrdev read: чтение 100B буфера
+// procfs read: чтение 100B буфера из userspace
 static ssize_t yanp_to_yav_read(struct file *f, char __user *buf, size_t len, loff_t *off)
 {
+    if (*off > 0) return 0; // EOF после первого чтения
     if (len > RCV_BUF_100) len = RCV_BUF_100;
     if (copy_to_user(buf, yanp_to_yav_buf, len)) return -EFAULT;
+    *off += len;
     atomic_set(&pkt_100_id, -1); // сброс флага готовности
     return len;
 }
 
-// chrdev write: запись 80B буфера и немедленная отправка на 230
+// procfs write: запись 80B буфера из userspace
 static ssize_t yav_to_yals_write(struct file *f, const char __user *buf, size_t len, loff_t *off)
 {
-    struct sockaddr_in addr_230;
-    struct kvec iov;
-    struct msghdr msg;
     size_t wlen = (len > SND_BUF_80) ? SND_BUF_80 : len;
     if (copy_from_user(yav_to_yals_buf, buf, wlen)) return -EFAULT;
-    // Отправка 80 байт на 230 через сокет 200
-    memset(&addr_230, 0, sizeof(addr_230));
-    addr_230.sin_family = AF_INET;
-    addr_230.sin_port = htons(PORT_101);
-    addr_230.sin_addr.s_addr = HOST_230_IP;
-    memset(&msg, 0, sizeof(msg));
-    msg.msg_name = &addr_230;
-    msg.msg_namelen = sizeof(addr_230);
-    iov.iov_base = yav_to_yals_buf;
-    iov.iov_len = SND_BUF_80;
-    kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_80);
     atomic_set(&yav_to_yals_ready_atomic, 1);
     wake_up_interruptible(&yav_to_yals_wq);
     return wlen;
 }
 
-// chrdev read: чтение 1432B буфера
+// procfs read: чтение 1432B буфера из userspace
 static ssize_t yals_to_yav_read(struct file *f, char __user *buf, size_t len, loff_t *off)
 {
+    if (*off > 0) return 0; // EOF после первого чтения
     if (len > RCV_BUF_1432) len = RCV_BUF_1432;
     if (copy_to_user(buf, yals_to_yav_buf, len)) return -EFAULT;
+    *off += len;
     atomic_set(&yals_to_yav_ready_atomic, 0); // сброс флага готовности
     return len;
 }
 
-// chrdev file_operations с open/release для nonseekable
-static int yanp_to_yav_open(struct inode *i, struct file *f) { return nonseekable_open(i, f); }
-static int yanp_to_yav_release(struct inode *i, struct file *f) { return 0; }
+// procfs file_operations для трёх файлов
 static const struct file_operations yanp_to_yav_fops = {
     .owner = THIS_MODULE,
-    .open = yanp_to_yav_open,
-    .release = yanp_to_yav_release,
     .read = yanp_to_yav_read,
 };
-
-static int yav_to_yals_open(struct inode *i, struct file *f) { return nonseekable_open(i, f); }
-static int yav_to_yals_release(struct inode *i, struct file *f) { return 0; }
 static const struct file_operations yav_to_yals_fops = {
     .owner = THIS_MODULE,
-    .open = yav_to_yals_open,
-    .release = yav_to_yals_release,
     .write = yav_to_yals_write,
 };
-
-static int yals_to_yav_open(struct inode *i, struct file *f) { return nonseekable_open(i, f); }
-static int yals_to_yav_release(struct inode *i, struct file *f) { return 0; }
 static const struct file_operations yals_to_yav_fops = {
     .owner = THIS_MODULE,
-    .open = yals_to_yav_open,
-    .release = yals_to_yav_release,
     .read = yals_to_yav_read,
 };
 
@@ -124,9 +98,10 @@ static int net_thread(void *data)
     struct sockaddr_in addr_100, addr_200_src, addr_230;
     struct kvec iov;
     struct msghdr msg;
-    unsigned long last_log_1432;              // метка последнего лога приёма 1432B
+    unsigned long last_log_100, last_log_80, last_log_1432; // метки логов
     int ret;
 
+    last_log_80 = 0;                          // метка последнего лога отправки 80B
     last_log_1432 = 0;                        // метка последнего лога приёма 1432B
     ret = sock_create(AF_INET, SOCK_DGRAM, IPPROTO_UDP, &sock_100);
     if (ret < 0) { pr_err("sock_create 100 failed\n"); return ret; }
@@ -165,6 +140,23 @@ static int net_thread(void *data)
             }
             atomic_set(&pkt_100_id, id);
             wake_up_interruptible(&yanp_to_yav_wq);
+
+            // Сразу отправляем 80 байт на 230
+            memset(&addr_230, 0, sizeof(addr_230));
+            addr_230.sin_family = AF_INET;
+            addr_230.sin_port = htons(PORT_101);
+            addr_230.sin_addr.s_addr = HOST_230_IP;
+            memset(&msg, 0, sizeof(msg));
+            msg.msg_name = &addr_230;
+            msg.msg_namelen = sizeof(addr_230);
+            iov.iov_base = yav_to_yals_buf;
+            iov.iov_len = SND_BUF_80;
+            kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_80);
+            if (time_after(jiffies, last_log_80 + 5 * HZ)) { // лог раз в 5 секунд
+                pr_info("yav: sent 80B to 230, [0]=%02x [1]=%02x [2]=%02x [3]=%02x\n",
+                    yav_to_yals_buf[0], yav_to_yals_buf[1], yav_to_yals_buf[2], yav_to_yals_buf[3]);
+                last_log_80 = jiffies;
+            }
             atomic_inc(&awaiting_1432); // Увеличили счётчик ожидаемых ответов
         }
 
@@ -196,19 +188,13 @@ out:
 static int __init yav_init(void)
 {
     pr_info("yav v%s\n", KERNEL_MODULE_VERSION);
-    major_yavnr = register_chrdev(0, DEVICE_NAME_YANP_TO_YAV, &yanp_to_yav_fops);
-    major_yavlw = register_chrdev(0, DEVICE_NAME_YAV_TO_YALS, &yav_to_yals_fops);
-    major_yavlr = register_chrdev(0, DEVICE_NAME_YALS_TO_YAV, &yals_to_yav_fops);
-    if (major_yavnr < 0 || major_yavlw < 0 || major_yavlr < 0) {
-        pr_err("register_chrdev failed\n"); return -ENOMEM;
-    }
-    yav_class = class_create(THIS_MODULE, "yav");
-    if (IS_ERR(yav_class)) { pr_err("class_create failed\n"); return PTR_ERR(yav_class); }
-    dev_yavnr = device_create(yav_class, NULL, MKDEV(major_yavnr, 0), NULL, DEVICE_NAME_YANP_TO_YAV);
-    dev_yavlw = device_create(yav_class, NULL, MKDEV(major_yavlw, 0), NULL, DEVICE_NAME_YAV_TO_YALS);
-    dev_yavlr = device_create(yav_class, NULL, MKDEV(major_yavlr, 0), NULL, DEVICE_NAME_YALS_TO_YAV);
-    if (IS_ERR(dev_yavnr) || IS_ERR(dev_yavlw) || IS_ERR(dev_yavlr)) {
-        pr_err("device_create failed\n"); return -ENOMEM;
+    proc_dir = proc_mkdir(PROC_DIR_NAME, NULL);
+    if (!proc_dir) { pr_err("proc_mkdir failed\n"); return -ENOMEM; }
+    proc_yavnr = proc_create(PROC_FILE_YANP_TO_YAV, 0444, proc_dir, &yanp_to_yav_fops);
+    proc_yavlw = proc_create(PROC_FILE_YAV_TO_YALS, 0222, proc_dir, &yav_to_yals_fops);
+    proc_yavlr = proc_create(PROC_FILE_YALS_TO_YAV, 0444, proc_dir, &yals_to_yav_fops);
+    if (!proc_yavnr || !proc_yavlw || !proc_yavlr) {
+        pr_err("proc_create failed\n"); return -ENOMEM;
     }
     kthread = kthread_run(net_thread, NULL, "yav_thread");
     return 0;
@@ -217,13 +203,10 @@ static int __init yav_init(void)
 static void __exit yav_exit(void)
 {
     if (kthread) kthread_stop(kthread);
-    if (dev_yavlr) device_destroy(yav_class, MKDEV(major_yavlr, 0));
-    if (dev_yavlw) device_destroy(yav_class, MKDEV(major_yavlw, 0));
-    if (dev_yavnr) device_destroy(yav_class, MKDEV(major_yavnr, 0));
-    if (yav_class) class_destroy(yav_class);
-    if (major_yavnr >= 0) unregister_chrdev(major_yavnr, DEVICE_NAME_YANP_TO_YAV);
-    if (major_yavlw >= 0) unregister_chrdev(major_yavlw, DEVICE_NAME_YAV_TO_YALS);
-    if (major_yavlr >= 0) unregister_chrdev(major_yavlr, DEVICE_NAME_YALS_TO_YAV);
+    if (proc_yavlr) proc_remove(proc_yavlr);
+    if (proc_yavlw) proc_remove(proc_yavlw);
+    if (proc_yavnr) proc_remove(proc_yavnr);
+    if (proc_dir) proc_remove(proc_dir);
     pr_info("yav unloaded\n");
 }
 
