@@ -5,7 +5,7 @@
 #include <unistd.h>       // usleep
 #include <stdint.h>       // uint8_t
 
-#define PROGRAM_VERSION "1.0.5"               // a1b2c3_user_sender.c
+#define PROGRAM_VERSION "1.0.6"               // a1b2c3_user_sender.c
 #define DEVICE_PATH "/dev/yavlw"              // d4e5f6_user_sender.c
 #define PACKET_SIZE 80                        // g7h8i9_user_sender.c
 #define INTERVAL_US 500000                    // j0k1l2_user_sender.c — полсекунды
