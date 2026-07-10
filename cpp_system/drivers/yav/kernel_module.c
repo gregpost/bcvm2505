@@ -12,7 +12,7 @@
 #include <linux/atomic.h>     // atomic_t, ATOMIC_INIT, atomic_read, atomic_set
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 
-#define KERNEL_MODULE_VERSION "2.1.1"
+#define KERNEL_MODULE_VERSION "2.1.2"
 #define DEVICE_NAME_YANP_TO_YAV "yavnr"
 #define DEVICE_NAME_YAV_TO_YALS "yavlw"
 #define DEVICE_NAME_YALS_TO_YAV "yavlr"
@@ -176,11 +176,14 @@ static int net_thread(void *data)
             iov.iov_base = yals_to_yav_buf;
             iov.iov_len = RCV_BUF_1432;
             ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_1432, MSG_DONTWAIT);
+            if (ret > 0) {
+                pr_info("yav: rcvd %dB from 230 (awaiting=%d)\n", ret, atomic_read(&awaiting_1432));
+            }
             if (ret >= RCV_BUF_1432) {
-                pr_info("yav: rcvd 1432B from 230\n");
+                pr_info("yav: rcvd full 1432B from 230\n");
                 atomic_set(&yals_to_yav_ready_atomic, 1);
                 wake_up_interruptible(&yals_to_yav_wq);
-                atomic_dec(&awaiting_1432); // Уменьшили счётчик
+                atomic_dec(&awaiting_1432);
             }
         }
     }
