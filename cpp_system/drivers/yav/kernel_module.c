@@ -12,7 +12,7 @@
 #include <linux/atomic.h>     // atomic_t, ATOMIC_INIT, atomic_read, atomic_set
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 
-#define KERNEL_MODULE_VERSION "1.7.0"
+#define KERNEL_MODULE_VERSION "1.8.0"
 #define DEVICE_NAME_YANP_TO_YAV "yavnr"
 #define DEVICE_NAME_YAV_TO_YALS "yavlw"
 #define DEVICE_NAME_YALS_TO_YAV "yavlr"
@@ -22,14 +22,14 @@
 #define PORT_101 101
 #define PORT_200 200
 #define RCV_BUF_100 100
-#define SND_BUF_152 152
+#define SND_BUF_80 80
 #define RCV_BUF_8192 8192
 
 static struct socket *sock_100 = NULL;
 static struct socket *sock_200 = NULL;
 static struct task_struct *kthread = NULL;
 static char yanp_to_yav_buf[RCV_BUF_100];
-static char yav_to_yals_buf[SND_BUF_152];
+static char yav_to_yals_buf[SND_BUF_80];
 static char yals_to_yav_buf[RCV_BUF_8192];
 static DECLARE_WAIT_QUEUE_HEAD(yanp_to_yav_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yav_to_yals_wq);
@@ -66,7 +66,7 @@ static unsigned int yav_to_yals_poll(struct file *f, poll_table *wait)
 
 static ssize_t yav_to_yals_write(struct file *f, const char __user *buf, size_t len, loff_t *off)
 {
-    if (len > SND_BUF_152) len = SND_BUF_152;
+    if (len > SND_BUF_80) len = SND_BUF_80;
     if (copy_from_user(yav_to_yals_buf, buf, len)) return -EFAULT;
     atomic_set(&yav_to_yals_ready_atomic, 1);
     wake_up_interruptible(&yav_to_yals_wq);
@@ -163,9 +163,9 @@ static int net_thread(void *data)
             msg.msg_name = &addr_230;
             msg.msg_namelen = sizeof(addr_230);
             iov.iov_base = yav_to_yals_buf;
-            iov.iov_len = SND_BUF_152;
-            kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_152);
-            pr_info("yav: sent 152B to 230\n");
+            iov.iov_len = SND_BUF_80;
+            kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_80);
+            pr_info("yav: sent 80B to 230\n");
             atomic_set(&yav_to_yals_ready_atomic, 0);
         }
 
