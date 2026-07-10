@@ -11,7 +11,7 @@
 #include <linux/atomic.h>     // atomic_t, ATOMIC_INIT, atomic_read, atomic_set
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 
-#define KERNEL_MODULE_VERSION "4.0.2"
+#define KERNEL_MODULE_VERSION "4.0.3"
 #define DEVICE_NAME "yavshm" // Единое устройство shared memory
 #define SHM_SIZE 4096        // Общий размер: 100B + 80B + 1432B + флаги
 #define SHM_OFF_100B 0       // Смещение буфера 100B
@@ -42,8 +42,9 @@ static atomic_t awaiting_1432 = ATOMIC_INIT(0); // Счётчик ожидаем
 // Единый mmap для устройства
 static int yav_mmap(struct file *f, struct vm_area_struct *vma)
 {
-    unsigned long pfn = virt_to_phys(shm_buf) >> PAGE_SHIFT;
-    return remap_pfn_range(vma, vma->vm_start, pfn,
+    // Используем page-based mapping вместо virt_to_phys для kmalloc-памяти
+    struct page *page = virt_to_page(shm_buf);
+    return remap_pfn_range(vma, vma->vm_start, page_to_pfn(page),
                            vma->vm_end - vma->vm_start, vma->vm_page_prot);
 }
 
@@ -79,6 +80,7 @@ static int net_thread(void *data)
     ret = sock_200->ops->bind(sock_200, (struct sockaddr *)&addr_200_src, sizeof(addr_200_src));
     if (ret < 0) { pr_err("bind 200 failed\n"); goto out; }
 
+    pr_info("yav: net_thread started, waiting for packets\n");
     while (!kthread_should_stop()) {
         char rcv_100_buf[RCV_BUF_100]; // Временный буфер для приёма 100B
         // Приём 100 байт от 240 (неблокирующий)
@@ -134,6 +136,8 @@ static int net_thread(void *data)
                 atomic_dec(&awaiting_1432);
             }
         }
+        // Уступаем процессор, чтобы не грузить ядро в холостую
+        if (ret < 0) schedule();
     }
 
 out:
@@ -149,7 +153,15 @@ static int __init yav_init(void)
     if (!shm_buf) return -ENOMEM;
     memset(shm_buf, 0, SHM_SIZE); // Обнуляем буфер и флаги
     register_chrdev(0, DEVICE_NAME, &yav_fops); // Регистрируем одно устройство
+    pr_info("yav: device registered\n");
     kthread = kthread_run(net_thread, NULL, "yav_thread");
+    if (IS_ERR(kthread)) {
+        pr_err("yav: kthread_run failed\n");
+        unregister_chrdev(0, DEVICE_NAME);
+        kfree(shm_buf);
+        return PTR_ERR(kthread);
+    }
+    pr_info("yav: thread started\n");
     return 0;
 }
 
