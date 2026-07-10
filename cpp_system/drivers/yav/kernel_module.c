@@ -14,7 +14,7 @@
 #include <linux/jiffies.h>    // jiffies, time_after, HZ
 #include <linux/string.h>     // memset
 
-#define KERNEL_MODULE_VERSION "2.3.0"
+#define KERNEL_MODULE_VERSION "2.3.2"
 #define PROC_DIR_NAME "yav"            // каталог в /proc/yav
 #define PROC_FILE_YANP_TO_YAV "yavnr"  // файл для данных от 240
 #define PROC_FILE_YAV_TO_YALS "yavlw"  // файл для данных на 230
@@ -45,6 +45,7 @@ static atomic_t yav_to_yals_ready_atomic = ATOMIC_INIT(0);
 static atomic_t yals_to_yav_ready_atomic = ATOMIC_INIT(0);
 static atomic_t pkt_100_id = ATOMIC_INIT(-1);
 static atomic_t awaiting_1432 = ATOMIC_INIT(0); // Счётчик ожидаемых ответов 1432B от 230
+static int pkt_100_count = 0;                   // счётчик пакетов от 240 для логов раз в 5с
 
 // procfs read: чтение 100B буфера из userspace
 static ssize_t yanp_to_yav_read(struct file *f, char __user *buf, size_t len, loff_t *off)
@@ -100,7 +101,6 @@ static int net_thread(void *data)
     unsigned long last_log_100, last_log_80, last_log_1432; // метки логов
     int ret;
 
-    last_log_100 = 0;                         // метка последнего лога приёма 100B
     last_log_80 = 0;                          // метка последнего лога отправки 80B
     last_log_1432 = 0;                        // метка последнего лога приёма 1432B
     ret = sock_create(AF_INET, SOCK_DGRAM, IPPROTO_UDP, &sock_100);
@@ -132,10 +132,11 @@ static int net_thread(void *data)
         if (ret >= RCV_BUF_100) {
             int id = yanp_to_yav_buf[0] | (yanp_to_yav_buf[1] << 8) |
                      (yanp_to_yav_buf[2] << 16) | (yanp_to_yav_buf[3] << 24);
-            if (time_after(jiffies, last_log_100 + HZ)) { // лог раз в секунду
+            pkt_100_count++; // инкремент счётчика пакетов от 240
+            if (pkt_100_count >= 500) { // 500 пакетов * 10мс = 5 секунд
                 pr_info("yav: rcvd 100B from 240, id=%d, [0]=%02x [1]=%02x [2]=%02x [3]=%02x\n",
                     id, yanp_to_yav_buf[0], yanp_to_yav_buf[1], yanp_to_yav_buf[2], yanp_to_yav_buf[3]);
-                last_log_100 = jiffies;
+                pkt_100_count = 0; // сброс счётчика
             }
             atomic_set(&pkt_100_id, id);
             wake_up_interruptible(&yanp_to_yav_wq);
@@ -151,7 +152,7 @@ static int net_thread(void *data)
             iov.iov_base = yav_to_yals_buf;
             iov.iov_len = SND_BUF_80;
             kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_80);
-            if (time_after(jiffies, last_log_80 + HZ)) { // лог раз в секунду
+            if (time_after(jiffies, last_log_80 + 5 * HZ)) { // лог раз в 5 секунд
                 pr_info("yav: sent 80B to 230, [0]=%02x [1]=%02x [2]=%02x [3]=%02x\n",
                     yav_to_yals_buf[0], yav_to_yals_buf[1], yav_to_yals_buf[2], yav_to_yals_buf[3]);
                 last_log_80 = jiffies;
@@ -166,7 +167,7 @@ static int net_thread(void *data)
             iov.iov_len = RCV_BUF_1432;
             ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_1432, MSG_DONTWAIT);
             if (ret >= RCV_BUF_1432) {
-                if (time_after(jiffies, last_log_1432 + HZ)) { // лог раз в секунду
+                if (time_after(jiffies, last_log_1432 + 5 * HZ)) { // лог раз в 5 секунд
                     pr_info("yav: rcvd full 1432B from 230, [0]=%02x [1]=%02x [2]=%02x [3]=%02x\n",
                         yals_to_yav_buf[0], yals_to_yav_buf[1], yals_to_yav_buf[2], yals_to_yav_buf[3]);
                     last_log_1432 = jiffies;
