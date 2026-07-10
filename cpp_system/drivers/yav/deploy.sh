@@ -1,4 +1,10 @@
 #!/bin/bash
-# deploy - build and copy kernel module to target device
+# deploy - build, copy kernel module, reload and ssh to target device
 
-make clean && make all && scp yav.ko root@192.168.17.246:/home/
+TARGET="root@192.168.17.246"
+MODULE_PATH="/home/yav.ko"
+
+make clean && make all && \
+scp yav.ko $TARGET:$MODULE_PATH && \
+ssh $TARGET "rmmod yav 2>/dev/null; insmod $MODULE_PATH" && \
+ssh -t $TARGET
