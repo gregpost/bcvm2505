@@ -1,5 +1,5 @@
 // file: kernel_module.c
-// yav: 240->100B->yanp_to_yav, userspace->152B->yav_to_yals->230, 230->8192B->yals_to_yav
+// yav: 240->100B->yavnr, auto->80B->230, 230->1432B->yavlr
 
 #include <linux/module.h>     // MODULE_LICENSE, MODULE_AUTHOR, module_init, module_exit
 #include <linux/kernel.h>     // pr_info, pr_err
@@ -12,7 +12,7 @@
 #include <linux/atomic.h>     // atomic_t, ATOMIC_INIT, atomic_read, atomic_set
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 
-#define KERNEL_MODULE_VERSION "1.8.0"
+#define KERNEL_MODULE_VERSION "2.0.0"
 #define DEVICE_NAME_YANP_TO_YAV "yavnr"
 #define DEVICE_NAME_YAV_TO_YALS "yavlw"
 #define DEVICE_NAME_YALS_TO_YAV "yavlr"
@@ -23,14 +23,14 @@
 #define PORT_200 200
 #define RCV_BUF_100 100
 #define SND_BUF_80 80
-#define RCV_BUF_8192 8192
+#define RCV_BUF_1432 1432
 
 static struct socket *sock_100 = NULL;
 static struct socket *sock_200 = NULL;
 static struct task_struct *kthread = NULL;
 static char yanp_to_yav_buf[RCV_BUF_100];
 static char yav_to_yals_buf[SND_BUF_80];
-static char yals_to_yav_buf[RCV_BUF_8192];
+static char yals_to_yav_buf[RCV_BUF_1432];
 static DECLARE_WAIT_QUEUE_HEAD(yanp_to_yav_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yav_to_yals_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yals_to_yav_wq);
@@ -84,7 +84,7 @@ static unsigned int yals_to_yav_poll(struct file *f, poll_table *wait)
 
 static ssize_t yals_to_yav_read(struct file *f, char __user *buf, size_t len, loff_t *off)
 {
-    if (len > RCV_BUF_8192) len = RCV_BUF_8192;
+    if (len > RCV_BUF_1432) len = RCV_BUF_1432;
     if (copy_to_user(buf, yals_to_yav_buf, len)) return -EFAULT;
     atomic_set(&yals_to_yav_ready_atomic, 0);
     return len;
