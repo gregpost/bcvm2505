@@ -1,7 +1,8 @@
 # Makefile — сборка user_sender под ARM buildroot
 # c9d0e1_Makefile
 
-CC = $(CROSS_COMPILE)gcc                     # f2g3h4_Makefile — кросс-компилятор из buildroot
+CROSS_COMPILE ?= arm-buildroot-linux-uclibcgnueabihf- # f2g3h4_Makefile — префикс по умолчанию для ARM
+CC = $(CROSS_COMPILE)gcc                     # g3h4i5_Makefile — кросс-компилятор из buildroot
 CFLAGS = -Wall -Wextra -Os -static           # i5j6k7_Makefile — флаги: warnings, оптимизация, статическая линковка
 TARGET = user_sender                         # l8m9n0_Makefile — имя выходного бинарника
 SRCS = user_sender.c                         # o1p2q3_Makefile — единственный исходник
