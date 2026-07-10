@@ -14,7 +14,7 @@
 #include <linux/jiffies.h>    // jiffies, time_after, HZ
 #include <linux/string.h>     // memset
 
-#define KERNEL_MODULE_VERSION "2.2.1"
+#define KERNEL_MODULE_VERSION "2.2.2"
 #define SYSFS_DIR_NAME "yav"           // каталог в /sys/kernel/yav
 #define SYSFS_ATTR_YANP_TO_YAV "yavnr" // атрибут для данных от 240
 #define SYSFS_ATTR_YAV_TO_YALS "yavlw" // атрибут для данных на 230
@@ -71,7 +71,7 @@ static ssize_t yals_to_yav_show(struct kobject *kobj, struct kobj_attribute *att
 
 // sysfs-атрибуты: замена file_operations на kobj_attribute
 static struct kobj_attribute yanp_to_yav_attr = __ATTR(yavnr, 0444, yanp_to_yav_show, NULL);
-static struct kobj_attribute yav_to_yals_attr = __ATTR(yavlw, 0622, NULL, yav_to_yals_store);
+static struct kobj_attribute yav_to_yals_attr = __ATTR(yavlw, 0200, NULL, yav_to_yals_store);
 static struct kobj_attribute yals_to_yav_attr = __ATTR(yavlr, 0444, yals_to_yav_show, NULL);
 static struct attribute *yav_attrs[] = {
     &yanp_to_yav_attr.attr,
@@ -88,8 +88,12 @@ static int net_thread(void *data)
     struct sockaddr_in addr_100, addr_200_src, addr_230;
     struct kvec iov;
     struct msghdr msg;
+    unsigned long last_log_100, last_log_80, last_log_1432; // метки логов
     int ret;
 
+    last_log_100 = 0;                         // метка последнего лога приёма 100B
+    last_log_80 = 0;                          // метка последнего лога отправки 80B
+    last_log_1432 = 0;                        // метка последнего лога приёма 1432B
     ret = sock_create(AF_INET, SOCK_DGRAM, IPPROTO_UDP, &sock_100);
     if (ret < 0) { pr_err("sock_create 100 failed\n"); return ret; }
 
@@ -109,11 +113,6 @@ static int net_thread(void *data)
     addr_200_src.sin_addr.s_addr = INADDR_ANY;
     ret = sock_200->ops->bind(sock_200, (struct sockaddr *)&addr_200_src, sizeof(addr_200_src));
     if (ret < 0) { pr_err("bind 200 failed\n"); goto out; }
-
-    unsigned long last_log_100, last_log_80, last_log_1432; // метки логов
-    last_log_100 = 0;                         // метка последнего лога приёма 100B
-    last_log_80 = 0;                          // метка последнего лога отправки 80B
-    last_log_1432 = 0;                        // метка последнего лога приёма 1432B
 
     while (!kthread_should_stop()) {
         // Приём 100 байт от 240 (неблокирующий)
