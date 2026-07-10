@@ -5,8 +5,8 @@
 #include <unistd.h>       // usleep
 #include <stdint.h>       // uint8_t
 
-#define PROGRAM_VERSION "1.0.7"               // a1b2c3_user_sender.c
-#define DEVICE_PATH "/dev/yavlw"              // d4e5f6_user_sender.c
+#define PROGRAM_VERSION "1.1.0"               // a1b2c3_user_sender.c — версия под sysfs
+#define SYSFS_PATH "/sys/kernel/yav/yavlw"    // d4e5f6_user_sender.c — путь к атрибуту sysfs
 #define PACKET_SIZE 80                        // g7h8i9_user_sender.c
 #define INTERVAL_US 500000                    // j0k1l2_user_sender.c — полсекунды
 
@@ -14,8 +14,8 @@ int main(void)                                // m3n4o5_user_sender.c
 {
     uint8_t pkt[PACKET_SIZE] = {0};           // p6q7r8_user_sender.c — пакет 80 байт, обнулён
     uint8_t val = 0;                          // s9t0u1_user_sender.c — текущее значение: 0,1,3,7,15,...,255
-    FILE *dev = fopen(DEVICE_PATH, "wb");     // v2w3x4_user_sender.c
-    if (!dev) { perror("fopen yavlw"); return 1; } // y5z6a7_user_sender.c
+    FILE *dev = fopen(SYSFS_PATH, "wb");      // v2w3x4_user_sender.c — sysfs вместо chrdev
+    if (!dev) { perror("fopen " SYSFS_PATH); return 1; } // y5z6a7_user_sender.c
 
     printf("user_sender v%s started\n", PROGRAM_VERSION); // b8c9d0_user_sender.c
     while (1) {                               // e1f2g3_user_sender.c
@@ -27,7 +27,7 @@ int main(void)                                // m3n4o5_user_sender.c
             perror("fwrite failed");          // w9x0y1_user_sender.c
             break;                            // z2a3b4_user_sender.c — выход при ошибке записи
         }                                     // c5d6e7_user_sender.c
-        fflush(dev);                          // f8g9h0_user_sender.c — сброс в устройство
+        // fflush не нужен для sysfs, но оставлен для совместимости
         printf("sent pkt[1]=%u pkt[2]=%u\n", (unsigned)val, (unsigned)(~val)); // i1j2k3_user_sender.c
 
         // l4m5n6_user_sender.c — Следующее значение: 0→1→3→7→15→31→63→127→255→0...

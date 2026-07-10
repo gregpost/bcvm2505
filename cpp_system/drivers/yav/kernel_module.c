@@ -5,18 +5,20 @@
 #include <linux/kernel.h>     // pr_info, pr_err
 #include <linux/net.h>        // kernel_recvmsg, kernel_sendmsg, kernel_sock_shutdown
 #include <linux/in.h>         // struct sockaddr_in, INADDR_ANY
-#include <linux/fs.h>         // struct file_operations, register_chrdev, unregister_chrdev, nonseekable_open
-#include <linux/uaccess.h>    // copy_to_user, copy_from_user
-#include <linux/poll.h>       // poll_table, poll_wait, EPOLLIN, EPOLLOUT
+#include <linux/kobject.h>    // struct kobject, kobject_create_and_add, kobject_put, sysfs_ops
+#include <linux/sysfs.h>      // struct kobj_attribute, sysfs_create_group, sysfs_remove_group
+#include <linux/uaccess.h>    // copy_to_user, copy_from_user — пока оставлен для совместимости
 #include <linux/wait.h>       // DECLARE_WAIT_QUEUE_HEAD, wait_event_interruptible, wake_up_interruptible
 #include <linux/atomic.h>     // atomic_t, ATOMIC_INIT, atomic_read, atomic_set
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 #include <linux/jiffies.h>    // jiffies, time_after, HZ
+#include <linux/string.h>     // memset
 
-#define KERNEL_MODULE_VERSION "2.1.4"
-#define DEVICE_NAME_YANP_TO_YAV "yavnr"
-#define DEVICE_NAME_YAV_TO_YALS "yavlw"
-#define DEVICE_NAME_YALS_TO_YAV "yavlr"
+#define KERNEL_MODULE_VERSION "2.2.1"
+#define SYSFS_DIR_NAME "yav"           // каталог в /sys/kernel/yav
+#define SYSFS_ATTR_YANP_TO_YAV "yavnr" // атрибут для данных от 240
+#define SYSFS_ATTR_YAV_TO_YALS "yavlw" // атрибут для данных на 230
+#define SYSFS_ATTR_YALS_TO_YAV "yavlr" // атрибут для данных от 230
 #define HOST_240_IP 0xF011A8C0        // 192.168.17.240
 #define HOST_230_IP 0xE611A8C0        // 192.168.17.230
 #define PORT_100 100
@@ -32,6 +34,7 @@ static struct task_struct *kthread = NULL;
 static char yanp_to_yav_buf[RCV_BUF_100];
 static char yav_to_yals_buf[SND_BUF_80];
 static char yals_to_yav_buf[RCV_BUF_1432];
+static struct kobject *yav_kobj = NULL; // корневой kobject для /sys/kernel/yav
 static DECLARE_WAIT_QUEUE_HEAD(yanp_to_yav_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yav_to_yals_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yals_to_yav_wq);
@@ -40,80 +43,44 @@ static atomic_t yals_to_yav_ready_atomic = ATOMIC_INIT(0);
 static atomic_t pkt_100_id = ATOMIC_INIT(-1);
 static atomic_t awaiting_1432 = ATOMIC_INIT(0); // Счётчик ожидаемых ответов 1432B от 230
 
-static int yanp_to_yav_open(struct inode *i, struct file *f) { return nonseekable_open(i, f); }
-static int yanp_to_yav_release(struct inode *i, struct file *f) { return 0; }
-
-static unsigned int yanp_to_yav_poll(struct file *f, poll_table *wait)
+// sysfs show: чтение 100B буфера из userspace
+static ssize_t yanp_to_yav_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
 {
-    poll_wait(f, &yanp_to_yav_wq, wait);
-    return atomic_read(&pkt_100_id) >= 0 ? POLLIN | POLLRDNORM : 0;
+    memcpy(buf, yanp_to_yav_buf, RCV_BUF_100);
+    atomic_set(&pkt_100_id, -1); // сброс флага готовности после чтения
+    return RCV_BUF_100;
 }
 
-static ssize_t yanp_to_yav_read(struct file *f, char __user *buf, size_t len, loff_t *off)
+// sysfs store: запись 80B буфера из userspace
+static ssize_t yav_to_yals_store(struct kobject *kobj, struct kobj_attribute *attr, const char *buf, size_t count)
 {
-    if (len > RCV_BUF_100) len = RCV_BUF_100;
-    if (copy_to_user(buf, yanp_to_yav_buf, len)) return -EFAULT;
-    atomic_set(&pkt_100_id, -1);
-    return len;
-}
-
-static int yav_to_yals_open(struct inode *i, struct file *f) { return nonseekable_open(i, f); }
-static int yav_to_yals_release(struct inode *i, struct file *f) { return 0; }
-
-static unsigned int yav_to_yals_poll(struct file *f, poll_table *wait)
-{
-    poll_wait(f, &yav_to_yals_wq, wait);
-    return !atomic_read(&yav_to_yals_ready_atomic) ? POLLOUT | POLLWRNORM : 0;
-}
-
-static ssize_t yav_to_yals_write(struct file *f, const char __user *buf, size_t len, loff_t *off)
-{
-    if (len > SND_BUF_80) len = SND_BUF_80;
-    if (copy_from_user(yav_to_yals_buf, buf, len)) return -EFAULT;
+    size_t len = (count > SND_BUF_80) ? SND_BUF_80 : count;
+    memcpy(yav_to_yals_buf, buf, len);
     atomic_set(&yav_to_yals_ready_atomic, 1);
     wake_up_interruptible(&yav_to_yals_wq);
     return len;
 }
 
-static int yals_to_yav_open(struct inode *i, struct file *f) { return nonseekable_open(i, f); }
-static int yals_to_yav_release(struct inode *i, struct file *f) { return 0; }
-
-static unsigned int yals_to_yav_poll(struct file *f, poll_table *wait)
+// sysfs show: чтение 1432B буфера из userspace
+static ssize_t yals_to_yav_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
 {
-    poll_wait(f, &yals_to_yav_wq, wait);
-    return atomic_read(&yals_to_yav_ready_atomic) ? POLLIN | POLLRDNORM : 0;
+    memcpy(buf, yals_to_yav_buf, RCV_BUF_1432);
+    atomic_set(&yals_to_yav_ready_atomic, 0); // сброс флага готовности после чтения
+    return RCV_BUF_1432;
 }
 
-static ssize_t yals_to_yav_read(struct file *f, char __user *buf, size_t len, loff_t *off)
-{
-    if (len > RCV_BUF_1432) len = RCV_BUF_1432;
-    if (copy_to_user(buf, yals_to_yav_buf, len)) return -EFAULT;
-    atomic_set(&yals_to_yav_ready_atomic, 0);
-    return len;
-}
-
-static struct file_operations yanp_to_yav_fops = {
-    .owner = THIS_MODULE,
-    .open = yanp_to_yav_open,
-    .release = yanp_to_yav_release,
-    .read = yanp_to_yav_read,
-    .poll = yanp_to_yav_poll,
+// sysfs-атрибуты: замена file_operations на kobj_attribute
+static struct kobj_attribute yanp_to_yav_attr = __ATTR(yavnr, 0444, yanp_to_yav_show, NULL);
+static struct kobj_attribute yav_to_yals_attr = __ATTR(yavlw, 0622, NULL, yav_to_yals_store);
+static struct kobj_attribute yals_to_yav_attr = __ATTR(yavlr, 0444, yals_to_yav_show, NULL);
+static struct attribute *yav_attrs[] = {
+    &yanp_to_yav_attr.attr,
+    &yav_to_yals_attr.attr,
+    &yals_to_yav_attr.attr,
+    NULL,
 };
-
-static struct file_operations yav_to_yals_fops = {
-    .owner = THIS_MODULE,
-    .open = yav_to_yals_open,
-    .release = yav_to_yals_release,
-    .write = yav_to_yals_write,
-    .poll = yav_to_yals_poll,
-};
-
-static struct file_operations yals_to_yav_fops = {
-    .owner = THIS_MODULE,
-    .open = yals_to_yav_open,
-    .release = yals_to_yav_release,
-    .read = yals_to_yav_read,
-    .poll = yals_to_yav_poll,
+static struct attribute_group yav_attr_group = {
+    .attrs = yav_attrs,
 };
 
 static int net_thread(void *data)
@@ -143,9 +110,10 @@ static int net_thread(void *data)
     ret = sock_200->ops->bind(sock_200, (struct sockaddr *)&addr_200_src, sizeof(addr_200_src));
     if (ret < 0) { pr_err("bind 200 failed\n"); goto out; }
 
-    unsigned long last_log_100 = 0;           // метка последнего лога приёма 100B
-    unsigned long last_log_80 = 0;            // метка последнего лога отправки 80B
-    unsigned long last_log_1432 = 0;          // метка последнего лога приёма 1432B
+    unsigned long last_log_100, last_log_80, last_log_1432; // метки логов
+    last_log_100 = 0;                         // метка последнего лога приёма 100B
+    last_log_80 = 0;                          // метка последнего лога отправки 80B
+    last_log_1432 = 0;                        // метка последнего лога приёма 1432B
 
     while (!kthread_should_stop()) {
         // Приём 100 байт от 240 (неблокирующий)
@@ -211,9 +179,11 @@ out:
 static int __init yav_init(void)
 {
     pr_info("yav v%s\n", KERNEL_MODULE_VERSION);
-    register_chrdev(0, DEVICE_NAME_YANP_TO_YAV, &yanp_to_yav_fops);
-    register_chrdev(0, DEVICE_NAME_YAV_TO_YALS, &yav_to_yals_fops);
-    register_chrdev(0, DEVICE_NAME_YALS_TO_YAV, &yals_to_yav_fops);
+    yav_kobj = kobject_create_and_add(SYSFS_DIR_NAME, kernel_kobj);
+    if (!yav_kobj) { pr_err("kobject_create_and_add failed\n"); return -ENOMEM; }
+    if (sysfs_create_group(yav_kobj, &yav_attr_group)) {
+        pr_err("sysfs_create_group failed\n"); kobject_put(yav_kobj); return -ENOMEM;
+    }
     kthread = kthread_run(net_thread, NULL, "yav_thread");
     return 0;
 }
@@ -221,9 +191,8 @@ static int __init yav_init(void)
 static void __exit yav_exit(void)
 {
     if (kthread) kthread_stop(kthread);
-    unregister_chrdev(0, DEVICE_NAME_YANP_TO_YAV);
-    unregister_chrdev(0, DEVICE_NAME_YAV_TO_YALS);
-    unregister_chrdev(0, DEVICE_NAME_YALS_TO_YAV);
+    sysfs_remove_group(yav_kobj, &yav_attr_group);
+    kobject_put(yav_kobj);
     pr_info("yav unloaded\n");
 }
 
