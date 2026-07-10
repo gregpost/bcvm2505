@@ -5,20 +5,20 @@
 #include <linux/kernel.h>     // pr_info, pr_err
 #include <linux/net.h>        // kernel_recvmsg, kernel_sendmsg, kernel_sock_shutdown
 #include <linux/in.h>         // struct sockaddr_in, INADDR_ANY
-#include <linux/kobject.h>    // struct kobject, kobject_create_and_add, kobject_put, sysfs_ops
-#include <linux/sysfs.h>      // struct kobj_attribute, sysfs_create_group, sysfs_remove_group
-#include <linux/uaccess.h>    // copy_to_user, copy_from_user — пока оставлен для совместимости
+#include <linux/proc_fs.h>    // proc_create, proc_remove, struct proc_dir_entry, struct file_operations
+#include <linux/fs.h>         // struct file_operations, nonseekable_open
+#include <linux/uaccess.h>    // copy_to_user, copy_from_user
 #include <linux/wait.h>       // DECLARE_WAIT_QUEUE_HEAD, wait_event_interruptible, wake_up_interruptible
 #include <linux/atomic.h>     // atomic_t, ATOMIC_INIT, atomic_read, atomic_set
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 #include <linux/jiffies.h>    // jiffies, time_after, HZ
 #include <linux/string.h>     // memset
 
-#define KERNEL_MODULE_VERSION "2.2.2"
-#define SYSFS_DIR_NAME "yav"           // каталог в /sys/kernel/yav
-#define SYSFS_ATTR_YANP_TO_YAV "yavnr" // атрибут для данных от 240
-#define SYSFS_ATTR_YAV_TO_YALS "yavlw" // атрибут для данных на 230
-#define SYSFS_ATTR_YALS_TO_YAV "yavlr" // атрибут для данных от 230
+#define KERNEL_MODULE_VERSION "2.3.0"
+#define PROC_DIR_NAME "yav"            // каталог в /proc/yav
+#define PROC_FILE_YANP_TO_YAV "yavnr"  // файл для данных от 240
+#define PROC_FILE_YAV_TO_YALS "yavlw"  // файл для данных на 230
+#define PROC_FILE_YALS_TO_YAV "yavlr"  // файл для данных от 230
 #define HOST_240_IP 0xF011A8C0        // 192.168.17.240
 #define HOST_230_IP 0xE611A8C0        // 192.168.17.230
 #define PORT_100 100
@@ -34,7 +34,10 @@ static struct task_struct *kthread = NULL;
 static char yanp_to_yav_buf[RCV_BUF_100];
 static char yav_to_yals_buf[SND_BUF_80];
 static char yals_to_yav_buf[RCV_BUF_1432];
-static struct kobject *yav_kobj = NULL; // корневой kobject для /sys/kernel/yav
+static struct proc_dir_entry *proc_dir = NULL; // корневая директория /proc/yav
+static struct proc_dir_entry *proc_yavnr = NULL; // /proc/yav/yavnr
+static struct proc_dir_entry *proc_yavlw = NULL; // /proc/yav/yavlw
+static struct proc_dir_entry *proc_yavlr = NULL; // /proc/yav/yavlr
 static DECLARE_WAIT_QUEUE_HEAD(yanp_to_yav_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yav_to_yals_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yals_to_yav_wq);
@@ -43,44 +46,50 @@ static atomic_t yals_to_yav_ready_atomic = ATOMIC_INIT(0);
 static atomic_t pkt_100_id = ATOMIC_INIT(-1);
 static atomic_t awaiting_1432 = ATOMIC_INIT(0); // Счётчик ожидаемых ответов 1432B от 230
 
-// sysfs show: чтение 100B буфера из userspace
-static ssize_t yanp_to_yav_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+// procfs read: чтение 100B буфера из userspace
+static ssize_t yanp_to_yav_read(struct file *f, char __user *buf, size_t len, loff_t *off)
 {
-    memcpy(buf, yanp_to_yav_buf, RCV_BUF_100);
-    atomic_set(&pkt_100_id, -1); // сброс флага готовности после чтения
-    return RCV_BUF_100;
-}
-
-// sysfs store: запись 80B буфера из userspace
-static ssize_t yav_to_yals_store(struct kobject *kobj, struct kobj_attribute *attr, const char *buf, size_t count)
-{
-    size_t len = (count > SND_BUF_80) ? SND_BUF_80 : count;
-    memcpy(yav_to_yals_buf, buf, len);
-    atomic_set(&yav_to_yals_ready_atomic, 1);
-    wake_up_interruptible(&yav_to_yals_wq);
+    if (*off > 0) return 0; // EOF после первого чтения
+    if (len > RCV_BUF_100) len = RCV_BUF_100;
+    if (copy_to_user(buf, yanp_to_yav_buf, len)) return -EFAULT;
+    *off += len;
+    atomic_set(&pkt_100_id, -1); // сброс флага готовности
     return len;
 }
 
-// sysfs show: чтение 1432B буфера из userspace
-static ssize_t yals_to_yav_show(struct kobject *kobj, struct kobj_attribute *attr, char *buf)
+// procfs write: запись 80B буфера из userspace
+static ssize_t yav_to_yals_write(struct file *f, const char __user *buf, size_t len, loff_t *off)
 {
-    memcpy(buf, yals_to_yav_buf, RCV_BUF_1432);
-    atomic_set(&yals_to_yav_ready_atomic, 0); // сброс флага готовности после чтения
-    return RCV_BUF_1432;
+    size_t wlen = (len > SND_BUF_80) ? SND_BUF_80 : len;
+    if (copy_from_user(yav_to_yals_buf, buf, wlen)) return -EFAULT;
+    atomic_set(&yav_to_yals_ready_atomic, 1);
+    wake_up_interruptible(&yav_to_yals_wq);
+    return wlen;
 }
 
-// sysfs-атрибуты: замена file_operations на kobj_attribute
-static struct kobj_attribute yanp_to_yav_attr = __ATTR(yavnr, 0444, yanp_to_yav_show, NULL);
-static struct kobj_attribute yav_to_yals_attr = __ATTR(yavlw, 0200, NULL, yav_to_yals_store);
-static struct kobj_attribute yals_to_yav_attr = __ATTR(yavlr, 0444, yals_to_yav_show, NULL);
-static struct attribute *yav_attrs[] = {
-    &yanp_to_yav_attr.attr,
-    &yav_to_yals_attr.attr,
-    &yals_to_yav_attr.attr,
-    NULL,
+// procfs read: чтение 1432B буфера из userspace
+static ssize_t yals_to_yav_read(struct file *f, char __user *buf, size_t len, loff_t *off)
+{
+    if (*off > 0) return 0; // EOF после первого чтения
+    if (len > RCV_BUF_1432) len = RCV_BUF_1432;
+    if (copy_to_user(buf, yals_to_yav_buf, len)) return -EFAULT;
+    *off += len;
+    atomic_set(&yals_to_yav_ready_atomic, 0); // сброс флага готовности
+    return len;
+}
+
+// procfs file_operations для трёх файлов
+static const struct file_operations yanp_to_yav_fops = {
+    .owner = THIS_MODULE,
+    .read = yanp_to_yav_read,
 };
-static struct attribute_group yav_attr_group = {
-    .attrs = yav_attrs,
+static const struct file_operations yav_to_yals_fops = {
+    .owner = THIS_MODULE,
+    .write = yav_to_yals_write,
+};
+static const struct file_operations yals_to_yav_fops = {
+    .owner = THIS_MODULE,
+    .read = yals_to_yav_read,
 };
 
 static int net_thread(void *data)
@@ -178,10 +187,13 @@ out:
 static int __init yav_init(void)
 {
     pr_info("yav v%s\n", KERNEL_MODULE_VERSION);
-    yav_kobj = kobject_create_and_add(SYSFS_DIR_NAME, kernel_kobj);
-    if (!yav_kobj) { pr_err("kobject_create_and_add failed\n"); return -ENOMEM; }
-    if (sysfs_create_group(yav_kobj, &yav_attr_group)) {
-        pr_err("sysfs_create_group failed\n"); kobject_put(yav_kobj); return -ENOMEM;
+    proc_dir = proc_mkdir(PROC_DIR_NAME, NULL);
+    if (!proc_dir) { pr_err("proc_mkdir failed\n"); return -ENOMEM; }
+    proc_yavnr = proc_create(PROC_FILE_YANP_TO_YAV, 0444, proc_dir, &yanp_to_yav_fops);
+    proc_yavlw = proc_create(PROC_FILE_YAV_TO_YALS, 0222, proc_dir, &yav_to_yals_fops);
+    proc_yavlr = proc_create(PROC_FILE_YALS_TO_YAV, 0444, proc_dir, &yals_to_yav_fops);
+    if (!proc_yavnr || !proc_yavlw || !proc_yavlr) {
+        pr_err("proc_create failed\n"); return -ENOMEM;
     }
     kthread = kthread_run(net_thread, NULL, "yav_thread");
     return 0;
@@ -190,8 +202,10 @@ static int __init yav_init(void)
 static void __exit yav_exit(void)
 {
     if (kthread) kthread_stop(kthread);
-    sysfs_remove_group(yav_kobj, &yav_attr_group);
-    kobject_put(yav_kobj);
+    if (proc_yavlr) proc_remove(proc_yavlr);
+    if (proc_yavlw) proc_remove(proc_yavlw);
+    if (proc_yavnr) proc_remove(proc_yavnr);
+    if (proc_dir) proc_remove(proc_dir);
     pr_info("yav unloaded\n");
 }
 
