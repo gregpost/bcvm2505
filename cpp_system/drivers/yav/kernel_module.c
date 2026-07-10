@@ -12,7 +12,7 @@
 #include <linux/atomic.h>     // atomic_t, ATOMIC_INIT, atomic_read, atomic_set
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 
-#define KERNEL_MODULE_VERSION "2.1.0"
+#define KERNEL_MODULE_VERSION "2.1.1"
 #define DEVICE_NAME_YANP_TO_YAV "yavnr"
 #define DEVICE_NAME_YAV_TO_YALS "yavlw"
 #define DEVICE_NAME_YALS_TO_YAV "yavlr"
@@ -37,7 +37,7 @@ static DECLARE_WAIT_QUEUE_HEAD(yals_to_yav_wq);
 static atomic_t yav_to_yals_ready_atomic = ATOMIC_INIT(0);
 static atomic_t yals_to_yav_ready_atomic = ATOMIC_INIT(0);
 static atomic_t pkt_100_id = ATOMIC_INIT(-1);
-static int awaiting_1432 = 0; // Флаг: отправлен 80B, ждём ответ 1432B от 230
+static atomic_t awaiting_1432 = ATOMIC_INIT(0); // Счётчик ожидаемых ответов 1432B от 230
 
 static int yanp_to_yav_open(struct inode *i, struct file *f) { return nonseekable_open(i, f); }
 static int yanp_to_yav_release(struct inode *i, struct file *f) { return 0; }
@@ -167,11 +167,11 @@ static int net_thread(void *data)
             iov.iov_len = SND_BUF_80;
             kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_80);
             pr_info("yav: sent 80B to 230\n");
-            awaiting_1432 = 1; // Выставили флаг ожидания ответа
+            atomic_inc(&awaiting_1432); // Увеличили счётчик ожидаемых ответов
         }
 
-        // Приём 1432 байт от 230 (неблокирующий), только если ждём
-        if (awaiting_1432) {
+        // Приём 1432 байт от 230 (неблокирующий), пока есть ожидаемые ответы
+        if (atomic_read(&awaiting_1432) > 0) {
             memset(&msg, 0, sizeof(msg));
             iov.iov_base = yals_to_yav_buf;
             iov.iov_len = RCV_BUF_1432;
@@ -180,7 +180,7 @@ static int net_thread(void *data)
                 pr_info("yav: rcvd 1432B from 230\n");
                 atomic_set(&yals_to_yav_ready_atomic, 1);
                 wake_up_interruptible(&yals_to_yav_wq);
-                awaiting_1432 = 0; // Сбросили флаг
+                atomic_dec(&awaiting_1432); // Уменьшили счётчик
             }
         }
     }
