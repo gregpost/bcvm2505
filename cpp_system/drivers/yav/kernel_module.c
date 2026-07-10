@@ -12,7 +12,7 @@
 #include <linux/atomic.h>     // atomic_t, ATOMIC_INIT, atomic_read, atomic_set
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 
-#define KERNEL_MODULE_VERSION "2.1.3"
+#define KERNEL_MODULE_VERSION "2.2.0"
 #define DEVICE_NAME_YANP_TO_YAV "yavnr"
 #define DEVICE_NAME_YAV_TO_YALS "yavlw"
 #define DEVICE_NAME_YALS_TO_YAV "yavlr"
@@ -35,6 +35,7 @@ static DECLARE_WAIT_QUEUE_HEAD(yanp_to_yav_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yav_to_yals_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yals_to_yav_wq);
 static atomic_t yav_to_yals_ready_atomic = ATOMIC_INIT(0);
+static DECLARE_WAIT_QUEUE_HEAD(yav_to_yals_read_wq); // Ожидание данных от userspace для отправки 80B
 static atomic_t yals_to_yav_ready_atomic = ATOMIC_INIT(0);
 static atomic_t pkt_100_id = ATOMIC_INIT(-1);
 static atomic_t awaiting_1432 = ATOMIC_INIT(0); // Счётчик ожидаемых ответов 1432B от 230
@@ -45,14 +46,16 @@ static int yanp_to_yav_release(struct inode *i, struct file *f) { return 0; }
 static unsigned int yanp_to_yav_poll(struct file *f, poll_table *wait)
 {
     poll_wait(f, &yanp_to_yav_wq, wait);
-    return atomic_read(&pkt_100_id) >= 0 ? POLLIN | POLLRDNORM : 0;
+    return atomic_read(&pkt_100_id) >= 0 ? POLLOUT | POLLWRNORM : 0; // Ждём готовности писать 100B
 }
 
-static ssize_t yanp_to_yav_read(struct file *f, char __user *buf, size_t len, loff_t *off)
+// yavnr: запись 100B из userspace (для передачи в userspace из ядра)
+static ssize_t yanp_to_yav_write(struct file *f, const char __user *buf, size_t len, loff_t *off)
 {
     if (len > RCV_BUF_100) len = RCV_BUF_100;
-    if (copy_to_user(buf, yanp_to_yav_buf, len)) return -EFAULT;
-    atomic_set(&pkt_100_id, -1);
+    if (copy_from_user(yanp_to_yav_buf, buf, len)) return -EFAULT;
+    atomic_set(&pkt_100_id, (int)len); // Сигнал: данные готовы к отправке в userspace
+    wake_up_interruptible(&yanp_to_yav_wq);
     return len;
 }
 
@@ -61,16 +64,16 @@ static int yav_to_yals_release(struct inode *i, struct file *f) { return 0; }
 
 static unsigned int yav_to_yals_poll(struct file *f, poll_table *wait)
 {
-    poll_wait(f, &yav_to_yals_wq, wait);
-    return !atomic_read(&yav_to_yals_ready_atomic) ? POLLOUT | POLLWRNORM : 0;
+    poll_wait(f, &yav_to_yals_read_wq, wait);
+    return atomic_read(&yav_to_yals_ready_atomic) ? POLLIN | POLLRDNORM : 0; // Ждём когда ядро просит 80B
 }
 
-static ssize_t yav_to_yals_write(struct file *f, const char __user *buf, size_t len, loff_t *off)
+// yavlw: чтение 80B userspace'ом когда ядро запросило данные для отправки на 230
+static ssize_t yav_to_yals_read(struct file *f, char __user *buf, size_t len, loff_t *off)
 {
     if (len > SND_BUF_80) len = SND_BUF_80;
-    if (copy_from_user(yav_to_yals_buf, buf, len)) return -EFAULT;
-    atomic_set(&yav_to_yals_ready_atomic, 1);
-    wake_up_interruptible(&yav_to_yals_wq);
+    if (copy_to_user(buf, yav_to_yals_buf, len)) return -EFAULT;
+    atomic_set(&yav_to_yals_ready_atomic, 0); // Данные прочитаны, сбрасываем флаг
     return len;
 }
 
@@ -80,14 +83,16 @@ static int yals_to_yav_release(struct inode *i, struct file *f) { return 0; }
 static unsigned int yals_to_yav_poll(struct file *f, poll_table *wait)
 {
     poll_wait(f, &yals_to_yav_wq, wait);
-    return atomic_read(&yals_to_yav_ready_atomic) ? POLLIN | POLLRDNORM : 0;
+    return atomic_read(&yals_to_yav_ready_atomic) ? POLLOUT | POLLWRNORM : 0; // Ждём готовности писать 1432B
 }
 
-static ssize_t yals_to_yav_read(struct file *f, char __user *buf, size_t len, loff_t *off)
+// yavlr: запись 1432B из ядра в userspace
+static ssize_t yals_to_yav_write(struct file *f, const char __user *buf, size_t len, loff_t *off)
 {
     if (len > RCV_BUF_1432) len = RCV_BUF_1432;
-    if (copy_to_user(buf, yals_to_yav_buf, len)) return -EFAULT;
-    atomic_set(&yals_to_yav_ready_atomic, 0);
+    if (copy_from_user(yals_to_yav_buf, buf, len)) return -EFAULT;
+    atomic_set(&yals_to_yav_ready_atomic, (int)len); // Сигнал: данные готовы для userspace
+    wake_up_interruptible(&yals_to_yav_wq);
     return len;
 }
 
@@ -95,7 +100,7 @@ static struct file_operations yanp_to_yav_fops = {
     .owner = THIS_MODULE,
     .open = yanp_to_yav_open,
     .release = yanp_to_yav_release,
-    .read = yanp_to_yav_read,
+    .write = yanp_to_yav_write, // 100B пишутся в устройство
     .poll = yanp_to_yav_poll,
 };
 
@@ -103,7 +108,7 @@ static struct file_operations yav_to_yals_fops = {
     .owner = THIS_MODULE,
     .open = yav_to_yals_open,
     .release = yav_to_yals_release,
-    .write = yav_to_yals_write,
+    .read = yav_to_yals_read, // 80B читаются из устройства
     .poll = yav_to_yals_poll,
 };
 
@@ -111,7 +116,7 @@ static struct file_operations yals_to_yav_fops = {
     .owner = THIS_MODULE,
     .open = yals_to_yav_open,
     .release = yals_to_yav_release,
-    .read = yals_to_yav_read,
+    .write = yals_to_yav_write, // 1432B пишутся в устройство
     .poll = yals_to_yav_poll,
 };
 
@@ -149,11 +154,13 @@ static int net_thread(void *data)
         iov.iov_len = RCV_BUF_100;
         ret = kernel_recvmsg(sock_100, &msg, &iov, 1, RCV_BUF_100, MSG_DONTWAIT);
         if (ret >= RCV_BUF_100) {
-            atomic_set(&pkt_100_id, yanp_to_yav_buf[0] | (yanp_to_yav_buf[1] << 8) |
-                     (yanp_to_yav_buf[2] << 16) | (yanp_to_yav_buf[3] << 24));
+            // Сигналим userspace что есть 100B для записи в yavnr
+            atomic_set(&pkt_100_id, 1);
             wake_up_interruptible(&yanp_to_yav_wq);
 
-            // Сразу отправляем 80 байт на 230
+            // Ждём пока userspace прочитает 80B из yavlw
+            wait_event_interruptible(yav_to_yals_read_wq, atomic_read(&yav_to_yals_ready_atomic));
+            // Отправляем 80 байт на 230
             memset(&addr_230, 0, sizeof(addr_230));
             addr_230.sin_family = AF_INET;
             addr_230.sin_port = htons(PORT_101);
@@ -174,6 +181,7 @@ static int net_thread(void *data)
             iov.iov_len = RCV_BUF_1432;
             ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_1432, MSG_DONTWAIT);
             if (ret >= RCV_BUF_1432) {
+                // Сигналим userspace что есть 1432B для записи в yavlr
                 atomic_set(&yals_to_yav_ready_atomic, 1);
                 wake_up_interruptible(&yals_to_yav_wq);
                 atomic_dec(&awaiting_1432);
