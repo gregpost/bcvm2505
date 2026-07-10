@@ -5,7 +5,7 @@
 #include <unistd.h>       // usleep
 #include <stdint.h>       // uint8_t
 
-#define PROGRAM_VERSION "1.0.6"               // a1b2c3_user_sender.c
+#define PROGRAM_VERSION "1.0.7"               // a1b2c3_user_sender.c
 #define DEVICE_PATH "/dev/yavlw"              // d4e5f6_user_sender.c
 #define PACKET_SIZE 80                        // g7h8i9_user_sender.c
 #define INTERVAL_US 500000                    // j0k1l2_user_sender.c — полсекунды
@@ -20,18 +20,20 @@ int main(void)                                // m3n4o5_user_sender.c
     printf("user_sender v%s started\n", PROGRAM_VERSION); // b8c9d0_user_sender.c
     while (1) {                               // e1f2g3_user_sender.c
         size_t written;                       // h4i5j6_user_sender.c
-        pkt[0] = val;                         // k7l8m9_user_sender.c — 1-й байт (индекс 0) = степень двойки - 1
-        written = fwrite(pkt, 1, PACKET_SIZE, dev); // n0o1p2_user_sender.c — отправка 80 байт
-        if (written != PACKET_SIZE) {         // q3r4s5_user_sender.c
-            perror("fwrite failed");          // t6u7v8_user_sender.c
-            break;                            // w9x0y1_user_sender.c — выход при ошибке записи
-        }                                     // z2a3b4_user_sender.c
-        fflush(dev);                          // c5d6e7_user_sender.c — сброс в устройство
-        printf("sent pkt[0]=%u\n", (unsigned)val); // f8g9h0_user_sender.c
+        pkt[1] = val;                         // k7l8m9_user_sender.c — 1-й байт (индекс 1) = степень двойки - 1
+        pkt[2] = ~val;                        // n0o1p2_user_sender.c — 2-й байт (индекс 2) = инвертированное значение
+        written = fwrite(pkt, 1, PACKET_SIZE, dev); // q3r4s5_user_sender.c — отправка 80 байт
+        if (written != PACKET_SIZE) {         // t6u7v8_user_sender.c
+            perror("fwrite failed");          // w9x0y1_user_sender.c
+            break;                            // z2a3b4_user_sender.c — выход при ошибке записи
+        }                                     // c5d6e7_user_sender.c
+        fflush(dev);                          // f8g9h0_user_sender.c — сброс в устройство
+        printf("sent pkt[1]=%u pkt[2]=%u\n", (unsigned)val, (unsigned)(~val)); // i1j2k3_user_sender.c
 
-        // i1j2k3_user_sender.c — Следующее значение: (val+1)*2-1 = val*2+1, с обёрткой 0..255
-        val = (uint8_t)(val * 2 + 1);         // l4m5n6_user_sender.c — 0→1, 1→3, 3→7, ... 255→0 (за счёт uint8_t)
-        usleep(INTERVAL_US);                  // o7p8q9_user_sender.c
+        // l4m5n6_user_sender.c — Следующее значение: 0→1→3→7→15→31→63→127→255→0...
+        if (val == 255) val = 0;              // o7p8q9_user_sender.c — сброс в 0 после 255
+        else val = (uint8_t)(val * 2 + 1);    // r0s1t2_user_sender.c — иначе умножаем на 2 и +1
+        usleep(INTERVAL_US);                  // u3v4w5_user_sender.c
     }                                         // r0s1t2_user_sender.c
     fclose(dev);                              // u3v4w5_user_sender.c — закрытие устройства при выходе
     return 1;                                 // x6y7z8_user_sender.c — код ошибки
