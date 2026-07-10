@@ -6,6 +6,7 @@
 #include <linux/net.h>        // kernel_recvmsg, kernel_sendmsg, kernel_sock_shutdown
 #include <linux/in.h>         // struct sockaddr_in, INADDR_ANY
 #include <linux/fs.h>         // struct file_operations, register_chrdev, unregister_chrdev, nonseekable_open
+#include <linux/device.h>     // struct class, class_create, device_create, class_destroy, device_destroy
 #include <linux/uaccess.h>    // copy_to_user, copy_from_user
 #include <linux/wait.h>       // DECLARE_WAIT_QUEUE_HEAD, wait_event_interruptible, wake_up_interruptible
 #include <linux/atomic.h>     // atomic_t, ATOMIC_INIT, atomic_read, atomic_set
@@ -13,7 +14,7 @@
 #include <linux/jiffies.h>    // jiffies, time_after, HZ
 #include <linux/string.h>     // memset
 
-#define KERNEL_MODULE_VERSION "3.0.0"
+#define KERNEL_MODULE_VERSION "3.1.0"
 #define DEVICE_NAME_YANP_TO_YAV "yavnr" // символьное устройство данных от 240
 #define DEVICE_NAME_YAV_TO_YALS "yavlw" // символьное устройство данных на 230
 #define DEVICE_NAME_YALS_TO_YAV "yavlr" // символьное устройство данных от 230
@@ -35,6 +36,10 @@ static char yals_to_yav_buf[RCV_BUF_1432];
 static int major_yavnr = 0; // старший номер устройства yavnr
 static int major_yavlw = 0; // старший номер устройства yavlw
 static int major_yavlr = 0; // старший номер устройства yavlr
+static struct class *yav_class = NULL; // класс для автосоздания /dev/yav*
+static struct device *dev_yavnr = NULL; // устройство /dev/yavnr
+static struct device *dev_yavlw = NULL; // устройство /dev/yavlw
+static struct device *dev_yavlr = NULL; // устройство /dev/yavlr
 static DECLARE_WAIT_QUEUE_HEAD(yanp_to_yav_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yav_to_yals_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yals_to_yav_wq);
@@ -201,6 +206,14 @@ static int __init yav_init(void)
     if (major_yavnr < 0 || major_yavlw < 0 || major_yavlr < 0) {
         pr_err("register_chrdev failed\n"); return -ENOMEM;
     }
+    yav_class = class_create(THIS_MODULE, "yav");
+    if (IS_ERR(yav_class)) { pr_err("class_create failed\n"); return PTR_ERR(yav_class); }
+    dev_yavnr = device_create(yav_class, NULL, MKDEV(major_yavnr, 0), NULL, DEVICE_NAME_YANP_TO_YAV);
+    dev_yavlw = device_create(yav_class, NULL, MKDEV(major_yavlw, 0), NULL, DEVICE_NAME_YAV_TO_YALS);
+    dev_yavlr = device_create(yav_class, NULL, MKDEV(major_yavlr, 0), NULL, DEVICE_NAME_YALS_TO_YAV);
+    if (IS_ERR(dev_yavnr) || IS_ERR(dev_yavlw) || IS_ERR(dev_yavlr)) {
+        pr_err("device_create failed\n"); return -ENOMEM;
+    }
     kthread = kthread_run(net_thread, NULL, "yav_thread");
     return 0;
 }
@@ -208,6 +221,10 @@ static int __init yav_init(void)
 static void __exit yav_exit(void)
 {
     if (kthread) kthread_stop(kthread);
+    if (dev_yavlr) device_destroy(yav_class, MKDEV(major_yavlr, 0));
+    if (dev_yavlw) device_destroy(yav_class, MKDEV(major_yavlw, 0));
+    if (dev_yavnr) device_destroy(yav_class, MKDEV(major_yavnr, 0));
+    if (yav_class) class_destroy(yav_class);
     if (major_yavnr >= 0) unregister_chrdev(major_yavnr, DEVICE_NAME_YANP_TO_YAV);
     if (major_yavlw >= 0) unregister_chrdev(major_yavlw, DEVICE_NAME_YAV_TO_YALS);
     if (major_yavlr >= 0) unregister_chrdev(major_yavlr, DEVICE_NAME_YALS_TO_YAV);
