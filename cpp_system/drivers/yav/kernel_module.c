@@ -13,7 +13,7 @@
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 #include <linux/jiffies.h>    // jiffies, time_after, HZ
 
-#define KERNEL_MODULE_VERSION "2.1.3"
+#define KERNEL_MODULE_VERSION "2.1.4"
 #define DEVICE_NAME_YANP_TO_YAV "yavnr"
 #define DEVICE_NAME_YAV_TO_YALS "yavlw"
 #define DEVICE_NAME_YALS_TO_YAV "yavlr"
@@ -157,7 +157,8 @@ static int net_thread(void *data)
             int id = yanp_to_yav_buf[0] | (yanp_to_yav_buf[1] << 8) |
                      (yanp_to_yav_buf[2] << 16) | (yanp_to_yav_buf[3] << 24);
             if (time_after(jiffies, last_log_100 + HZ)) { // лог раз в секунду
-                pr_info("yav: rcvd 100B from 240, id=%d\n", id);
+                pr_info("yav: rcvd 100B from 240, id=%d, [0]=%02x [1]=%02x [2]=%02x [3]=%02x\n",
+                    id, yanp_to_yav_buf[0], yanp_to_yav_buf[1], yanp_to_yav_buf[2], yanp_to_yav_buf[3]);
                 last_log_100 = jiffies;
             }
             atomic_set(&pkt_100_id, id);
@@ -175,7 +176,8 @@ static int net_thread(void *data)
             iov.iov_len = SND_BUF_80;
             kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_80);
             if (time_after(jiffies, last_log_80 + HZ)) { // лог раз в секунду
-                pr_info("yav: sent 80B to 230\n");
+                pr_info("yav: sent 80B to 230, [0]=%02x [1]=%02x [2]=%02x [3]=%02x\n",
+                    yav_to_yals_buf[0], yav_to_yals_buf[1], yav_to_yals_buf[2], yav_to_yals_buf[3]);
                 last_log_80 = jiffies;
             }
             atomic_inc(&awaiting_1432); // Увеличили счётчик ожидаемых ответов
@@ -189,7 +191,8 @@ static int net_thread(void *data)
             ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_1432, MSG_DONTWAIT);
             if (ret >= RCV_BUF_1432) {
                 if (time_after(jiffies, last_log_1432 + HZ)) { // лог раз в секунду
-                    pr_info("yav: rcvd full 1432B from 230\n");
+                    pr_info("yav: rcvd full 1432B from 230, [0]=%02x [1]=%02x [2]=%02x [3]=%02x\n",
+                        yals_to_yav_buf[0], yals_to_yav_buf[1], yals_to_yav_buf[2], yals_to_yav_buf[3]);
                     last_log_1432 = jiffies;
                 }
                 atomic_set(&yals_to_yav_ready_atomic, 1);
