@@ -13,7 +13,7 @@
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 #include <linux/jiffies.h>    // jiffies, time_after, HZ
 
-#define KERNEL_MODULE_VERSION "2.1.5"
+#define KERNEL_MODULE_VERSION "2.1.6"
 #define DEVICE_NAME_YANP_TO_YAV "yavnr"
 #define DEVICE_NAME_YAV_TO_YALS "yavlw"
 #define DEVICE_NAME_YALS_TO_YAV "yavlr"
@@ -170,7 +170,11 @@ static int net_thread(void *data)
             atomic_set(&pkt_100_id, id);
             wake_up_interruptible(&yanp_to_yav_wq);
 
-            // Сразу отправляем 80 байт на 230
+            // Ждём, пока пользователь запишет данные в yavlw
+            wait_event_interruptible(yav_to_yals_wq, atomic_read(&yav_to_yals_ready_atomic));
+            atomic_set(&yav_to_yals_ready_atomic, 0);
+
+            // Отправляем 80 байт на 230
             memset(&addr_230, 0, sizeof(addr_230));
             addr_230.sin_family = AF_INET;
             addr_230.sin_port = htons(PORT_101);
