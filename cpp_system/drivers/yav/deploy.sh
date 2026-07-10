@@ -5,6 +5,4 @@ TARGET="root@192.168.17.246"
 MODULE_PATH="/home/yav.ko"
 
 make clean && make all && \
-scp yav.ko $TARGET:$MODULE_PATH && \
-ssh $TARGET "rmmod yav 2>/dev/null; insmod $MODULE_PATH" && \
-ssh -t $TARGET "cat /proc/kmsg"
+scp yav.ko $TARGET:$MODULE_PATH
