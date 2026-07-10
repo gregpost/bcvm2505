@@ -5,8 +5,8 @@
 #include <unistd.h>       // usleep
 #include <stdint.h>       // uint8_t
 
-#define PROGRAM_VERSION "1.2.0"               // a1b2c3_user_sender.c — версия под procfs
-#define PROC_PATH "/proc/yav/yavlw"           // d4e5f6_user_sender.c — путь к файлу procfs
+#define PROGRAM_VERSION "2.0.0"               // a1b2c3_user_sender.c — возврат на chrdev
+#define DEVICE_PATH "/dev/yavlw"              // d4e5f6_user_sender.c — символьное устройство
 #define PACKET_SIZE 80                        // g7h8i9_user_sender.c
 #define INTERVAL_US 500000                    // j0k1l2_user_sender.c — полсекунды
 
@@ -14,8 +14,8 @@ int main(void)                                // m3n4o5_user_sender.c
 {
     uint8_t pkt[PACKET_SIZE] = {0};           // p6q7r8_user_sender.c — пакет 80 байт, обнулён
     uint8_t val = 0;                          // s9t0u1_user_sender.c — текущее значение: 0,1,3,7,15,...,255
-    FILE *dev = fopen(PROC_PATH, "wb");       // v2w3x4_user_sender.c — procfs вместо sysfs
-    if (!dev) { perror("fopen " PROC_PATH); return 1; } // y5z6a7_user_sender.c
+    FILE *dev = fopen(DEVICE_PATH, "wb");     // v2w3x4_user_sender.c — символьное устройство
+    if (!dev) { perror("fopen " DEVICE_PATH); return 1; } // y5z6a7_user_sender.c
 
     printf("user_sender v%s started\n", PROGRAM_VERSION); // b8c9d0_user_sender.c
     while (1) {                               // e1f2g3_user_sender.c
