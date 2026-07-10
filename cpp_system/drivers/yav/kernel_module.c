@@ -14,7 +14,7 @@
 #include <linux/jiffies.h>    // jiffies, time_after, HZ
 #include <linux/string.h>     // memset
 
-#define KERNEL_MODULE_VERSION "3.1.0"
+#define KERNEL_MODULE_VERSION "3.2.0"
 #define DEVICE_NAME_YANP_TO_YAV "yavnr" // символьное устройство данных от 240
 #define DEVICE_NAME_YAV_TO_YALS "yavlw" // символьное устройство данных на 230
 #define DEVICE_NAME_YALS_TO_YAV "yavlr" // символьное устройство данных от 230
@@ -58,11 +58,25 @@ static ssize_t yanp_to_yav_read(struct file *f, char __user *buf, size_t len, lo
     return len;
 }
 
-// chrdev write: запись 80B буфера
+// chrdev write: запись 80B буфера и немедленная отправка на 230
 static ssize_t yav_to_yals_write(struct file *f, const char __user *buf, size_t len, loff_t *off)
 {
+    struct sockaddr_in addr_230;
+    struct kvec iov;
+    struct msghdr msg;
     size_t wlen = (len > SND_BUF_80) ? SND_BUF_80 : len;
     if (copy_from_user(yav_to_yals_buf, buf, wlen)) return -EFAULT;
+    // Отправка 80 байт на 230 через сокет 200
+    memset(&addr_230, 0, sizeof(addr_230));
+    addr_230.sin_family = AF_INET;
+    addr_230.sin_port = htons(PORT_101);
+    addr_230.sin_addr.s_addr = HOST_230_IP;
+    memset(&msg, 0, sizeof(msg));
+    msg.msg_name = &addr_230;
+    msg.msg_namelen = sizeof(addr_230);
+    iov.iov_base = yav_to_yals_buf;
+    iov.iov_len = SND_BUF_80;
+    kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_80);
     atomic_set(&yav_to_yals_ready_atomic, 1);
     wake_up_interruptible(&yav_to_yals_wq);
     return wlen;
@@ -110,10 +124,9 @@ static int net_thread(void *data)
     struct sockaddr_in addr_100, addr_200_src, addr_230;
     struct kvec iov;
     struct msghdr msg;
-    unsigned long last_log_100, last_log_80, last_log_1432; // метки логов
+    unsigned long last_log_1432;              // метка последнего лога приёма 1432B
     int ret;
 
-    last_log_80 = 0;                          // метка последнего лога отправки 80B
     last_log_1432 = 0;                        // метка последнего лога приёма 1432B
     ret = sock_create(AF_INET, SOCK_DGRAM, IPPROTO_UDP, &sock_100);
     if (ret < 0) { pr_err("sock_create 100 failed\n"); return ret; }
@@ -152,23 +165,6 @@ static int net_thread(void *data)
             }
             atomic_set(&pkt_100_id, id);
             wake_up_interruptible(&yanp_to_yav_wq);
-
-            // Сразу отправляем 80 байт на 230
-            memset(&addr_230, 0, sizeof(addr_230));
-            addr_230.sin_family = AF_INET;
-            addr_230.sin_port = htons(PORT_101);
-            addr_230.sin_addr.s_addr = HOST_230_IP;
-            memset(&msg, 0, sizeof(msg));
-            msg.msg_name = &addr_230;
-            msg.msg_namelen = sizeof(addr_230);
-            iov.iov_base = yav_to_yals_buf;
-            iov.iov_len = SND_BUF_80;
-            kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_80);
-            if (time_after(jiffies, last_log_80 + 5 * HZ)) { // лог раз в 5 секунд
-                pr_info("yav: sent 80B to 230, [0]=%02x [1]=%02x [2]=%02x [3]=%02x\n",
-                    yav_to_yals_buf[0], yav_to_yals_buf[1], yav_to_yals_buf[2], yav_to_yals_buf[3]);
-                last_log_80 = jiffies;
-            }
             atomic_inc(&awaiting_1432); // Увеличили счётчик ожидаемых ответов
         }
 
