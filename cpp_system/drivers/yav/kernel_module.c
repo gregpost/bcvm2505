@@ -11,8 +11,9 @@
 #include <linux/wait.h>       // DECLARE_WAIT_QUEUE_HEAD, wait_event_interruptible, wake_up_interruptible
 #include <linux/atomic.h>     // atomic_t, ATOMIC_INIT, atomic_read, atomic_set
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
+#include <linux/jiffies.h>    // jiffies, time_after, HZ
 
-#define KERNEL_MODULE_VERSION "2.1.2"
+#define KERNEL_MODULE_VERSION "2.1.3"
 #define DEVICE_NAME_YANP_TO_YAV "yavnr"
 #define DEVICE_NAME_YAV_TO_YALS "yavlw"
 #define DEVICE_NAME_YALS_TO_YAV "yavlr"
@@ -142,6 +143,10 @@ static int net_thread(void *data)
     ret = sock_200->ops->bind(sock_200, (struct sockaddr *)&addr_200_src, sizeof(addr_200_src));
     if (ret < 0) { pr_err("bind 200 failed\n"); goto out; }
 
+    unsigned long last_log_100 = 0;           // метка последнего лога приёма 100B
+    unsigned long last_log_80 = 0;            // метка последнего лога отправки 80B
+    unsigned long last_log_1432 = 0;          // метка последнего лога приёма 1432B
+
     while (!kthread_should_stop()) {
         // Приём 100 байт от 240 (неблокирующий)
         memset(&msg, 0, sizeof(msg));
@@ -151,7 +156,10 @@ static int net_thread(void *data)
         if (ret >= RCV_BUF_100) {
             int id = yanp_to_yav_buf[0] | (yanp_to_yav_buf[1] << 8) |
                      (yanp_to_yav_buf[2] << 16) | (yanp_to_yav_buf[3] << 24);
-            pr_info("yav: rcvd 100B from 240, id=%d\n", id);
+            if (time_after(jiffies, last_log_100 + HZ)) { // лог раз в секунду
+                pr_info("yav: rcvd 100B from 240, id=%d\n", id);
+                last_log_100 = jiffies;
+            }
             atomic_set(&pkt_100_id, id);
             wake_up_interruptible(&yanp_to_yav_wq);
 
@@ -166,7 +174,10 @@ static int net_thread(void *data)
             iov.iov_base = yav_to_yals_buf;
             iov.iov_len = SND_BUF_80;
             kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_80);
-            pr_info("yav: sent 80B to 230\n");
+            if (time_after(jiffies, last_log_80 + HZ)) { // лог раз в секунду
+                pr_info("yav: sent 80B to 230\n");
+                last_log_80 = jiffies;
+            }
             atomic_inc(&awaiting_1432); // Увеличили счётчик ожидаемых ответов
         }
 
@@ -176,11 +187,11 @@ static int net_thread(void *data)
             iov.iov_base = yals_to_yav_buf;
             iov.iov_len = RCV_BUF_1432;
             ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_1432, MSG_DONTWAIT);
-            if (ret > 0) {
-                pr_info("yav: rcvd %dB from 230 (awaiting=%d)\n", ret, atomic_read(&awaiting_1432));
-            }
             if (ret >= RCV_BUF_1432) {
-                pr_info("yav: rcvd full 1432B from 230\n");
+                if (time_after(jiffies, last_log_1432 + HZ)) { // лог раз в секунду
+                    pr_info("yav: rcvd full 1432B from 230\n");
+                    last_log_1432 = jiffies;
+                }
                 atomic_set(&yals_to_yav_ready_atomic, 1);
                 wake_up_interruptible(&yals_to_yav_wq);
                 atomic_dec(&awaiting_1432);
