@@ -12,9 +12,8 @@
 #include <linux/atomic.h>     // atomic_t, ATOMIC_INIT, atomic_read, atomic_set
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 #include <linux/jiffies.h>    // jiffies, time_after, HZ
-#include <linux/jiffies.h>    // jiffies, time_after, HZ
 
-#define KERNEL_MODULE_VERSION "2.1.7"
+#define KERNEL_MODULE_VERSION "2.1.8"
 #define DEVICE_NAME_YANP_TO_YAV "yavnr"
 #define DEVICE_NAME_YAV_TO_YALS "yavlw"
 #define DEVICE_NAME_YALS_TO_YAV "yavlr"
@@ -147,10 +146,6 @@ static int net_thread(void *data)
     unsigned long last_log_100 = 0;           // метка последнего лога приёма 100B
     unsigned long last_log_80 = 0;            // метка последнего лога отправки 80B
     unsigned long last_log_1432 = 0;          // метка последнего лога приёма 1432B
-
-    unsigned long last_log_100 = 0;
-    unsigned long last_log_80 = 0;
-    unsigned long last_log_1432 = 0;
 
     while (!kthread_should_stop()) {
         // Приём 100 байт от 240 (неблокирующий)
