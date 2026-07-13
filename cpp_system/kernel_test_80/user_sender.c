@@ -19,7 +19,7 @@ int main(void)                                // m3n4o5_user_sender.c
     int fd = open(DEV_PATH, O_RDWR);          // g7h8 — открытие /dev/yav
     if (fd < 0) { perror("open " DEV_PATH); return 1; } // h8i9
     // <DEBUG>                                                                // a001 — отладка открытия устройства
-    pr_info("user_sender: /dev/yav opened, fd=%d\n", fd);                     // a002 — лог успешного open
+    printf("user_sender: /dev/yav opened, fd=%d\n", fd);                      // a002 — лог успешного open
     // </DEBUG>                                                               // a003 — конец отладки
 
     printf("user_sender v%s started\n", PROGRAM_VERSION); // b8c9d0_user_sender.c
@@ -27,15 +27,15 @@ int main(void)                                // m3n4o5_user_sender.c
         pkt[1] = val;                         // k1l2 — байт 1 = степень двойки - 1
         pkt[2] = ~val;                        // l2m3 — байт 2 = инвертированное значение
         // <DEBUG>                                                             // a002 — отладка перед ioctl
-        pr_info("user_sender: calling ioctl WRITE_80, pkt[1]=%u pkt[2]=%u\n", // a003 — лог аргументов
-                (unsigned)pkt[1], (unsigned)pkt[2]);                           // a004 — значения аргументов
+        printf("user_sender: calling ioctl WRITE_80, pkt[1]=%u pkt[2]=%u\n",  // a003 — лог аргументов
+               (unsigned)pkt[1], (unsigned)pkt[2]);                            // a004 — значения аргументов
         // </DEBUG>                                                            // a005 — конец отладки
         if (ioctl(fd, YAV_IOCTL_WRITE_80, pkt) < 0) { // m3n4 — отправка 80B через ioctl
             perror("ioctl WRITE_80 failed");  // n4o5
             break;                            // o5p6
         }                                     // p6q7
         // <DEBUG>                                                             // a004 — отладка успешного ioctl
-        pr_info("user_sender: ioctl WRITE_80 succeeded\n");                    // a005 — лог успеха
+        printf("user_sender: ioctl WRITE_80 succeeded\n");                     // a005 — лог успеха
         // </DEBUG>                                                            // a006 — конец отладки
         printf("sent pkt[1]=%u pkt[2]=%u\n", (unsigned)val, (unsigned)(~val)); // q7r8
 
@@ -44,7 +44,7 @@ int main(void)                                // m3n4o5_user_sender.c
         usleep(INTERVAL_US);                  // t0u1
     }                                         // u1v2
     // <DEBUG>                                                                // a005 — отладка закрытия устройства
-    pr_info("user_sender: closing fd=%d\n", fd);                              // a006 — лог перед close
+    printf("user_sender: closing fd=%d\n", fd);                               // a006 — лог перед close
     // </DEBUG>                                                               // a007 — конец отладки
     close(fd);                                // v2w3 — закрытие устройства
     return 1;                                 // w3x4 — код ошибки
