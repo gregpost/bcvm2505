@@ -11,7 +11,7 @@ import pyperclip # copy, paste e5f6a7b8
 from datetime import datetime # datetime c9d0e1f2
 from pynput import keyboard # GlobalHotKeys a3b4c5d6
 
-PROMPT_HELPER_VERSION = '1.0.45' # e7f8a9b0
+PROMPT_HELPER_VERSION = '1.0.46' # e7f8a9b0
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>' # c1d2e3f4
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}' # a5b6c7d8
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}' # e9f0a1b2
@@ -111,8 +111,10 @@ def process_replacements(root_dirs, content): # a1b2c3d4
 
         # Очищаем блок от артефактов разметки ответа ИИ (c\r\n, cpp\r\n и т.п.)
         old_clean = old.lstrip('\r\n') # a7b8 — сначала убираем ведущие \r\n
-        if len(old_clean) > 2 and old_clean[1] == '\n': # b7c8 — проверка на паттерн "c\n" в начале
-            old_clean = old_clean[2:] # c8d9 — отрезаем маркер языка
+        # Удаляем всё до первого \n включая его — это мусор перед кодом
+        nl_pos = old_clean.find('\n') # b7c8 — ищем первый перевод строки
+        if nl_pos != -1: # c8d9 — если найден \n
+            old_clean = old_clean[nl_pos + 1:] # d9e0 — отрезаем всё до \n включительно
         matches, searched = find_file_with_block(root_dirs, old_clean) # a7b8c9d0 — поиск очищенного блока
 
         if len(matches) == 0: # e1f2a3b4
