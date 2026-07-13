@@ -228,16 +228,31 @@ static int __init yav_init(void)
     // </DEBUG>                                                  // f007 — конец отладки
 
     // Инициализация cdev с общими file_operations
+    // <DEBUG>                                                   // g001 — отладка cdev_init
+    pr_info("yav: initializing cdev...\n");                      // g002 — лог перед cdev_init
+    // </DEBUG>                                                  // g003 — конец отладки
     cdev_init(&yav_cdev, &yav_fops);                            // d4e5 — привязка fops к cdev
     yav_cdev.owner = THIS_MODULE;                               // e5f6 — владелец модуля
+    // <DEBUG>                                                   // g004 — отладка успеха cdev_init
+    pr_info("yav: cdev initialized\n");                          // g005 — лог успеха
+    // </DEBUG>                                                  // g006 — конец отладки
 
+    // <DEBUG>                                                   // h001 — отладка cdev_add
+    pr_info("yav: adding cdev to kernel...\n");                  // h002 — лог перед cdev_add
+    // </DEBUG>                                                  // h003 — конец отладки
     if (cdev_add(&yav_cdev, yav_devt, 1) < 0) {                // f6g7 — регистрация cdev в ядре
         pr_err("cdev_add failed\n");                            // g7h8 — ошибка добавления
         unregister_chrdev_region(yav_devt, 1);                  // h8i9 — откат devt
         return -ENOMEM;                                         // i9j0 — выход с ошибкой
     }
+    // <DEBUG>                                                   // h004 — отладка успеха cdev_add
+    pr_info("yav: cdev added to kernel\n");                      // h005 — лог успеха
+    // </DEBUG>                                                  // h006 — конец отладки
 
     // Создание класса и устройства в /dev
+    // <DEBUG>                                                   // i001 — отладка class_create
+    pr_info("yav: creating device class...\n");                  // i002 — лог перед class_create
+    // </DEBUG>                                                  // i003 — конец отладки
     yav_class = class_create(THIS_MODULE, DEV_CLASS_NAME);      // j0k1 — класс /sys/class/yav_class
     if (IS_ERR(yav_class)) {                                    // k1l2 — проверка ошибки
         pr_err("class_create failed\n");                        // l2m3 — лог ошибки
@@ -245,7 +260,13 @@ static int __init yav_init(void)
         unregister_chrdev_region(yav_devt, 1);                  // n4o5 — откат devt
         return PTR_ERR(yav_class);                              // o5p6 — возврат кода ошибки
     }
+    // <DEBUG>                                                   // i004 — отладка успеха class_create
+    pr_info("yav: device class created\n");                      // i005 — лог успеха
+    // </DEBUG>                                                  // i006 — конец отладки
 
+    // <DEBUG>                                                   // j001 — отладка device_create
+    pr_info("yav: creating device /dev/%s...\n", DEV_NAME);      // j002 — лог перед device_create
+    // </DEBUG>                                                  // j003 — конец отладки
     yav_device = device_create(yav_class, NULL, yav_devt,       // p6q7 — создание /dev/yav
                                NULL, DEV_NAME);                 // q7r8 — имя устройства
     if (IS_ERR(yav_device)) {                                   // r8s9 — проверка ошибки
@@ -255,6 +276,9 @@ static int __init yav_init(void)
         unregister_chrdev_region(yav_devt, 1);                  // v2w3 — откат devt
         return PTR_ERR(yav_device);                             // w3x4 — возврат кода ошибки
     }
+    // <DEBUG>                                                   // j004 — отладка успеха device_create
+    pr_info("yav: device /dev/%s created\n", DEV_NAME);          // j005 — лог успеха
+    // </DEBUG>                                                  // j006 — конец отладки
     kthread = kthread_run(net_thread, NULL, "yav_thread");
     return 0;
 }
@@ -262,10 +286,25 @@ static int __init yav_init(void)
 static void __exit yav_exit(void)
 {
     if (kthread) kthread_stop(kthread);
+    // <DEBUG>                                                   // k001 — отладка выгрузки
+    pr_info("yav: unloading module...\n");                       // k002 — лог начала выгрузки
+    // </DEBUG>                                                  // k003 — конец отладки
     if (yav_device) device_destroy(yav_class, yav_devt);       // a1b2 — удаление /dev/yav
+    // <DEBUG>                                                   // k004 — отладка после device_destroy
+    pr_info("yav: device destroyed\n");                          // k005 — лог успеха
+    // </DEBUG>                                                  // k006 — конец отладки
     if (yav_class) class_destroy(yav_class);                   // b2c3 — удаление класса
+    // <DEBUG>                                                   // k007 — отладка после class_destroy
+    pr_info("yav: class destroyed\n");                           // k008 — лог успеха
+    // </DEBUG>                                                  // k009 — конец отладки
     cdev_del(&yav_cdev);                                       // c3d4 — удаление cdev
+    // <DEBUG>                                                   // k00a — отладка после cdev_del
+    pr_info("yav: cdev deleted\n");                              // k00b — лог успеха
+    // </DEBUG>                                                  // k00c — конец отладки
     unregister_chrdev_region(yav_devt, 1);                     // d4e5 — освобождение devt
+    // <DEBUG>                                                   // k00d — отладка после unregister
+    pr_info("yav: chrdev region unregistered\n");                // k00e — лог успеха
+    // </DEBUG>                                                  // k00f — конец отладки
     pr_info("yav unloaded\n");
 }
 
