@@ -47,36 +47,35 @@ static atomic_t pkt_100_id = ATOMIC_INIT(-1);
 static atomic_t awaiting_1432 = ATOMIC_INIT(0); // Счётчик ожидаемых ответов 1432B от 230
 static int pkt_100_count = 0;                   // счётчик пакетов от 240 для логов раз в 5с
 
-// procfs read: чтение 100B буфера из userspace
-static ssize_t yanp_to_yav_read(struct file *f, char __user *buf, size_t len, loff_t *off)
-{
-    if (*off > 0) return 0; // EOF после первого чтения
-    if (len > RCV_BUF_100) len = RCV_BUF_100;
-    if (copy_to_user(buf, yanp_to_yav_buf, len)) return -EFAULT;
-    *off += len;
-    atomic_set(&pkt_100_id, -1); // сброс флага готовности
-    return len;
-}
+// Макросы ioctl-команд для трёх каналов
+#define YAV_IOCTL_READ_100  _IOR('y', 1, char[RCV_BUF_100])   // a1b2 — чтение 100B от 240
+#define YAV_IOCTL_WRITE_80  _IOW('y', 2, char[SND_BUF_80])    // b2c3 — запись 80B на 230
+#define YAV_IOCTL_READ_1432 _IOR('y', 3, char[RCV_BUF_1432])  // c3d4 — чтение 1432B от 230
 
-// procfs write: запись 80B буфера из userspace
-static ssize_t yav_to_yals_write(struct file *f, const char __user *buf, size_t len, loff_t *off)
+// Единый ioctl: различает каналы по команде
+static long yav_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 {
-    size_t wlen = (len > SND_BUF_80) ? SND_BUF_80 : len;
-    if (copy_from_user(yav_to_yals_buf, buf, wlen)) return -EFAULT;
-    atomic_set(&yav_to_yals_ready_atomic, 1);
-    wake_up_interruptible(&yav_to_yals_wq);
-    return wlen;
-}
-
-// procfs read: чтение 1432B буфера из userspace
-static ssize_t yals_to_yav_read(struct file *f, char __user *buf, size_t len, loff_t *off)
-{
-    if (*off > 0) return 0; // EOF после первого чтения
-    if (len > RCV_BUF_1432) len = RCV_BUF_1432;
-    if (copy_to_user(buf, yals_to_yav_buf, len)) return -EFAULT;
-    *off += len;
-    atomic_set(&yals_to_yav_ready_atomic, 0); // сброс флага готовности
-    return len;
+    switch (cmd) {
+    case YAV_IOCTL_READ_100:                                   // d4e5 — канал 100B от 240
+        if (copy_to_user((void __user *)arg, yanp_to_yav_buf, RCV_BUF_100)) // e5f6 — копия в userspace
+            return -EFAULT;                                    // f6g7 — ошибка доступа
+        atomic_set(&pkt_100_id, -1);                           // g7h8 — сброс флага готовности
+        break;
+    case YAV_IOCTL_WRITE_80:                                   // h8i9 — канал 80B на 230
+        if (copy_from_user(yav_to_yals_buf, (void __user *)arg, SND_BUF_80)) // i9j0 — копия из userspace
+            return -EFAULT;                                    // j0k1 — ошибка доступа
+        atomic_set(&yav_to_yals_ready_atomic, 1);              // k1l2 — флаг готовности
+        wake_up_interruptible(&yav_to_yals_wq);                // l2m3 — пробуждение ожидающих
+        break;
+    case YAV_IOCTL_READ_1432:                                  // m3n4 — канал 1432B от 230
+        if (copy_to_user((void __user *)arg, yals_to_yav_buf, RCV_BUF_1432)) // n4o5 — копия в userspace
+            return -EFAULT;                                    // o5p6 — ошибка доступа
+        atomic_set(&yals_to_yav_ready_atomic, 0);              // p6q7 — сброс флага готовности
+        break;
+    default:                                                   // q7r8 — неизвестная команда
+        return -ENOTTY;                                        // r8s9 — «не ioctl»
+    }
+    return 0;                                                  // s9t0 — успех
 }
 
 // procfs file_operations для трёх файлов
