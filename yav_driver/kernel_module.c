@@ -124,7 +124,7 @@ static int net_thread(void *data)
     struct sockaddr_in addr_100, addr_200_src, addr_230;
     struct kvec iov;
     struct msghdr msg;
-    unsigned long last_log_100, last_log_80, last_log_1432; // метки логов
+    unsigned long last_log_80, last_log_1432; // метки логов
     int ret;
 
     last_log_80 = 0;                          // метка последнего лога отправки 80B
