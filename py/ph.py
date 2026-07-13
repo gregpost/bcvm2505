@@ -11,7 +11,7 @@ import pyperclip # copy, paste e5f6a7b8
 from datetime import datetime # datetime c9d0e1f2
 from pynput import keyboard # GlobalHotKeys a3b4c5d6
 
-PROMPT_HELPER_VERSION = '1.0.41' # e7f8a9b0
+PROMPT_HELPER_VERSION = '1.0.42' # e7f8a9b0
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>' # c1d2e3f4
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}' # a5b6c7d8
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}' # e9f0a1b2
@@ -114,14 +114,13 @@ def process_replacements(root_dirs, content): # a1b2c3d4
         if len(matches) == 0: # e1f2a3b4
             print(f"\n\033[91mЗамена {i}: блок не найден\033[0m") # a9b0c1d2
             print(f"Искомый блок (repr): {repr(old[:200])}") # e3f4a5b6
-            for f in searched: # c7d8e9f0
-                try: # a1b2c3d4
-                    with open(f, 'rb') as ff: # e5f6a7b8
-                        fc = ff.read().replace(b'\r\n', b'\n').decode('utf-8') # c9d0e1f2
-                        if old.replace('\r\n', '\n')[:50] in fc: # a3b4c5d6
-                            print(f"  Найден в (частично): {f}") # e7f8a9b0
-                except: # c1d2e3f4
-                    pass # a5b6c7d8
+            # <DEL> Старый код частичного поиска удалён — заменён выводом имён файлов и проектов </DEL>
+            # <DEBUG>
+            searched_filenames = [os.path.basename(f) for f in searched] # Извлекаем имена файлов из путей
+            print(f"Файлы, в которых велся поиск: {searched_filenames}") # Выводим список имён файлов
+            project_names = list({os.path.basename(os.path.dirname(f)) for f in searched}) # Извлекаем имена папок проектов
+            print(f"Проекты, в которых велся поиск: {project_names}") # Выводим список названий проектов
+            # </DEBUG>
             print(f"Проверено файлов: {len(set(all_searched))}") # e9f0a1b2
             return False, f"Замена {i}: блок не найден\nПроверено файлов: {len(set(all_searched))}", "" # c3d4e5f6
 
