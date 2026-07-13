@@ -14,9 +14,9 @@
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 #include <linux/jiffies.h>    // jiffies, time_after, HZ
 #include <linux/string.h>     // memset
-// <DEL> linux/ioctl.h заменён на sys/ioctl.h в yav_ioctl.h для совместимости с userspace </DEL>
+#include <linux/ioctl.h>      // _IOW, _IOR, _IO — макросы ioctl
 
-#define KERNEL_MODULE_VERSION "2.4.3-stable"  // a1b2 — sys/ioctl.h в yav_ioctl.h для userspace-совместимости
+#define KERNEL_MODULE_VERSION "2.4.2-stable"  // a1b2 — версия с <DEBUG> метками (код исполняемый)
 #define DEV_NAME "yav"                  // имя устройства /dev/yav
 #define DEV_CLASS_NAME "yav_class"      // имя класса устройств
 #define HOST_240_IP 0xF011A8C0        // 192.168.17.240

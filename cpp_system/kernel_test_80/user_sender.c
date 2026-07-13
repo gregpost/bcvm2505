@@ -5,7 +5,8 @@
 #include <unistd.h>       // usleep
 #include <stdint.h>       // uint8_t
 #include <fcntl.h>        // open, O_RDWR
-#include "yav_ioctl.h"    // YAV_IOCTL_WRITE_80, SND_BUF_80 — sys/ioctl.h уже внутри
+#include <sys/ioctl.h>    // ioctl
+#include "yav_ioctl.h"    // YAV_IOCTL_WRITE_80, SND_BUF_80
 
 #define PROGRAM_VERSION "1.3.1"               // a1b2 — версия с <DEBUG> метками (код исполняемый)
 #define DEV_PATH "/dev/yav"                   // b2c3 — путь к символьному устройству

@@ -4,7 +4,7 @@
 #ifndef YAV_IOCTL_H
 #define YAV_IOCTL_H
 
-#include <sys/ioctl.h>                                         // a1b2 — _IOR, _IOW для userspace и ядра
+#include <linux/ioctl.h>                                       // a1b2 — _IOR, _IOW, _IO
 
 #define RCV_BUF_100  100                                       // b2c3 — размер буфера от 240
 #define SND_BUF_80   80                                        // c3d4 — размер буфера на 230
