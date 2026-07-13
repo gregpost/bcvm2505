@@ -1,4 +1,4 @@
-../cpp_system/kernel_test_80/user_sender.c
-../cpp_system/kernel_test_80/Makefile
-../cpp_system/drivers/yav/kernel_module.c
-../cpp_system/drivers/yav/yav_ioctl.h
+../kernel_test_80/user_sender.c
+../kernel_test_80/Makefile
+../yav_driver/kernel_module.c
+../yav_driver/yav_ioctl.h

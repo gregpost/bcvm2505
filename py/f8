@@ -1,8 +1,8 @@
-../cpp_system/yav2yals/Makefile
-../cpp_system/yav2yals/deploy.sh
-../cpp_system/yav2yals/chardev_writer.c
-../cpp_system/yav2yals/chardev_writer.h
-../cpp_system/yav2yals/main.c
-../cpp_system/yav2yals/udp_packet_tool.h
-../cpp_system/yav2yals/udp_socket.c
-../cpp_system/yav2yals/udp_socket.h
+../yav2yals/Makefile
+../yav2yals/deploy.sh
+../yav2yals/chardev_writer.c
+../yav2yals/chardev_writer.h
+../yav2yals/main.c
+../yav2yals/udp_packet_tool.h
+../yav2yals/udp_socket.c
+../yav2yals/udp_socket.h

@@ -1,7 +1,7 @@
-../cpp_system/drivers/yav/kernel_module.c
-../cpp_system/drivers/yav2/yav2.c
-../cpp_system/bcvm/timecode_processor/timecode_processor.c
-../cpp_system/bcvm/timecode_tftp_receiver/timecode_tftp_receiver.c
-../cpp_system/bcvm/timecode_udp_receiver/timecode_udp_receiver.c
-../cpp_system/bcvm/yals_reader/yals_reader.c
-../cpp_system/bcvm/Makefile
+../yav_driver/kernel_module.c
+../yav2_driver/yav2.c
+../bcvm/timecode_processor/timecode_processor.c
+../bcvm/timecode_tftp_receiver/timecode_tftp_receiver.c
+../bcvm/timecode_udp_receiver/timecode_udp_receiver.c
+../bcvm/yals_reader/yals_reader.c
+../bcvm/Makefile
