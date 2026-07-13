@@ -16,7 +16,7 @@
 #include <linux/string.h>     // memset
 #include <linux/ioctl.h>      // _IOW, _IOR, _IO — макросы ioctl
 
-#define KERNEL_MODULE_VERSION "2.4.0-stable"  // a1b2c3 — версия с символьными устройствами вместо procfs
+#define KERNEL_MODULE_VERSION "2.4.1-stable"  // a1b2 — версия с ioctl-контрактом в заголовке
 #define DEV_NAME "yav"                  // имя устройства /dev/yav
 #define DEV_CLASS_NAME "yav_class"      // имя класса устройств
 #define HOST_240_IP 0xF011A8C0        // 192.168.17.240
@@ -47,10 +47,8 @@ static atomic_t pkt_100_id = ATOMIC_INIT(-1);
 static atomic_t awaiting_1432 = ATOMIC_INIT(0); // Счётчик ожидаемых ответов 1432B от 230
 static int pkt_100_count = 0;                   // счётчик пакетов от 240 для логов раз в 5с
 
-// Макросы ioctl-команд для трёх каналов
-#define YAV_IOCTL_READ_100  _IOR('y', 1, char[RCV_BUF_100])   // a1b2 — чтение 100B от 240
-#define YAV_IOCTL_WRITE_80  _IOW('y', 2, char[SND_BUF_80])    // b2c3 — запись 80B на 230
-#define YAV_IOCTL_READ_1432 _IOR('y', 3, char[RCV_BUF_1432])  // c3d4 — чтение 1432B от 230
+// ioctl-контракт: вынос макросов для userspace
+#include "yav_ioctl.h"                                         // a1b2 — общие макросы _IOR/_IOW для каналов
 
 // Единый ioctl: различает каналы по команде
 static long yav_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
