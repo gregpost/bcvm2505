@@ -14,6 +14,7 @@
 #include <linux/kthread.h>    // kthread_run, kthread_stop, kthread_should_stop
 #include <linux/jiffies.h>    // jiffies, time_after, HZ
 #include <linux/string.h>     // memset
+#include <linux/ioctl.h>      // _IOW, _IOR, _IO — макросы ioctl
 
 #define KERNEL_MODULE_VERSION "2.4.0-stable"  // a1b2c3 — версия с символьными устройствами вместо procfs
 #define DEV_NAME "yav"                  // имя устройства /dev/yav
@@ -79,17 +80,10 @@ static ssize_t yals_to_yav_read(struct file *f, char __user *buf, size_t len, lo
 }
 
 // procfs file_operations для трёх файлов
-static const struct file_operations yanp_to_yav_fops = {
+// Единые file_operations: ioctl различает каналы по команде
+static const struct file_operations yav_fops = {
     .owner = THIS_MODULE,
-    .read = yanp_to_yav_read,
-};
-static const struct file_operations yav_to_yals_fops = {
-    .owner = THIS_MODULE,
-    .write = yav_to_yals_write,
-};
-static const struct file_operations yals_to_yav_fops = {
-    .owner = THIS_MODULE,
-    .read = yals_to_yav_read,
+    .unlocked_ioctl = yav_ioctl,                               // a1b2 — единый ioctl для всех трёх каналов
 };
 
 static int net_thread(void *data)
@@ -228,10 +222,10 @@ static int __init yav_init(void)
 static void __exit yav_exit(void)
 {
     if (kthread) kthread_stop(kthread);
-    if (proc_yavlr) proc_remove(proc_yavlr);
-    if (proc_yavlw) proc_remove(proc_yavlw);
-    if (proc_yavnr) proc_remove(proc_yavnr);
-    if (proc_dir) proc_remove(proc_dir);
+    if (yav_device) device_destroy(yav_class, yav_devt);       // a1b2 — удаление /dev/yav
+    if (yav_class) class_destroy(yav_class);                   // b2c3 — удаление класса
+    cdev_del(&yav_cdev);                                       // c3d4 — удаление cdev
+    unregister_chrdev_region(yav_devt, 1);                     // d4e5 — освобождение devt
     pr_info("yav unloaded\n");
 }
 
