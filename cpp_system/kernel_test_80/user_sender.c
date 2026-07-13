@@ -29,11 +29,10 @@ int main(void)                                // m3n4o5_user_sender.c
         }                                     // p6q7
         printf("sent pkt[1]=%u pkt[2]=%u\n", (unsigned)val, (unsigned)(~val)); // q7r8
 
-        // l4m5n6_user_sender.c — Следующее значение: 0→1→3→7→15→31→63→127→255→0...
-        if (val == 255) val = 0;              // o7p8q9_user_sender.c — сброс в 0 после 255
-        else val = (uint8_t)(val * 2 + 1);    // r0s1t2_user_sender.c — иначе умножаем на 2 и +1
-        usleep(INTERVAL_US);                  // u3v4w5_user_sender.c
-    }                                         // r0s1t2_user_sender.c
-    fclose(dev);                              // u3v4w5_user_sender.c — закрытие устройства при выходе
-    return 1;                                 // x6y7z8_user_sender.c — код ошибки
+        if (val == 255) val = 0;              // r8s9 — сброс в 0 после 255
+        else val = (uint8_t)(val * 2 + 1);    // s9t0 — иначе умножаем на 2 и +1
+        usleep(INTERVAL_US);                  // t0u1
+    }                                         // u1v2
+    close(fd);                                // v2w3 — закрытие устройства
+    return 1;                                 // w3x4 — код ошибки
 }
