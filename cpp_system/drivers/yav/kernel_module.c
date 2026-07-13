@@ -16,7 +16,7 @@
 #include <linux/string.h>     // memset
 #include <linux/ioctl.h>      // _IOW, _IOR, _IO — макросы ioctl
 
-#define KERNEL_MODULE_VERSION "2.4.1-stable"  // a1b2 — версия с ioctl-контрактом в заголовке
+#define KERNEL_MODULE_VERSION "2.4.2-stable"  // a1b2 — версия с <DEBUG> метками (код исполняемый)
 #define DEV_NAME "yav"                  // имя устройства /dev/yav
 #define DEV_CLASS_NAME "yav_class"      // имя класса устройств
 #define HOST_240_IP 0xF011A8C0        // 192.168.17.240
@@ -55,22 +55,58 @@ static long yav_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 {
     switch (cmd) {
     case YAV_IOCTL_READ_100:                                   // d4e5 — канал 100B от 240
-        if (copy_to_user((void __user *)arg, yanp_to_yav_buf, RCV_BUF_100)) // e5f6 — копия в userspace
+        // <DEBUG>                                                     // b001 — отладка входа в ioctl READ_100
+        pr_info("yav: ioctl READ_100 called\n");                       // b002 — лог вызова
+        // </DEBUG>                                                    // b003 — конец отладки
+        if (copy_to_user((void __user *)arg, yanp_to_yav_buf, RCV_BUF_100)) { // e5f6 — копия в userspace
+            // <DEBUG>                                                     // b002 — отладка ошибки копии READ_100
+            pr_err("yav: ioctl READ_100 copy_to_user failed\n");           // b003 — лог ошибки copy_to_user
+            // </DEBUG>                                                    // b004 — конец отладки
             return -EFAULT;                                    // f6g7 — ошибка доступа
+        }
         atomic_set(&pkt_100_id, -1);                           // g7h8 — сброс флага готовности
+        // <DEBUG>                                                     // b003 — отладка успеха READ_100
+        pr_info("yav: ioctl READ_100 done, [0]=%02x\n",                // b004 — лог успешного чтения
+                yanp_to_yav_buf[0]);                                   // b005 — первый байт буфера
+        // </DEBUG>                                                    // b006 — конец отладки
         break;
     case YAV_IOCTL_WRITE_80:                                   // h8i9 — канал 80B на 230
-        if (copy_from_user(yav_to_yals_buf, (void __user *)arg, SND_BUF_80)) // i9j0 — копия из userspace
+        // <DEBUG>                                                     // c001 — отладка входа в ioctl WRITE_80
+        pr_info("yav: ioctl WRITE_80 called\n");                       // c002 — лог вызова
+        // </DEBUG>                                                    // c003 — конец отладки
+        if (copy_from_user(yav_to_yals_buf, (void __user *)arg, SND_BUF_80)) { // i9j0 — копия из userspace
+            // <DEBUG>                                                     // c002 — отладка ошибки копии WRITE_80
+            pr_err("yav: ioctl WRITE_80 copy_from_user failed\n");         // c003 — лог ошибки copy_from_user
+            // </DEBUG>                                                    // c004 — конец отладки
             return -EFAULT;                                    // j0k1 — ошибка доступа
+        }
         atomic_set(&yav_to_yals_ready_atomic, 1);              // k1l2 — флаг готовности
         wake_up_interruptible(&yav_to_yals_wq);                // l2m3 — пробуждение ожидающих
+        // <DEBUG>                                                     // c003 — отладка успеха WRITE_80
+        pr_info("yav: ioctl WRITE_80 done, [0]=%02x\n",                // c004 — лог успешной записи
+                yav_to_yals_buf[0]);                                   // c005 — первый байт буфера
+        // </DEBUG>                                                    // c006 — конец отладки
         break;
     case YAV_IOCTL_READ_1432:                                  // m3n4 — канал 1432B от 230
-        if (copy_to_user((void __user *)arg, yals_to_yav_buf, RCV_BUF_1432)) // n4o5 — копия в userspace
+        // <DEBUG>                                              // d001 — отладка входа в ioctl READ_1432
+        pr_info("yav: ioctl READ_1432 called\n");               // d002 — лог вызова
+        // </DEBUG>                                             // d003 — конец отладки
+        if (copy_to_user((void __user *)arg, yals_to_yav_buf, RCV_BUF_1432)) { // n4o5 — копия в userspace
+            // <DEBUG>                                          // d004 — отладка ошибки копии READ_1432
+            pr_err("yav: ioctl READ_1432 copy_to_user failed\n"); // d005 — лог ошибки
+            // </DEBUG>                                         // d006 — конец отладки
             return -EFAULT;                                    // o5p6 — ошибка доступа
+        }
         atomic_set(&yals_to_yav_ready_atomic, 0);              // p6q7 — сброс флага готовности
+        // <DEBUG>                                              // d007 — отладка успеха READ_1432
+        pr_info("yav: ioctl READ_1432 done, [0]=%02x\n",        // d008 — лог успешного чтения
+                yals_to_yav_buf[0]);                            // d009 — первый байт буфера
+        // </DEBUG>                                             // d00a — конец отладки
         break;
     default:                                                   // q7r8 — неизвестная команда
+        // <DEBUG>                                              // e001 — отладка неизвестной ioctl-команды
+        pr_err("yav: ioctl unknown cmd=%u\n", cmd);             // e002 — лог неизвестной команды
+        // </DEBUG>                                             // e003 — конец отладки
         return -ENOTTY;                                        // r8s9 — «не ioctl»
     }
     return 0;                                                  // s9t0 — успех
@@ -179,10 +215,17 @@ static int __init yav_init(void)
 {
     pr_info("yav v%s\n", KERNEL_MODULE_VERSION);
     // Выделение одного minor под /dev/yav
+    // <DEBUG>                                                   // f001 — отладка alloc_chrdev_region
+    pr_info("yav: allocating chrdev region...\n");               // f002 — лог перед выделением
+    // </DEBUG>                                                  // f003 — конец отладки
     if (alloc_chrdev_region(&yav_devt, 0, 1, DEV_NAME) < 0) {  // a1b2 — динамическое выделение devt
         pr_err("alloc_chrdev_region failed\n");                 // b2c3 — ошибка выделения
         return -ENOMEM;                                         // c3d4 — выход без очистки
     }
+    // <DEBUG>                                                   // f004 — отладка успеха alloc_chrdev_region
+    pr_info("yav: chrdev region allocated, major=%d\n",          // f005 — лог старшего номера
+            MAJOR(yav_devt));                                    // f006 — макрос MAJOR
+    // </DEBUG>                                                  // f007 — конец отладки
 
     // Инициализация cdev с общими file_operations
     cdev_init(&yav_cdev, &yav_fops);                            // d4e5 — привязка fops к cdev
