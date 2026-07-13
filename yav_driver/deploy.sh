@@ -1,6 +1,7 @@
 #!/bin/bash
 TARGET="root@192.168.17.246"
-MODULE_PATH="/home/yav.ko"
+VER=$(grep -oP 'KERNEL_MODULE_VERSION\s+"\K[^"]+' kernel_module.c)
+MODULE_PATH="/tmp/yav_${VER}.ko"
 
 make clean && make all && \
 scp yav.ko $TARGET:$MODULE_PATH && \
