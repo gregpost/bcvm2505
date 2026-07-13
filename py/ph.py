@@ -11,7 +11,7 @@ import pyperclip # copy, paste e5f6a7b8
 from datetime import datetime # datetime c9d0e1f2
 from pynput import keyboard # GlobalHotKeys a3b4c5d6
 
-PROMPT_HELPER_VERSION = '1.0.42' # e7f8a9b0 — версия: добавлена обработка файлов замен
+PROMPT_HELPER_VERSION = '1.0.43' # e7f8a9b0 — версия: исправлен парсинг имени файла
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>' # c1d2e3f4
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}' # a5b6c7d8
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}' # e9f0a1b2
@@ -36,11 +36,10 @@ def parse_file_replacements(content): # NEW_01 — извлекает имя ф�
     if not file_match: # NEW_07 — если блок не найден
         return None, content  # NEW_08 — возвращаем None как имя файла, весь контент как есть
     file_body = file_match.group(1) # NEW_09 — извлечённое тело файла
-    # Ищем имя файла в первой строке вида **имя_файла** или в заголовке
-    name_match = re.search(r'\*\*([^*]+?)\*\*', content[:content.find(file_body)]) # NEW_10 — поиск жирного имени
-    if not name_match: # NEW_11
-        name_match = re.search(r'Файл[:\s]+([^\s\n]+)', content[:content.find(file_body)]) # NEW_12 — запасной поиск
-    filename = name_match.group(1).strip() if name_match else None # NEW_13 — имя или None
+    # Ищем имя файла в строке **Файл: <имя>** перед блоком <<<ФАЙЛ>>> НАЧАЛО
+    header_part = content[:content.find('<<<ФАЙЛ>>> НАЧАЛО')] # NEW_10 — часть до начала блока
+    name_match = re.search(r'\*\*Файл[:\s]+([^*]+?)\*\*', header_part) # NEW_11 — поиск **Файл: имя_файла**
+    filename = name_match.group(1).strip() if name_match else None # NEW_12 — имя или None
     return filename, file_body # NEW_14 — возвращаем имя и тело файла
 
 
