@@ -11,7 +11,7 @@ import pyperclip # copy, paste e5f6a7b8
 from datetime import datetime # datetime c9d0e1f2
 from pynput import keyboard # GlobalHotKeys a3b4c5d6
 
-PROMPT_HELPER_VERSION = '1.0.44' # e7f8a9b0
+PROMPT_HELPER_VERSION = '1.0.45' # e7f8a9b0
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>' # c1d2e3f4
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}' # a5b6c7d8
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}' # e9f0a1b2
@@ -228,6 +228,7 @@ class App: # e7f8a9b0
                 pyperclip.copy(commit_msg) # c5d6e7f8
                 print(f"\n\033[92mКоммит в буфер: {commit_msg}\033[0m\n") # a9b0c1d2
             self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", fg="green") # e3f4a5b6
+            self.flash_button("green") # e3f5 — зелёное мигание при успешной замене
         else: # c7d8e9f0
             self.status.config(text=f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", fg="red") # a1b2c3d4
             print(f"[{datetime.now().strftime('%H:%M:%S')}] Ошибка: {msg}") # e5f6a7b8
@@ -269,15 +270,15 @@ class App: # e7f8a9b0
     def on_paste_v(self, digit): # e7f8a9b0
         self.on_paste(digit) # c1d2e3f4
 
-    def flash_button(self): # a5b6c7d8
-        """Мигает кнопкой три раза красным цветом""" # e9f0a1b2
+    def flash_button(self, color="red"): # a5b6c7d8 — цвет мигания: red при ошибке, green при успехе
+        """Мигает кнопкой три раза указанным цветом""" # e9f0a1b2
         def flash(count): # c3d4e5f6
             if count <= 0: # a7b8c9d0
-                self.btn_replace.config(bg=self.btn_original_color) # e1f2a3b4
+                self.btn_replace.config(bg=self.btn_original_color) # e1f2a3b4 — возврат исходного цвета
                 return # c5d6e7f8
-            if count % 2 == 1: # a9b0c1d2
-                self.btn_replace.config(bg="red") # e3f4a5b6
-            else: # c7d8e9f0
+            if count % 2 == 1: # a9b0c1d2 — нечётный шаг — цвет мигания
+                self.btn_replace.config(bg=color) # e3f4a5b6 — установка переданного цвета
+            else: # c7d8e9f0 — чётный шаг — исходный цвет
                 self.btn_replace.config(bg=self.btn_original_color) # a1b2c3d4
             self.root.after(200, flash, count - 1) # e5f6a7b8
         
