@@ -5,7 +5,8 @@
 #include <linux/kernel.h>     // pr_info, pr_err
 #include <linux/net.h>        // kernel_recvmsg, kernel_sendmsg, kernel_sock_shutdown
 #include <linux/in.h>         // struct sockaddr_in, INADDR_ANY
-#include <linux/proc_fs.h>    // proc_create, proc_remove, struct proc_dir_entry, struct file_operations
+#include <linux/cdev.h>       // cdev_init, cdev_add, cdev_del, struct cdev
+#include <linux/device.h>     // class_create, device_create, class_destroy, device_destroy
 #include <linux/fs.h>         // struct file_operations, nonseekable_open
 #include <linux/uaccess.h>    // copy_to_user, copy_from_user
 #include <linux/wait.h>       // DECLARE_WAIT_QUEUE_HEAD, wait_event_interruptible, wake_up_interruptible
@@ -14,11 +15,9 @@
 #include <linux/jiffies.h>    // jiffies, time_after, HZ
 #include <linux/string.h>     // memset
 
-#define KERNEL_MODULE_VERSION "2.3.2-stable"
-#define PROC_DIR_NAME "yav"            // каталог в /proc/yav
-#define PROC_FILE_YANP_TO_YAV "yavnr"  // файл для данных от 240
-#define PROC_FILE_YAV_TO_YALS "yavlw"  // файл для данных на 230
-#define PROC_FILE_YALS_TO_YAV "yavlr"  // файл для данных от 230
+#define KERNEL_MODULE_VERSION "2.4.0-stable"  // a1b2c3 — версия с символьными устройствами вместо procfs
+#define DEV_NAME "yav"                  // имя устройства /dev/yav
+#define DEV_CLASS_NAME "yav_class"      // имя класса устройств
 #define HOST_240_IP 0xF011A8C0        // 192.168.17.240
 #define HOST_230_IP 0xE611A8C0        // 192.168.17.230
 #define PORT_100 100
@@ -34,10 +33,10 @@ static struct task_struct *kthread = NULL;
 static char yanp_to_yav_buf[RCV_BUF_100];
 static char yav_to_yals_buf[SND_BUF_80];
 static char yals_to_yav_buf[RCV_BUF_1432];
-static struct proc_dir_entry *proc_dir = NULL; // корневая директория /proc/yav
-static struct proc_dir_entry *proc_yavnr = NULL; // /proc/yav/yavnr
-static struct proc_dir_entry *proc_yavlw = NULL; // /proc/yav/yavlw
-static struct proc_dir_entry *proc_yavlr = NULL; // /proc/yav/yavlr
+static struct class *yav_class = NULL;          // класс устройства yav
+static struct device *yav_device = NULL;        // устройство /dev/yav
+static dev_t yav_devt;                          // старший+младший номер устройства
+static struct cdev yav_cdev;                    // структура символьного устройства
 static DECLARE_WAIT_QUEUE_HEAD(yanp_to_yav_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yav_to_yals_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yals_to_yav_wq);
@@ -188,14 +187,7 @@ out:
 static int __init yav_init(void)
 {
     pr_info("yav v%s\n", KERNEL_MODULE_VERSION);
-    proc_dir = proc_mkdir(PROC_DIR_NAME, NULL);
-    if (!proc_dir) { pr_err("proc_mkdir failed\n"); return -ENOMEM; }
-    proc_yavnr = proc_create(PROC_FILE_YANP_TO_YAV, 0444, proc_dir, &yanp_to_yav_fops);
-    proc_yavlw = proc_create(PROC_FILE_YAV_TO_YALS, 0222, proc_dir, &yav_to_yals_fops);
-    proc_yavlr = proc_create(PROC_FILE_YALS_TO_YAV, 0444, proc_dir, &yals_to_yav_fops);
-    if (!proc_yavnr || !proc_yavlw || !proc_yavlr) {
-        pr_err("proc_create failed\n"); return -ENOMEM;
-    }
+    // ... выделение devt, cdev_init, cdev_add, device_create будут добавлены позже
     kthread = kthread_run(net_thread, NULL, "yav_thread");
     return 0;
 }
