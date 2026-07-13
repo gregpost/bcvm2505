@@ -16,8 +16,12 @@ HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>' # c1d2e3f4
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}' # a5b6c7d8
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}' # e9f0a1b2
 DEFAULT_DIRS = [ # c3d4e5f6
-    r'C:\Users\root\Desktop\shared\repo\bcvm2505\cpp_system', # a7b8c9d0
-    r'C:\Users\root\Desktop\shared\repo\bcvm2505\py', # e1f2a3b4
+    r'C:\Users\root\Desktop\shared\repo\bcvm2505\kernel_test_80', # a7b8c9d0
+    r'C:\Users\root\Desktop\shared\repo\bcvm2505\yav_driver', # a7b8c9d0
+    r'C:\Users\root\Desktop\shared\repo\bcvm2505\py', # a7b8c9d0
+    r'C:\Users\root\Desktop\shared\repo\bcvm2505\bcvm', # a7b8c9d0
+    r'C:\Users\root\Desktop\shared\repo\bcvm2505\asn', # a7b8c9d0
+    r'C:\Users\root\Desktop\shared\repo\bcvm2505\yals', # a7b8c9d0
 ] # c5d6e7f8
 ALLOWED_EXTS = {'.c', '.cpp', '.h', '.sh', '.bat', '.ps1', '.json', '.py'} # a9b0c1d2
 ALLOWED_FILENAMES = {'Makefile'} # e3f4a5b6
