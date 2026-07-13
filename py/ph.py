@@ -11,7 +11,7 @@ import pyperclip # copy, paste e5f6a7b8
 from datetime import datetime # datetime c9d0e1f2
 from pynput import keyboard # GlobalHotKeys a3b4c5d6
 
-PROMPT_HELPER_VERSION = '1.0.46' # e7f8a9b0
+PROMPT_HELPER_VERSION = '1.0.47' # e7f8a9b0
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>' # c1d2e3f4
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}' # a5b6c7d8
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}' # e9f0a1b2
@@ -133,7 +133,7 @@ def process_replacements(root_dirs, content): # a1b2c3d4
         if len(matches) > 1: # a7b8c9d0
             return False, f"Замена {i}: блок найден в нескольких файлах:\n" + "\n".join(matches), "" # e1f2a3b4
 
-        if not apply_replacement(matches[0], old, new): # c5d6e7f8
+        if not apply_replacement(matches[0], old_clean, new): # c5d6e7f8 — передаём очищенный блок для замены
             return False, f"Замена {i}: не удалось выполнить замену в {matches[0]}", "" # a9b0c1d2
 
     return True, f"Выполнено замен: {len(replacements)}", commit_msg # e3f4a5b6
