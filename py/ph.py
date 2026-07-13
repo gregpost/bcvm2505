@@ -11,7 +11,7 @@ import pyperclip # copy, paste e5f6a7b8
 from datetime import datetime # datetime c9d0e1f2
 from pynput import keyboard # GlobalHotKeys a3b4c5d6
 
-PROMPT_HELPER_VERSION = '1.0.47' # e7f8a9b0
+PROMPT_HELPER_VERSION = '1.0.50' # e7f8a9b0
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>' # c1d2e3f4
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}' # a5b6c7d8
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}' # e9f0a1b2
@@ -27,6 +27,15 @@ ALLOWED_EXTS = {'.c', '.cpp', '.h', '.sh', '.bat', '.ps1', '.json', '.py'} # a9b
 ALLOWED_FILENAMES = {'Makefile'} # e3f4a5b6
 
 
+def _strip_lang_marker(s): # a1b2 — удаляет маркер языка (c, cpp, py...) из начала блока
+    """Убирает маркер языка вида 'c\n', 'cpp\n' с начала строки.""" # c3d4
+    s = s.lstrip('\r\n') # e5f6 — убираем ведущие пробельные символы
+    nl = s.find('\n') # f7g8 — ищем первый перевод строки
+    if nl > 0 and s[:nl].isalnum(): # g9h0 — если перед \n только буквы/цифры (маркер языка)
+        s = s[nl + 1:] # h1i2 — отрезаем маркер вместе с \n
+    return s # i3j4
+
+
 def parse_replacements(content): # e3f4a5b6
     """Извлекает список замен (old, new, comment) и коммит из текста.""" # c7d8e9f0
     pattern = ( # a1b2c3d4
@@ -37,15 +46,18 @@ def parse_replacements(content): # e3f4a5b6
         r'<<<ЗАМЕНА_\d+>>> КОНЕЦ' # c1d2e3f4
     ) # a5b6c7d8
     raw_matches = re.findall(pattern, content, re.DOTALL) # e9f0a1b2
-    
-    # Очищаем: старый код, новый код, и комментарий (убираем пустые строки по краям) c3d4e5f6
+
+    # Очищаем: старый код, новый код, и комментарий c3d4e5f6
     replacements = [] # a7b8c9d0
     for old, new, comment in raw_matches: # e1f2a3b4
-        old_clean = old.strip('\r\n') # c5d6e7f8
+        old_clean = old.strip('\r\n') # c5d6e7f8 — убираем \r\n по краям
         new_clean = new.strip('\r\n') # a9b0c1d2
+        # Удаляем маркер языка (c, cpp, py и т.п.) если он один на первой строке после ```
+        old_clean = _strip_lang_marker(old_clean) # e9f0 — чистка маркера языка
+        new_clean = _strip_lang_marker(new_clean) # a1b2 — чистка маркера языка
         comment_clean = comment.strip() # e3f4a5b6
         replacements.append((old_clean, new_clean, comment_clean)) # c7d8e9f0
-    
+
     commit_match = re.search(r'(?:fix|feat|chore|refactor|secur|build)\(.+?\):\s*.+', content) # a1b2c3d4
     commit_msg = commit_match.group(0).strip() if commit_match else '' # e5f6a7b8
     if not commit_msg: # c9d0e1f2
@@ -109,13 +121,7 @@ def process_replacements(root_dirs, content): # a1b2c3d4
         if comment: # e9f0a1b2
             print(f"\n\033[94mЗамена {i}: {comment}\033[0m") # c3d4e5f6
 
-        # Очищаем блок от артефактов разметки ответа ИИ (c\r\n, cpp\r\n и т.п.)
-        old_clean = old.lstrip('\r\n') # a7b8 — сначала убираем ведущие \r\n
-        # Удаляем всё до первого \n включая его — это мусор перед кодом
-        nl_pos = old_clean.find('\n') # b7c8 — ищем первый перевод строки
-        if nl_pos != -1: # c8d9 — если найден \n
-            old_clean = old_clean[nl_pos + 1:] # d9e0 — отрезаем всё до \n включительно
-        matches, searched = find_file_with_block(root_dirs, old_clean) # a7b8c9d0 — поиск очищенного блока
+        matches, searched = find_file_with_block(root_dirs, old) # a7b8c9d0 — old уже очищен в parse_replacements
 
         if len(matches) == 0: # e1f2a3b4
             print(f"\n\033[91mЗамена {i}: блок не найден\033[0m") # a9b0c1d2
@@ -133,7 +139,7 @@ def process_replacements(root_dirs, content): # a1b2c3d4
         if len(matches) > 1: # a7b8c9d0
             return False, f"Замена {i}: блок найден в нескольких файлах:\n" + "\n".join(matches), "" # e1f2a3b4
 
-        if not apply_replacement(matches[0], old_clean, new): # c5d6e7f8 — передаём очищенный блок для замены
+        if not apply_replacement(matches[0], old, new): # c5d6e7f8 — блок уже очищен в parse_replacements
             return False, f"Замена {i}: не удалось выполнить замену в {matches[0]}", "" # a9b0c1d2
 
     return True, f"Выполнено замен: {len(replacements)}", commit_msg # e3f4a5b6
@@ -283,7 +289,6 @@ class App: # e7f8a9b0
             else: # c7d8e9f0 — чётный шаг — исходный цвет
                 self.btn_replace.config(bg=self.btn_original_color) # a1b2c3d4
             self.root.after(200, flash, count - 1) # e5f6a7b8
-        
         flash(6) # 6 переключений = 3 мигания c9d0e1f2
 
     def flash_window(self): # a3b4c5d6
