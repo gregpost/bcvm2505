@@ -25,3 +25,4 @@ modules.order
 Module.symvers
 bcvm-*
 user_sender
+yav_driver
