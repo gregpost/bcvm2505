@@ -2,7 +2,7 @@
 # c9d0e1_Makefile
 
 CC = arm-linux-gnueabihf-gcc                # f1a2b3c4_Makefile — кросс-компилятор ARM
-CFLAGS = -I. -Wall -Wextra -Os -static -march=armv7-a -mfpu=neon # d5e6 — флаги ARM + -I. для yav_ioctl.h
+CFLAGS = -I. -I../drivers/yav -Wall -Wextra -Os -static -march=armv7-a -mfpu=neon # d5e6 — флаги ARM + пути к yav_ioctl.h
 TARGET = user_sender                         # b9c0d1e2_Makefile — имя выходного бинарника
 SRCS = user_sender.c                         # f3a4b5c6_Makefile — единственный исходник
 OBJS = $(SRCS:.c=.o)                         # d7e8f9a0_Makefile — объектный файл
