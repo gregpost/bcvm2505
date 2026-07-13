@@ -11,7 +11,7 @@ import pyperclip # copy, paste e5f6a7b8
 from datetime import datetime # datetime c9d0e1f2
 from pynput import keyboard # GlobalHotKeys a3b4c5d6
 
-PROMPT_HELPER_VERSION = '1.0.43' # e7f8a9b0 — версия: исправлен парсинг имени файла
+PROMPT_HELPER_VERSION = '1.0.41' # e7f8a9b0
 HOTKEY_REPLACE = '<ctrl>+<alt>+<shift>' # c1d2e3f4
 HOTKEY_PASTE = '<ctrl>+<alt>+{digit}' # a5b6c7d8
 HOTKEY_PASTE_V = '<ctrl>+<shift>+{digit}' # e9f0a1b2
@@ -25,22 +25,6 @@ DEFAULT_DIRS = [ # c3d4e5f6
 ] # c5d6e7f8
 ALLOWED_EXTS = {'.c', '.cpp', '.h', '.sh', '.bat', '.ps1', '.json', '.py'} # a9b0c1d2
 ALLOWED_FILENAMES = {'Makefile'} # e3f4a5b6
-
-
-def parse_file_replacements(content): # NEW_01 — извлекает имя файла и блок замен из формата <<<ФАЙЛ...>>>
-    """Извлекает имя файла и содержимое между <<<ФАЙЛ ...>>> НАЧАЛО и КОНЕЦ.""" # NEW_02
-    file_match = re.search( # NEW_03 — поиск блока <<<ФАЙЛ ...>>> НАЧАЛО ... <<<ФАЙЛ ...>>> КОНЕЦ
-        r'<<<ФАЙЛ>>> НАЧАЛО\s*(.*?)\s*<<<ФАЙЛ>>> КОНЕЦ', # NEW_04 — захват тела файла
-        content, re.DOTALL # NEW_05 — многострочный режим
-    ) # NEW_06
-    if not file_match: # NEW_07 — если блок не найден
-        return None, content  # NEW_08 — возвращаем None как имя файла, весь контент как есть
-    file_body = file_match.group(1) # NEW_09 — извлечённое тело файла
-    # Ищем имя файла в строке **Файл: <имя>** перед блоком <<<ФАЙЛ>>> НАЧАЛО
-    header_part = content[:content.find('<<<ФАЙЛ>>> НАЧАЛО')] # NEW_10 — часть до начала блока
-    name_match = re.search(r'\*\*Файл[:\s]+([^*]+?)\*\*', header_part) # NEW_11 — поиск **Файл: имя_файла**
-    filename = name_match.group(1).strip() if name_match else None # NEW_12 — имя или None
-    return filename, file_body # NEW_14 — возвращаем имя и тело файла
 
 
 def parse_replacements(content): # e3f4a5b6
@@ -94,21 +78,6 @@ def find_file_with_block(root_dirs, block): # c1d2e3f4
     return matches, searched # c5d6e7f8
 
 
-def apply_file_replacements(filepath, content): # NEW_15 — применяет все замены из контента к указанному файлу
-    """Извлекает замены из content, ищет их в filepath и применяет.""" # NEW_16
-    if not os.path.exists(filepath): # NEW_17 — проверка существования файла
-        return False, f"Файл {filepath} не найден" # NEW_18
-    replacements, _ = parse_replacements(content) # NEW_19 — извлекаем замены из тела файла
-    if not replacements: # NEW_20 — если замен нет
-        return False, "Не найдено блоков для замены в теле файла" # NEW_21
-    for i, (old, new, comment) in enumerate(replacements, 1): # NEW_22 — применяем каждую замену
-        if comment: # NEW_23
-            print(f"\n\033[94mЗамена {i}: {comment}\033[0m") # NEW_24
-        if not apply_replacement(filepath, old, new): # NEW_25 — вызов существующей функции замены
-            return False, f"Замена {i}: не удалось выполнить замену" # NEW_26
-    return True, f"Выполнено замен: {len(replacements)}" # NEW_27
-
-
 def apply_replacement(filepath, old, new): # a9b0c1d2
     """Заменяет old на new с нормализацией переводов строк.""" # e3f4a5b6
     try: # c7d8e9f0
@@ -131,26 +100,6 @@ def apply_replacement(filepath, old, new): # a9b0c1d2
 
 def process_replacements(root_dirs, content): # a1b2c3d4
     """Обрабатывает все замены из текста. Возвращает (успех, сообщение, commit_msg).""" # e5f6a7b8
-    # Сначала проверяем, есть ли блок <<<ФАЙЛ>>> для прямого указания файла
-    target_file, file_body = parse_file_replacements(content) # NEW_28 — извлечение файла и тела
-    if target_file and file_body: # NEW_29 — если файл указан явно
-        # Ищем полный путь к файлу в project_dirs
-        full_path = None # NEW_30
-        for d in root_dirs: # NEW_31 — перебор директорий
-            candidate = os.path.join(d, target_file) # NEW_32
-            if os.path.exists(candidate): # NEW_33
-                full_path = candidate # NEW_34
-                break # NEW_35
-        if not full_path: # NEW_36 — файл не найден
-            return False, f"Файл {target_file} не найден в директориях проекта", "" # NEW_37
-        success, msg = apply_file_replacements(full_path, file_body) # NEW_38 — применяем замены
-        if success: # NEW_39
-            commit_match = re.search(r'(?:fix|feat|chore|refactor|secur|build)\(.+?\):\s*.+', content) # NEW_40
-            commit_msg = commit_match.group(0).strip() if commit_match else '' # NEW_41
-            return True, msg, commit_msg # NEW_42
-        return False, msg, "" # NEW_43
-
-    # Старое поведение: замены без указания файла (поиск блока)
     replacements, commit_msg = parse_replacements(content) # c9d0e1f2
     if not replacements: # a3b4c5d6
         return False, "Не найдено блоков для замены", "" # e7f8a9b0
@@ -360,7 +309,6 @@ def main(): # a7b8c9d0
         with open(args.input_file, 'r', encoding='utf-8') as f: # c3d4e5f6
             content = f.read() # a7b8c9d0
 
-        # Обрабатываем как единый блок (поддерживает формат <<<ФАЙЛ>>> или простые замены)
         success, msg, commit_msg = process_replacements(project_dirs, content) # e1f2a3b4
         if success: # c5d6e7f8
             if commit_msg: # a9b0c1d2
