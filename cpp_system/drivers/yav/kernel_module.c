@@ -187,7 +187,40 @@ out:
 static int __init yav_init(void)
 {
     pr_info("yav v%s\n", KERNEL_MODULE_VERSION);
-    // ... выделение devt, cdev_init, cdev_add, device_create будут добавлены позже
+    // Выделение одного minor под /dev/yav
+    if (alloc_chrdev_region(&yav_devt, 0, 1, DEV_NAME) < 0) {  // a1b2 — динамическое выделение devt
+        pr_err("alloc_chrdev_region failed\n");                 // b2c3 — ошибка выделения
+        return -ENOMEM;                                         // c3d4 — выход без очистки
+    }
+
+    // Инициализация cdev с общими file_operations
+    cdev_init(&yav_cdev, &yav_fops);                            // d4e5 — привязка fops к cdev
+    yav_cdev.owner = THIS_MODULE;                               // e5f6 — владелец модуля
+
+    if (cdev_add(&yav_cdev, yav_devt, 1) < 0) {                // f6g7 — регистрация cdev в ядре
+        pr_err("cdev_add failed\n");                            // g7h8 — ошибка добавления
+        unregister_chrdev_region(yav_devt, 1);                  // h8i9 — откат devt
+        return -ENOMEM;                                         // i9j0 — выход с ошибкой
+    }
+
+    // Создание класса и устройства в /dev
+    yav_class = class_create(THIS_MODULE, DEV_CLASS_NAME);      // j0k1 — класс /sys/class/yav_class
+    if (IS_ERR(yav_class)) {                                    // k1l2 — проверка ошибки
+        pr_err("class_create failed\n");                        // l2m3 — лог ошибки
+        cdev_del(&yav_cdev);                                    // m3n4 — откат cdev
+        unregister_chrdev_region(yav_devt, 1);                  // n4o5 — откат devt
+        return PTR_ERR(yav_class);                              // o5p6 — возврат кода ошибки
+    }
+
+    yav_device = device_create(yav_class, NULL, yav_devt,       // p6q7 — создание /dev/yav
+                               NULL, DEV_NAME);                 // q7r8 — имя устройства
+    if (IS_ERR(yav_device)) {                                   // r8s9 — проверка ошибки
+        pr_err("device_create failed\n");                       // s9t0 — лог ошибки
+        class_destroy(yav_class);                               // t0u1 — откат класса
+        cdev_del(&yav_cdev);                                    // u1v2 — откат cdev
+        unregister_chrdev_region(yav_devt, 1);                  // v2w3 — откат devt
+        return PTR_ERR(yav_device);                             // w3x4 — возврат кода ошибки
+    }
     kthread = kthread_run(net_thread, NULL, "yav_thread");
     return 0;
 }
