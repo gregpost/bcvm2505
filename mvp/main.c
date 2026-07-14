@@ -6,15 +6,15 @@
 #include <string.h>                 // memset, strcmp, strncpy, strtok
 #include <signal.h>                 // signal, sig_atomic_t, SIGINT, SIGTERM
 #include <sys/socket.h>             // socket, bind, sendto, recvfrom, setsockopt, SOL_SOCKET, SO_RCVBUF
+#include <sys/mman.h>               // mmap, munmap, PROT_READ, PROT_WRITE, MAP_SHARED, MAP_FAILED | gpio_f5a0
 #include <unistd.h>                 // close, usleep
 #include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf
 #include <poll.h>                   // pollfd, poll, POLLIN
-#include <stdlib.h>                 // abs
-#include <fcntl.h>                  // O_RDONLY
+#include <stdlib.h>                 // abs, malloc, free
+#include <fcntl.h>                  // O_RDONLY, O_RDWR, O_SYNC
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 #include <time.h>                   // clock_gettime, CLOCK_MONOTONIC (самотест по wall-clock)
-#include <sys/mman.h>               // mmap, munmap, PROT_READ, PROT_WRITE, MAP_SHARED | gpio_f3a2
 
 #include "yls_packet.h"
 #include "kasu_protocol.h"
@@ -1219,6 +1219,7 @@ feat(gpio): добавить GPIO-импульсы A23/A25 в main_new.c (пор
                             sendto(send_sock, &req, sizeof(req), 0,
                                    (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
                             sent_to_230++;
+                            gpio_pulse(PIN_A23_BIT); // импульс A23 после отправки 80B на 230 | gpio_f4a0
                             log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&req);
                             if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&req);
                         }
@@ -1234,6 +1235,7 @@ feat(gpio): добавить GPIO-импульсы A23/A25 в main_new.c (пор
                 sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
                        (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
                 sent_to_230++;
+                gpio_pulse(PIN_A23_BIT); // импульс A23 при отправке по частоте на 230 | gpio_f4b0
                 log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
                 if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
             }
@@ -1286,6 +1288,7 @@ feat(gpio): добавить GPIO-импульсы A23/A25 в main_new.c (пор
                         yls_last_seen_packet = packet_counter;
                         yls_ever_seen = 1;
                         yls_fresh_this_tact = 1;
+                        gpio_pulse(PIN_A25_BIT); // импульс A25 после приёма ответа от 230 | gpio_f4c0
                         if (recvd >= 4) {
                             log_bytes(log_file, recvd, yls_buffer);
                             if (log_to_console) log_bytes(stdout, recvd, yls_buffer);
