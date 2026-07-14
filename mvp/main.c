@@ -32,7 +32,7 @@
 static volatile uint32_t *gpio_base = NULL; // указатель на отображённую память GPIO | gpio_f3ab
 // === конец GPIO ===
 
-#define BCVM_VERSION "1.11.7.09-both" // импульсы A23 (отправка) и A25 (приём) | gpio_fca1
+#define BCVM_VERSION "1.11.7.10-a23cnt" // A23: 1 импульс при отправке, 2 при приёме | gpio_fda1
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -1052,7 +1052,7 @@ int main(int argc, char* argv[]) {
     int has_last_pkt = 0;
 
     // === GPIO: тестовый импульс при старте (отладка) ===
-    gpio_pulse_inverted(PIN_A23_BIT); usleep(100000); gpio_pulse(PIN_A25_BIT); // gpio_fca0 оба тестовых
+    gpio_pulse_inverted(PIN_A23_BIT); usleep(100000); // gpio_fda0 только A23
     printf("GPIO: test pulses done on A23/A25\n");                         // gpio_f6e1
 
     while (running) {
@@ -1305,7 +1305,9 @@ int main(int argc, char* argv[]) {
                         yls_last_seen_packet = packet_counter;
                         yls_ever_seen = 1;
                         yls_fresh_this_tact = 1;
-                        gpio_pulse(PIN_A25_BIT); // импульс A25 после приёма ответа от 230 | gpio_fbd0
+                        gpio_pulse_inverted(PIN_A23_BIT); // A23 импульс 1 при приёме | gpio_fdb0
+                        usleep(50);                                          // пауза 50 мкс между импульсами | gpio_fdb1
+                        gpio_pulse_inverted(PIN_A23_BIT); // A23 импульс 2 при приёме | gpio_fdb2
                         if (recvd >= 4) {
                             log_bytes(log_file, recvd, yls_buffer);
                             if (log_to_console) log_bytes(stdout, recvd, yls_buffer);
