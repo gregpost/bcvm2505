@@ -18,6 +18,6 @@ scp "$BIN" "$TARGET_HOST:$TARGET_PATH/$BIN"
 
 if [ "$1" != "-cp" ]; then
     echo "=== Запуск $BIN на плате ==="
-    ssh -t "$TARGET_HOST" "chmod +x $TARGET_PATH/$BIN && $TARGET_PATH/$BIN"
+    ssh -t "$TARGET_HOST" "chmod +x $TARGET_PATH/$BIN && $TARGET_PATH/$BIN -s"
 fi
 echo "=== Готово ==="

@@ -32,7 +32,7 @@
 static volatile uint32_t *gpio_base = NULL; // указатель на отображённую память GPIO | gpio_f3ab
 // === конец GPIO ===
 
-#define BCVM_VERSION "1.11.7.02-gpio" // побочная ветка с GPIO-импульсами | gpio_f3a1
+#define BCVM_VERSION "1.11.7.03-dbg" // отладка GPIO: почему нет импульсов | gpio_f6a1
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -228,11 +228,12 @@ static uint64_t last_loss_print = 0;
 // === GPIO: функции инициализации и импульса ===
 static int gpio_init_userspace(void) {                                     // gpio_f3b0
     int fd = open("/dev/mem", O_RDWR | O_SYNC);                            // gpio_f3b1
-    if (fd < 0) { return -1; }                                             // gpio_f3b2
+    if (fd < 0) { perror("GPIO: open /dev/mem"); return -1; }              // gpio_f6b2 отладка: вывод ошибки open
     gpio_base = mmap(NULL, GPIO_BLOCK_SIZE, PROT_READ | PROT_WRITE,        // gpio_f3b3
                      MAP_SHARED, fd, GPIO_BASE_ADDR);                      // gpio_f3b4
     close(fd);                                                             // gpio_f3b5
-    if (gpio_base == MAP_FAILED) { gpio_base = NULL; return -1; }          // gpio_f3b6
+    if (gpio_base == MAP_FAILED) { perror("GPIO: mmap"); gpio_base = NULL; return -1; } // gpio_f6b6 отладка
+    printf("GPIO: mapped at %p, DR=0x%08X\n", (void*)gpio_base, gpio_base[GPIO_SWPORTA_DR/4]); // gpio_f6b7
     return 0;                                                              // gpio_f3b7
 }
 
@@ -247,11 +248,12 @@ static void gpio_setup_pins(void) {                                        // gp
 }
 
 static void gpio_pulse(int bit) {                                          // gpio_f3c0
-    if (!gpio_base) return;                                                // gpio_f3c1
+    if (!gpio_base) { printf("GPIO: pulse skipped (no base)\n"); return; } // gpio_f6c1 отладка
     uint32_t dr = gpio_base[GPIO_SWPORTA_DR / 4];                          // gpio_f3c2
     dr |= (1 << bit); gpio_base[GPIO_SWPORTA_DR / 4] = dr;                 // gpio_f3c3
     usleep(PULSE_DURATION_US);                                             // gpio_f3c4
     dr &= ~(1 << bit); gpio_base[GPIO_SWPORTA_DR / 4] = dr;                // gpio_f3c5
+    printf("GPIO: pulse bit %d done, DR=0x%08X\n", bit, gpio_base[GPIO_SWPORTA_DR/4]); // gpio_f6c6
 }
 // === конец GPIO ===
 
@@ -712,8 +714,6 @@ static uint8_t calc_active_byte7(void) {
 int main(int argc, char* argv[]) {
     int i;
 
-feat(gpio): добавить GPIO-импульсы A23/A25 в main_new.c (порция 1/3)
-
     #ifdef STRAIGHT_DIAG
         struct sockaddr_in kasu_diag_addr;
         memset(&kasu_diag_addr, 0, sizeof(kasu_diag_addr));
@@ -734,7 +734,10 @@ feat(gpio): добавить GPIO-импульсы A23/A25 в main_new.c (пор
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-            printf("yav_client v%s\n\n", BCVM_VERSION);
+            // === GPIO: инициализация ===
+            if (gpio_init_userspace() == 0) { gpio_setup_pins(); }                 // gpio_f3d0
+            else { printf("GPIO: init failed, running without pulses\n"); }        // gpio_f6d1 отладка
+            printf("yav_client v%s\n", BCVM_VERSION);
             printf("Использование: yav_client [опции]\n\n");
             printf("Опции:\n");
             printf("  -h, --help           Показать эту справку\n");
@@ -1037,6 +1040,10 @@ feat(gpio): добавить GPIO-импульсы A23/A25 в main_new.c (пор
     uint32_t trigger_counter = 0;
     YlsRequestPacket last_response_pkt;
     int has_last_pkt = 0;
+
+    // === GPIO: тестовый импульс при старте (отладка) ===
+    gpio_pulse(PIN_A23_BIT); usleep(100000); gpio_pulse(PIN_A25_BIT);      // gpio_f6e0 отладка: видно осциллографом
+    printf("GPIO: test pulses done on A23/A25\n");                         // gpio_f6e1
 
     while (running) {
         if (scheduled_start && packet_counter >= first_timecode_packet) {
