@@ -33,7 +33,7 @@
 static volatile uint32_t *gpio_base = NULL; // указатель на отображённую память GPIO | gpio_f3ab
 // === конец GPIO ===
 
-#define BCVM_VERSION "1.11.7.12-50us" // импульсы 50 мкс, пауза 100 мкс | gpio_ffa1
+#define BCVM_VERSION "1.11.7.13-single" // по одному импульсу на отправку и приём | gpio_fga1
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -1306,9 +1306,7 @@ int main(int argc, char* argv[]) {
                         yls_last_seen_packet = packet_counter;
                         yls_ever_seen = 1;
                         yls_fresh_this_tact = 1;
-                        gpio_pulse_inverted(PIN_A23_BIT); // A23 импульс 1 при приёме (50 мкс) | gpio_ffb0
-                        usleep(PULSE_GAP_US);                                // пауза 100 мкс | gpio_ffb1
-                        gpio_pulse_inverted(PIN_A23_BIT); // A23 импульс 2 при приёме (50 мкс) | gpio_ffb2
+                        gpio_pulse_inverted(PIN_A23_BIT); // одиночный импульс A23 при приёме 1432B | gpio_fgb0
                         if (recvd >= 4) {
                             log_bytes(log_file, recvd, yls_buffer);
                             if (log_to_console) log_bytes(stdout, recvd, yls_buffer);
