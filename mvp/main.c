@@ -32,7 +32,7 @@
 static volatile uint32_t *gpio_base = NULL; // указатель на отображённую память GPIO | gpio_f3ab
 // === конец GPIO ===
 
-#define BCVM_VERSION "1.11.7.05-fix" // перенос инициализации GPIO в main | gpio_f8a1
+#define BCVM_VERSION "1.11.7.06-inv" // инвертированные импульсы A23/A25 | gpio_f9a1
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -250,10 +250,19 @@ static void gpio_setup_pins(void) {                                        // gp
 static void gpio_pulse(int bit) {                                          // gpio_f3c0
     if (!gpio_base) { printf("GPIO: pulse skipped (no base)\n"); return; } // gpio_f6c1 отладка
     uint32_t dr = gpio_base[GPIO_SWPORTA_DR / 4];                          // gpio_f3c2
-    dr |= (1 << bit); gpio_base[GPIO_SWPORTA_DR / 4] = dr;                 // gpio_f3c3
+    dr |= (1 << bit); gpio_base[GPIO_SWPORTA_DR / 4] = dr;                 // gpio_f3c3 HIGH
     usleep(PULSE_DURATION_US);                                             // gpio_f3c4
-    dr &= ~(1 << bit); gpio_base[GPIO_SWPORTA_DR / 4] = dr;                // gpio_f3c5
+    dr &= ~(1 << bit); gpio_base[GPIO_SWPORTA_DR / 4] = dr;                // gpio_f3c5 LOW
     printf("GPIO: pulse bit %d done, DR=0x%08X\n", bit, gpio_base[GPIO_SWPORTA_DR/4]); // gpio_f6c6
+}
+
+static void gpio_pulse_inverted(int bit) {                                 // gpio_f9c0 инвертированный импульс
+    if (!gpio_base) { printf("GPIO: pulse inv skipped (no base)\n"); return; } // gpio_f9c1
+    uint32_t dr = gpio_base[GPIO_SWPORTA_DR / 4];                          // gpio_f9c2
+    dr &= ~(1 << bit); gpio_base[GPIO_SWPORTA_DR / 4] = dr;                // gpio_f9c3 LOW
+    usleep(PULSE_DURATION_US);                                             // gpio_f9c4
+    dr |= (1 << bit); gpio_base[GPIO_SWPORTA_DR / 4] = dr;                 // gpio_f9c5 HIGH
+    printf("GPIO: pulse inv bit %d done, DR=0x%08X\n", bit, gpio_base[GPIO_SWPORTA_DR/4]); // gpio_f9c6
 }
 // === конец GPIO ===
 
@@ -1043,7 +1052,7 @@ int main(int argc, char* argv[]) {
     int has_last_pkt = 0;
 
     // === GPIO: тестовый импульс при старте (отладка) ===
-    gpio_pulse(PIN_A23_BIT); usleep(100000); gpio_pulse(PIN_A25_BIT);      // gpio_f6e0 отладка: видно осциллографом
+    gpio_pulse_inverted(PIN_A23_BIT); usleep(100000); gpio_pulse(PIN_A25_BIT); // gpio_f9f0 A23 инвертирован
     printf("GPIO: test pulses done on A23/A25\n");                         // gpio_f6e1
 
     while (running) {
@@ -1227,7 +1236,7 @@ int main(int argc, char* argv[]) {
                             sendto(send_sock, &req, sizeof(req), 0,
                                    (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
                             sent_to_230++;
-                            gpio_pulse(PIN_A23_BIT); // импульс A23 после отправки 80B на 230 | gpio_f4a0
+                            gpio_pulse_inverted(PIN_A23_BIT); // инвертированный импульс A23 (LOW->HIGH) | gpio_f9d0
                             log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&req);
                             if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&req);
                         }
@@ -1243,7 +1252,7 @@ int main(int argc, char* argv[]) {
                 sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
                        (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
                 sent_to_230++;
-                gpio_pulse(PIN_A23_BIT); // импульс A23 при отправке по частоте на 230 | gpio_f4b0
+                gpio_pulse_inverted(PIN_A23_BIT); // инвертированный импульс A23 (LOW->HIGH) | gpio_f9e0
                 log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
                 if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
             }
