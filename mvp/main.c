@@ -32,7 +32,7 @@
 static volatile uint32_t *gpio_base = NULL; // указатель на отображённую память GPIO | gpio_f3ab
 // === конец GPIO ===
 
-#define BCVM_VERSION "1.11.7.03-dbg" // отладка GPIO: почему нет импульсов | gpio_f6a1
+#define BCVM_VERSION "1.11.7.04-fix" // исправление синтаксических ошибок | gpio_f7a1
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
