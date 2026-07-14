@@ -32,7 +32,7 @@
 static volatile uint32_t *gpio_base = NULL; // указатель на отображённую память GPIO | gpio_f3ab
 // === конец GPIO ===
 
-#define BCVM_VERSION "1.11.7.07-a23only" // только импульсы A23 | gpio_faa1
+#define BCVM_VERSION "1.11.7.08-a25only" // только импульсы A25 | gpio_fba1
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -1052,7 +1052,7 @@ int main(int argc, char* argv[]) {
     int has_last_pkt = 0;
 
     // === GPIO: тестовый импульс при старте (отладка) ===
-    gpio_pulse_inverted(PIN_A23_BIT); usleep(100000); // gpio_faa0 только A23
+    gpio_pulse(PIN_A25_BIT); usleep(100000); // gpio_fba0 только A25
     printf("GPIO: test pulses done on A23/A25\n");                         // gpio_f6e1
 
     while (running) {
@@ -1236,7 +1236,7 @@ int main(int argc, char* argv[]) {
                             sendto(send_sock, &req, sizeof(req), 0,
                                    (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
                             sent_to_230++;
-                            gpio_pulse_inverted(PIN_A23_BIT); // инвертированный импульс A23 (LOW->HIGH) | gpio_f9d0
+                            // импульс A23 убран
                             log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&req);
                             if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&req);
                         }
@@ -1252,7 +1252,7 @@ int main(int argc, char* argv[]) {
                 sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
                        (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
                 sent_to_230++;
-                gpio_pulse_inverted(PIN_A23_BIT); // инвертированный импульс A23 (LOW->HIGH) | gpio_f9e0
+                // импульс A23 убран
                 log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
                 if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
             }
@@ -1305,7 +1305,7 @@ int main(int argc, char* argv[]) {
                         yls_last_seen_packet = packet_counter;
                         yls_ever_seen = 1;
                         yls_fresh_this_tact = 1;
-                        // импульс A25 убран
+                        gpio_pulse(PIN_A25_BIT); // импульс A25 после приёма ответа от 230 | gpio_fbd0
                         if (recvd >= 4) {
                             log_bytes(log_file, recvd, yls_buffer);
                             if (log_to_console) log_bytes(stdout, recvd, yls_buffer);
