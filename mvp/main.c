@@ -34,7 +34,7 @@ static volatile uint32_t *gpio_base = NULL; // указатель на отоб�
 static int gpio_a23_enabled = 1;            // флаг: 1=A23 активен, 0=отключён | gpio_fia2
 // === конец GPIO ===
 
-#define BCVM_VERSION "1.11.7.15-a23-opt" // опция отключения A23 | gpio_fia1
+#define BCVM_VERSION "1.11.7.16-no-test" // убран тестовый импульс при старте | gpio_fja1
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -1057,8 +1057,7 @@ int main(int argc, char* argv[]) {
     int has_last_pkt = 0;
 
     // === GPIO: тестовый импульс при старте (отладка) ===
-    gpio_pulse_inverted(PIN_A23_BIT); usleep(100000); gpio_pulse(PIN_A25_BIT); // gpio_fha0 тест обеих ножек
-    printf("GPIO: test pulses done on A23/A25\n");                         // gpio_f6e1
+    // тестовые импульсы убраны
 
     while (running) {
         if (scheduled_start && packet_counter >= first_timecode_packet) {
