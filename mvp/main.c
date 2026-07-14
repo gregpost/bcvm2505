@@ -31,9 +31,10 @@
 #define PULSE_GAP_US        100        // пауза между двойными импульсами 100 мкс | gpio_ffa3
 
 static volatile uint32_t *gpio_base = NULL; // указатель на отображённую память GPIO | gpio_f3ab
+static int gpio_a23_enabled = 1;            // флаг: 1=A23 активен, 0=отключён | gpio_fia2
 // === конец GPIO ===
 
-#define BCVM_VERSION "1.11.7.14-two-pins" // A23 отправка 80B, A25 приём 1432B | gpio_fha1
+#define BCVM_VERSION "1.11.7.15-a23-opt" // опция отключения A23 | gpio_fia1
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -768,6 +769,7 @@ int main(int argc, char* argv[]) {
             printf("  -r, --repeat <N>     Отправлять ответный пакет N раз подряд (по умолчанию 1)\n");
             printf("  -b, --byte <N>       Номер байта для команд (по умолчанию %d)\n", COMMAND_BYTE_INDEX_DEFAULT);
             printf("  -t, --time <ЧЧ:ММ:СС> Задать текущее время и сохранить смещение\n");
+            printf("  --gpio-a23-off      Отключить GPIO-импульсы на A23\n"); // gpio_fia3
             fclose(log_file);
             return 0;
         }
@@ -839,6 +841,8 @@ int main(int argc, char* argv[]) {
             if (val >= 0 && val < PAYLOAD_SIZE) {
                 command_byte_index = val;
             }
+        } else if (strcmp(argv[i], "--gpio-a23-off") == 0) {
+            gpio_a23_enabled = 0;  // отключить A23 | gpio_fia4
         } else if ((strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--time") == 0) && (i + 1) < argc) {
             int h = 0, m = 0, s = 0;
             if (sscanf(argv[++i], "%d:%d:%d", &h, &m, &s) == 3 && h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 60) {
@@ -1237,7 +1241,7 @@ int main(int argc, char* argv[]) {
                             sendto(send_sock, &req, sizeof(req), 0,
                                    (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
                             sent_to_230++;
-                            gpio_pulse_inverted(PIN_A23_BIT); // A23 инвертированный при отправке 80B | gpio_fcb0
+                            if (gpio_a23_enabled) gpio_pulse_inverted(PIN_A23_BIT); // A23 при отправке 80B | gpio_fib0
                             log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&req);
                             if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&req);
                         }
