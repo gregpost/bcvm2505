@@ -32,7 +32,7 @@
 static volatile uint32_t *gpio_base = NULL; // указатель на отображённую память GPIO | gpio_f3ab
 // === конец GPIO ===
 
-#define BCVM_VERSION "1.11.7.04-fix" // исправление синтаксических ошибок | gpio_f7a1
+#define BCVM_VERSION "1.11.7.05-fix" // перенос инициализации GPIO в main | gpio_f8a1
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -732,11 +732,12 @@ int main(int argc, char* argv[]) {
     }
     setvbuf(log_file, NULL, _IONBF, 0);
 
+    // === GPIO: инициализация (перенесено из --help в основное тело) ===
+    if (gpio_init_userspace() == 0) { gpio_setup_pins(); }                 // gpio_f8d0
+    else { printf("GPIO: init failed, running without pulses\n"); }        // gpio_f8d1
+
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-            // === GPIO: инициализация ===
-            if (gpio_init_userspace() == 0) { gpio_setup_pins(); }                 // gpio_f3d0
-            else { printf("GPIO: init failed, running without pulses\n"); }        // gpio_f6d1 отладка
             printf("yav_client v%s\n", BCVM_VERSION);
             printf("Использование: yav_client [опции]\n\n");
             printf("Опции:\n");
