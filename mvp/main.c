@@ -34,7 +34,7 @@ static volatile uint32_t *gpio_base = NULL; // указатель на отоб�
 static int gpio_a23_enabled = 1;            // флаг: 1=A23 активен, 0=отключён | gpio_fia2
 // === конец GPIO ===
 
-#define BCVM_VERSION "1.11.7.16-no-test" // убран тестовый импульс при старте | gpio_fja1
+#define BCVM_VERSION "1.11.7.17-send-only" // GPIO только при send_enabled | gpio_fka1
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -1240,7 +1240,7 @@ int main(int argc, char* argv[]) {
                             sendto(send_sock, &req, sizeof(req), 0,
                                    (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
                             sent_to_230++;
-                            if (gpio_a23_enabled) gpio_pulse_inverted(PIN_A23_BIT); // A23 при отправке 80B | gpio_fib0
+                            if (send_enabled && gpio_a23_enabled) gpio_pulse_inverted(PIN_A23_BIT); // A23 только в боевом | gpio_fkb0
                             log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&req);
                             if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&req);
                         }
@@ -1256,7 +1256,7 @@ int main(int argc, char* argv[]) {
                 sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
                        (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
                 sent_to_230++;
-                gpio_pulse_inverted(PIN_A23_BIT); // A23 инвертированный при отправке по частоте | gpio_fcc0
+                if (gpio_a23_enabled) gpio_pulse_inverted(PIN_A23_BIT); // A23 по частоте (send_enabled уже true) | gpio_fkc0
                 log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
                 if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
             }
@@ -1309,7 +1309,7 @@ int main(int argc, char* argv[]) {
                         yls_last_seen_packet = packet_counter;
                         yls_ever_seen = 1;
                         yls_fresh_this_tact = 1;
-                        gpio_pulse(PIN_A25_BIT); // импульс A25 при приёме 1432B от 230 | gpio_fhb0
+                        if (send_enabled) gpio_pulse(PIN_A25_BIT); // A25 только в боевом режиме | gpio_fkd0
                         if (recvd >= 4) {
                             log_bytes(log_file, recvd, yls_buffer);
                             if (log_to_console) log_bytes(stdout, recvd, yls_buffer);
