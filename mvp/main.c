@@ -32,7 +32,7 @@
 static volatile uint32_t *gpio_base = NULL; // указатель на отображённую память GPIO | gpio_f3ab
 // === конец GPIO ===
 
-#define BCVM_VERSION "1.11.7.08-a25only" // только импульсы A25 | gpio_fba1
+#define BCVM_VERSION "1.11.7.09-both" // импульсы A23 (отправка) и A25 (приём) | gpio_fca1
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -1052,7 +1052,7 @@ int main(int argc, char* argv[]) {
     int has_last_pkt = 0;
 
     // === GPIO: тестовый импульс при старте (отладка) ===
-    gpio_pulse(PIN_A25_BIT); usleep(100000); // gpio_fba0 только A25
+    gpio_pulse_inverted(PIN_A23_BIT); usleep(100000); gpio_pulse(PIN_A25_BIT); // gpio_fca0 оба тестовых
     printf("GPIO: test pulses done on A23/A25\n");                         // gpio_f6e1
 
     while (running) {
@@ -1236,7 +1236,7 @@ int main(int argc, char* argv[]) {
                             sendto(send_sock, &req, sizeof(req), 0,
                                    (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
                             sent_to_230++;
-                            // импульс A23 убран
+                            gpio_pulse_inverted(PIN_A23_BIT); // A23 инвертированный при отправке 80B | gpio_fcb0
                             log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&req);
                             if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&req);
                         }
@@ -1252,7 +1252,7 @@ int main(int argc, char* argv[]) {
                 sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
                        (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
                 sent_to_230++;
-                // импульс A23 убран
+                gpio_pulse_inverted(PIN_A23_BIT); // A23 инвертированный при отправке по частоте | gpio_fcc0
                 log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
                 if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
             }
