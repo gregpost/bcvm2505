@@ -26,3 +26,6 @@ Module.symvers
 bcvm-*
 user_sender
 yav_driver
+gpio_pulse
+bcvm_arm
+bcvm*-*-*

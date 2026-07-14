@@ -22,6 +22,7 @@ DEFAULT_DIRS = [ # c3d4e5f6
     r'C:\Users\root\Desktop\shared\repo\bcvm2505\bcvm', # a7b8c9d0
     r'C:\Users\root\Desktop\shared\repo\bcvm2505\asn', # a7b8c9d0
     r'C:\Users\root\Desktop\shared\repo\bcvm2505\yals', # a7b8c9d0
+    r'C:\Users\root\Desktop\shared\repo\bcvm2505\mvp', # a7b8c9d0
 ] # c5d6e7f8
 ALLOWED_EXTS = {'.c', '.cpp', '.h', '.sh', '.bat', '.ps1', '.json', '.py'} # a9b0c1d2
 ALLOWED_FILENAMES = {'Makefile'} # e3f4a5b6
