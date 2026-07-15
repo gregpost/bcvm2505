@@ -548,7 +548,7 @@ static uint8_t get_timecode_byte7(const char* name) { // 00e3
     return 0; // 00e7
 } // 00e8
 
-static uint8_t calc_active_byte7(void); // 00e9
+static uint8_t calc_active_byte7(void); // объявление функции расчёта активной маски byte7 | da5g // 00e9
 
 static void load_commands_from_file(const char* filename) { // 00ea
     FILE* f = fopen(filename, "r"); // 00eb
@@ -1075,7 +1075,7 @@ int main(int argc, char* argv[]) { // 00h8
                     process_timecodes(elapsed); // 00si
                 } // 00sj
 
-                // ---- ОТПРАВКА 80-БАЙТОВОГО ЗАПРОСА НА ЯЛС ---- // 00sk
+                                // ---- ОТПРАВКА 80-БАЙТОВОГО ЗАПРОСА В СИМВОЛЬНОЕ УСТРОЙСТВО yav_to_yals_wq ---- // 00sk
                 // Разрешаем отправку, если либо включен боевой режим (send_enabled), // 00sl
                 // либо циклограмма еще не стартовала (!timecode_active).  // 00sm
                 // Это нужно, чтобы БЦВМ могла фоново опрашивать ЯЛС и гонять самотесты  // 00sn
@@ -1268,15 +1268,14 @@ int main(int argc, char* argv[]) { // 00h8
                 yls_len ? yls_buffer : NULL, yls_len, yls_health, // 00xo
                 0xC0A811F0,  // ЯНП IP | da5g // 00xp
                 0xC0A811E6,  // ЯЛС IP | da5g // 00xq
-                last_response_pkt.data.command // команда, посланная на ЯЛС в этом такте (last_response_pkt пишется каждый такт до этой точки) | da5g // 00xr
+                last_response_pkt.data.command // команда, посланная в ЯЛС в этом такте (last_response_pkt пишется каждый такт до этой точки) | da5g // 00xr
             ); // 00xs
             if (ret == 0) { // 00xt
                 #ifdef STRAIGHT_DIAG // 00xu
-                    sendto(send_sock, diag_buf, diag_len, 0, // 00xv
-                    (struct sockaddr*)&kasu_diag_addr, sizeof(kasu_diag_addr)); // 00xw
+                    // Диагностика КАСУ идёт через то же символьное устройство, что и 80-байтные запросы к ЯЛС | da5g // 00xv0
+                    write(fd_yals_req, diag_buf, diag_len); // отправка диагностического кадра в yav_to_yals_wq | da5g // 00xv
                 #else // 00xx
-                    sendto(send_sock, diag_buf, diag_len, 0, // 00xy
-                    (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 00xz
+                    write(fd_yals_req, diag_buf, diag_len); // отправка диагностического кадра в yav_to_yals_wq (запасной режим) | da5g // 00xy
                 #endif // 00y0
             } // 00y1
         } // 00y2
