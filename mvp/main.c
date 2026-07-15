@@ -20,7 +20,7 @@
 #include "yav_ioctl.h"               // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432 // 000f_yav
 #include "kasu_protocol.h" // 000g
 
-#define BCVM_VERSION "1.11.8.04" // финал: ioctl для ЯЛС и КАСУ | da5g // 000h
+#define BCVM_VERSION "1.11.8.05" // фикс индексов fds и чистка | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -158,8 +158,7 @@ static int flight_countdown_mode = 0; // 003u
 static int stop_activated = 0; // 003v
 static uint64_t last_countdown_print = 0; // 003w
 static uint64_t last_idle_print = 0; // 003x
-static int send_sock = -1; // 003y
-static struct sockaddr_in target_remote_addr; // 003z
+// <DEL> send_sock и target_remote_addr больше не нужны — заменены на ioctl | da5g </DEL>
 static uint64_t schedule_packet = 0; // 0040
 static uint64_t timecode_start_packet = 0; // 0041
 static uint64_t program_start_packet = 0; // 0042
@@ -673,13 +672,7 @@ int main(int argc, char* argv[]) { // 00h8
 
     printf("yav_client v%s\n", BCVM_VERSION); // 00ha
 
-    #ifdef STRAIGHT_DIAG // 00hb
-        struct sockaddr_in kasu_diag_addr; // 00hc
-        memset(&kasu_diag_addr, 0, sizeof(kasu_diag_addr)); // 00hd
-        kasu_diag_addr.sin_family = AF_INET; // 00he
-        kasu_diag_addr.sin_port = htons(KASU_DIAG_PORT); // 00hf
-        inet_pton(AF_INET, KASU_DIAG_IP, &kasu_diag_addr.sin_addr); // 00hg
-    #endif // 00hh
+    // <DEL> kasu_diag_addr больше не нужен — диагностика идёт через ioctl WRITE_80 | da5g </DEL>
 
     program_start_packet = 0; // 00hi
     journal_start_packet = 0; // 00hj
@@ -1304,7 +1297,7 @@ int main(int argc, char* argv[]) { // 00h8
         } // 0103
 
         // Обработка tftp_sock // 0104
-        if (tftp_sock >= 0 && fds[3].revents & POLLIN) { // 0105
+        if (tftp_sock >= 0 && fds[1].revents & POLLIN) { // 0105
             static unsigned char tftp_buf[TFTP_BUF_SIZE]; // 0106
             static struct sockaddr_in tftp_client; // 0107
             static socklen_t tftp_client_len; // 0108
