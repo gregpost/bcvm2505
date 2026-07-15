@@ -20,7 +20,7 @@
 #include <linux/io.h>         // ioremap, iowrite32, ioread32
 #include <linux/delay.h>      // ndelay, udelay
 
-#define KERNEL_MODULE_VERSION "2.5.0-gpio"  // a1b2 — версия с GPIO-импульсами
+#define KERNEL_MODULE_VERSION "2.5.1-debug-log"  // a1b3 — добавлен условный макрос логирования
 #define DEV_NAME "yav"
 #define DEV_CLASS_NAME "yav_class"
 #define HOST_240_IP 0xF011A8C0
@@ -221,11 +221,13 @@ static int net_thread(void *data)
             int id = yanp_to_yav_buf[0] | (yanp_to_yav_buf[1] << 8) |
                      (yanp_to_yav_buf[2] << 16) | (yanp_to_yav_buf[3] << 24);
             pkt_100_count++;
+#ifdef YAV_DEBUG_LOG  // условная компиляция: логирование включается только при -DYAV_DEBUG_LOG
             if (pkt_100_count >= 500) {
                 pr_info("yav: rcvd 100B from 240, id=%d, [0]=%02x [1]=%02x [2]=%02x [3]=%02x\n",
                     id, yanp_to_yav_buf[0], yanp_to_yav_buf[1], yanp_to_yav_buf[2], yanp_to_yav_buf[3]);
                 pkt_100_count = 0;
             }
+#endif
             atomic_set(&pkt_100_id, id);
             wake_up_interruptible(&yanp_to_yav_wq);
 
@@ -244,11 +246,13 @@ static int net_thread(void *data)
             // === ИМПУЛЬС НА A23 ПОСЛЕ ОТПРАВКИ 80 БАЙТ ===
             gpio_pulse(PIN_A23_BIT);
 
+#ifdef YAV_DEBUG_LOG  // логирование отправки 80Б только при включённом флаге
             if (time_after(jiffies, last_log_80 + 5 * HZ)) {
                 pr_info("yav: sent 80B to 230, [0]=%02x [1]=%02x [2]=%02x [3]=%02x\n",
                     yav_to_yals_buf[0], yav_to_yals_buf[1], yav_to_yals_buf[2], yav_to_yals_buf[3]);
                 last_log_80 = jiffies;
             }
+#endif
             atomic_inc(&awaiting_1432);
         }
 
@@ -259,11 +263,13 @@ static int net_thread(void *data)
             iov.iov_len = RCV_BUF_1432;
             ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_1432, MSG_DONTWAIT);
             if (ret >= RCV_BUF_1432) {
+#ifdef YAV_DEBUG_LOG  // логирование приёма 1432Б только при включённом флаге
                 if (time_after(jiffies, last_log_1432 + 5 * HZ)) {
                     pr_info("yav: rcvd full 1432B from 230, [0]=%02x [1]=%02x [2]=%02x [3]=%02x\n",
                         yals_to_yav_buf[0], yals_to_yav_buf[1], yals_to_yav_buf[2], yals_to_yav_buf[3]);
                     last_log_1432 = jiffies;
                 }
+#endif
                 atomic_set(&yals_to_yav_ready_atomic, 1);
                 wake_up_interruptible(&yals_to_yav_wq);
                 atomic_dec(&awaiting_1432);
