@@ -20,7 +20,7 @@
 #include "yav_ioctl.h"               // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432 // 000f_yav
 #include "kasu_protocol.h" // 000g
 
-#define BCVM_VERSION "1.11.8.02" // ioctl вместо UDP для 240/230 | da5g // 000h
+#define BCVM_VERSION "1.11.8.03" // полный переход на ioctl | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -218,13 +218,12 @@ static uint64_t last_loss_print = 0; // 005g
 
 void signal_handler(int sig) { // 005h
     (void)sig; // 005i
-    if (send_sock >= 0) { // 005j
+    if (yav_fd >= 0) { // отправка стоп-пакета через ioctl | da5g
         YlsRequestPacket stop_req; // 005k
         yls_init_request(&stop_req); // 005l
         stop_req.data.yps_mask_BKHO_A = 0xFF; // 005m
         stop_req.data.yps_mask[0] = 0; // 005n
-        sendto(send_sock, &stop_req, sizeof(stop_req), 0, // 005o
-               (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 005p
+        ioctl(yav_fd, YAV_IOCTL_WRITE_80, &stop_req); // отправка стоп-пакета в ядро | da5g
         usleep(100000); // 005q
     } // 005r
     if (save_timecodes_enabled && journal_count > 0 && save_timecodes_file) { // 005s
@@ -864,8 +863,7 @@ int main(int argc, char* argv[]) { // 00h8
         control_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00n5
         if (control_sock < 0) { // 00n6
             fprintf(stderr, "control socket() failed\n"); // 00n7
-            close(recv_sock); // 00n8
-            close(send_sock); // 00n9
+            close(yav_fd); // закрытие устройства ядра | da5g
             return 1; // 00na
         } // 00nb
         struct sockaddr_in control_addr; // 00nc
@@ -875,8 +873,7 @@ int main(int argc, char* argv[]) { // 00h8
         control_addr.sin_addr.s_addr = INADDR_ANY; // 00ng
         if (bind(control_sock, (struct sockaddr*)&control_addr, sizeof(control_addr)) < 0) { // 00nh
             fprintf(stderr, "bind() failed on port %d\n", LOCAL_CONTROL_PORT); // 00ni
-            close(recv_sock); // 00nj
-            close(send_sock); // 00nk
+            close(yav_fd); // закрытие устройства ядра | da5g
             close(control_sock); // 00nl
             return 1; // 00nm
         } // 00nn
@@ -1142,11 +1139,10 @@ int main(int argc, char* argv[]) { // 00h8
             } // da5g
         } // 00ue — конец блока чтения ЯНП | da5g
 
-        // ---- ОТПРАВКА ПО ЧАСТОТЕ (если задана) ---- // 00uf
+        // ---- ОТПРАВКА ПО ЧАСТОТЕ (если задана) через ioctl ---- // 00uf
         if (send_enabled && freq_interval_us > 0 && has_last_pkt) { // 00ug
             for (int r = 0; r < send_repeat_count; r++) { // 00uh
-                sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0, // 00ui
-                       (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 00uj
+                ioctl(yav_fd, YAV_IOCTL_WRITE_80, &last_response_pkt); // отправка в ядро | da5g
                 sent_to_230++; // 00uk
                 log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt); // 00ul
                 if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt); // 00um
