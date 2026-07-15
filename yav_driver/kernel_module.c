@@ -20,7 +20,7 @@
 #include <linux/io.h>         // ioremap, iowrite32, ioread32
 #include <linux/delay.h>      // ndelay, udelay
 
-#define KERNEL_MODULE_VERSION "2.5.1-debug-log"  // a1b3 — добавлен условный макрос логирования
+#define KERNEL_MODULE_VERSION "2.5.2-ioctl-silent"  // a1b4 — ioctl-логи под YAV_DEBUG_LOG | 3ec0
 #define DEV_NAME "yav"
 #define DEV_CLASS_NAME "yav_class"
 #define HOST_240_IP 0xF011A8C0
@@ -139,32 +139,44 @@ static long yav_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 {
     switch (cmd) {
     case YAV_IOCTL_READ_100:
-        pr_info("yav: ioctl READ_100 called\n");
+#ifdef YAV_DEBUG_LOG  // логирование ioctl только при активированном макросе | 3ec1
+        pr_info("yav: ioctl READ_100 called\n");  // отладочный вызов ioctl | 3ec2
+#endif
         if (copy_to_user((void __user *)arg, yanp_to_yav_buf, RCV_BUF_100)) {
-            pr_err("yav: ioctl READ_100 copy_to_user failed\n");
+            pr_err("yav: ioctl READ_100 copy_to_user failed\n");  // ошибки всегда видны | 3ec3
             return -EFAULT;
         }
         atomic_set(&pkt_100_id, -1);
-        pr_info("yav: ioctl READ_100 done, [0]=%02x\n", yanp_to_yav_buf[0]);
+#ifdef YAV_DEBUG_LOG  // логирование результата при активном макросе | 3ec4
+        pr_info("yav: ioctl READ_100 done, [0]=%02x\n", yanp_to_yav_buf[0]);  // отладочный вывод | 3ec5
+#endif
         break;
     case YAV_IOCTL_WRITE_80:
-        pr_info("yav: ioctl WRITE_80 called\n");
+#ifdef YAV_DEBUG_LOG  // логирование ioctl только при активированном макросе | 3ec6
+        pr_info("yav: ioctl WRITE_80 called\n");  // отладочный вызов ioctl | 3ec7
+#endif
         if (copy_from_user(yav_to_yals_buf, (void __user *)arg, SND_BUF_80)) {
-            pr_err("yav: ioctl WRITE_80 copy_from_user failed\n");
+            pr_err("yav: ioctl WRITE_80 copy_from_user failed\n");  // ошибки всегда видны | 3ec8
             return -EFAULT;
         }
         atomic_set(&yav_to_yals_ready_atomic, 1);
         wake_up_interruptible(&yav_to_yals_wq);
-        pr_info("yav: ioctl WRITE_80 done, [0]=%02x\n", yav_to_yals_buf[0]);
+#ifdef YAV_DEBUG_LOG  // логирование результата при активном макросе | 3ec9
+        pr_info("yav: ioctl WRITE_80 done, [0]=%02x\n", yav_to_yals_buf[0]);  // отладочный вывод | 3eca
+#endif
         break;
     case YAV_IOCTL_READ_1432:
-        pr_info("yav: ioctl READ_1432 called\n");
+#ifdef YAV_DEBUG_LOG  // логирование ioctl только при активированном макросе | 3ecb
+        pr_info("yav: ioctl READ_1432 called\n");  // отладочный вызов ioctl | 3ecc
+#endif
         if (copy_to_user((void __user *)arg, yals_to_yav_buf, RCV_BUF_1432)) {
-            pr_err("yav: ioctl READ_1432 copy_to_user failed\n");
+            pr_err("yav: ioctl READ_1432 copy_to_user failed\n");  // ошибки всегда видны | 3ecd
             return -EFAULT;
         }
         atomic_set(&yals_to_yav_ready_atomic, 0);
-        pr_info("yav: ioctl READ_1432 done, [0]=%02x\n", yals_to_yav_buf[0]);
+#ifdef YAV_DEBUG_LOG  // логирование результата при активном макросе | 3ece
+        pr_info("yav: ioctl READ_1432 done, [0]=%02x\n", yals_to_yav_buf[0]);  // отладочный вывод | 3ecf
+#endif
         break;
     default:
         pr_err("yav: ioctl unknown cmd=%u\n", cmd);
