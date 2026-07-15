@@ -1,27 +1,24 @@
 // file: main_new.c
 // UDP trigger handler with dynamic source filtering, scheduled start, timecode file, and alternating byte7 pattern
 
-#include <arpa/inet.h>              // htonl, ntohl, inet_ntop, inet_pton | a002
-#include <stdint.h>                 // uint8_t, uint16_t, uint32_t, int32_t, int16_t | a003
-#include <string.h>                 // memset, strcmp, strncpy, strtok | a004
-#include <signal.h>                 // signal, sig_atomic_t, SIGINT, SIGTERM | a005
-// <DEL> sys/socket.h — убрали UDP, заменили на ioctl символьных устройств </DEL> | a006
-// <DEL> unistd.h — оставляем для usleep, close (пока нужен) </DEL> | a007
-#include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf | a008
-// <DEL> poll.h — убрали poll, обмен идёт через ioctl </DEL> | a009
-#include <stdlib.h>                 // abs | a010
-#include <fcntl.h>                  // open, O_RDWR, O_RDONLY | a011
-#include <errno.h>                  // errno | a012
-#include <libgen.h>                 // basename | a013
-#include <time.h>                   // clock_gettime, CLOCK_MONOTONIC | a014
-#include <unistd.h>                 // close, usleep | a015
-#include <sys/ioctl.h>              // ioctl | a016
+#include <arpa/inet.h>              // htonl, ntohl, inet_ntop, inet_pton
+#include <stdint.h>                 // uint8_t, uint16_t, uint32_t, int32_t, int16_t
+#include <string.h>                 // memset, strcmp, strncpy, strtok
+#include <signal.h>                 // signal, sig_atomic_t, SIGINT, SIGTERM
+#include <sys/socket.h>             // socket, bind, sendto, recvfrom, setsockopt, SOL_SOCKET, SO_RCVBUF
+#include <unistd.h>                 // close, usleep
+#include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf
+#include <poll.h>                   // pollfd, poll, POLLIN
+#include <stdlib.h>                 // abs
+#include <fcntl.h>                  // O_RDONLY
+#include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
+#include <libgen.h>                 // basename
+#include <time.h>                   // clock_gettime, CLOCK_MONOTONIC (самотест по wall-clock)
 
-#include "yls_packet.h"             // YlsRequestPacket, yls_init_request | a017
-#include "kasu_protocol.h"          // kasu_process_cmd_frame, kasu_build_diag_frame | a018
-#include "yav_ioctl.h"              // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432 | a019
+#include "yls_packet.h"
+#include "kasu_protocol.h"
 
-#define BCVM_VERSION "1.11.8.00" // переход на символьные устройства, часть 1 | a001
+#define BCVM_VERSION "1.11.7.01" // побочная ветка
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -157,9 +154,8 @@ static int flight_countdown_mode = 0;
 static int stop_activated = 0;
 static uint64_t last_countdown_print = 0;
 static uint64_t last_idle_print = 0;
-// <DEL> send_sock — заменён на fd_yav_to_yals (символьное устройство) </DEL> | b001
-static int fd_yav_to_yals = -1;       // дескриптор устройства yav_to_yals_wq для отправки 80 байт | b002
-// <DEL> target_remote_addr — адрес 230 хоста больше не нужен </DEL> | b003
+static int send_sock = -1;
+static struct sockaddr_in target_remote_addr;
 static uint64_t schedule_packet = 0;
 static uint64_t timecode_start_packet = 0;
 static uint64_t program_start_packet = 0;
