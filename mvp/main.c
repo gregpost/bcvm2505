@@ -5,12 +5,12 @@
 #include <stdint.h>                 // uint8_t, uint16_t, uint32_t, int32_t, int16_t // 0003
 #include <string.h>                 // memset, strcmp, strncpy, strtok // 0004
 #include <signal.h>                 // signal, sig_atomic_t, SIGINT, SIGTERM // 0005
-#include <sys/socket.h>             // socket, bind, sendto, recvfrom, setsockopt, SOL_SOCKET, SO_RCVBUF // 0006
-#include <unistd.h>                 // close, usleep // 0007
+#include <sys/socket.h>             // socket, bind, sendto, recvfrom, setsockopt, SOL_SOCKET, SO_RCVBUF (оставлен для control_sock и TFTP) // 0006
+#include <unistd.h>                 // close, usleep, read, write // 0007
 #include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf // 0008
 #include <poll.h>                   // pollfd, poll, POLLIN // 0009
-#include <stdlib.h>                 // abs // 000a
-#include <fcntl.h>                  // O_RDONLY // 000b
+#include <stdlib.h>                 // abs, malloc, free // 000a
+#include <fcntl.h>                  // O_RDONLY, O_WRONLY, O_RDWR // 000b
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK // 000c
 #include <libgen.h>                 // basename // 000d
 #include <time.h>                   // clock_gettime, CLOCK_MONOTONIC (самотест по wall-clock) // 000e
@@ -18,7 +18,7 @@
 #include "yls_packet.h" // 000f
 #include "kasu_protocol.h" // 000g
 
-#define BCVM_VERSION "1.11.7.01" // побочная ветка | da5g // 000h
+#define BCVM_VERSION "1.12.0.00" // переход на символьные устройства | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -135,7 +135,7 @@ static uint32_t ynp_last_seen_packet = 0; // 003b
 static uint32_t yls_last_seen_packet = 0; // 003c
 static int ynp_ever_seen = 0; // 003d
 static int yls_ever_seen = 0; // 003e
-static int kasu_cmd_sock = -1; // 003f
+static int yals_rx_fd = -1;              // ФД для приёма ответов от ЯЛС | da5g // 003f
 // ----------------------------------------- // 003g
 static volatile sig_atomic_t send_enabled = 0; // 003h
 static volatile sig_atomic_t scheduled_start = 0; // 003i
@@ -154,8 +154,8 @@ static int flight_countdown_mode = 0; // 003u
 static int stop_activated = 0; // 003v
 static uint64_t last_countdown_print = 0; // 003w
 static uint64_t last_idle_print = 0; // 003x
-static int send_sock = -1; // 003y
-static struct sockaddr_in target_remote_addr; // 003z
+static int yanp_fd = -1;             // ФД символьного устройства от ЯНП | da5g // 003y
+static int yals_tx_fd = -1;          // ФД для отправки на ЯЛС | da5g // 003z
 static uint64_t schedule_packet = 0; // 0040
 static uint64_t timecode_start_packet = 0; // 0041
 static uint64_t program_start_packet = 0; // 0042
@@ -210,6 +210,7 @@ static int tftp_sock = -1; // 005d
 static uint32_t sent_to_230 = 0; // 005e
 static uint32_t received_from_230 = 0; // 005f
 static uint64_t last_loss_print = 0; // 005g
+static int kasu_cmd_sock = -1;          // сокет команд КАСУ (прямая связь) | da5g // 005h
 
 
 void signal_handler(int sig) { // 005h
