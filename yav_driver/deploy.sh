@@ -5,4 +5,4 @@ MODULE_PATH="/home/yav/yav_${VER}.ko"
 
 make clean && make all && \
 scp yav.ko $TARGET:$MODULE_PATH && \
-ssh -t $TARGET "rmmod yav 2>/dev/null; insmod $MODULE_PATH; cat /proc/kmsg & exec sh"
+ssh -t $TARGET "rmmod yav 2>/dev/null; insmod $MODULE_PATH; cat /proc/kmsg"
