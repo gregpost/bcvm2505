@@ -9,6 +9,7 @@
 #include <unistd.h>                 // close, usleep // 0007
 #include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf // 0008
 #include <poll.h>                   // pollfd, poll, POLLIN // 0009
+#include <sys/ioctl.h>              // ioctl для символьных устройств // 0009_ioctl
 #include <stdlib.h>                 // abs // 000a
 #include <fcntl.h>                  // O_RDONLY // 000b
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK // 000c
@@ -16,9 +17,10 @@
 #include <time.h>                   // clock_gettime, CLOCK_MONOTONIC (самотест по wall-clock) // 000e
 
 #include "yls_packet.h" // 000f
+#include "yav_ioctl.h"               // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432 // 000f_yav
 #include "kasu_protocol.h" // 000g
 
-#define BCVM_VERSION "1.11.7.01" // побочная ветка | da5g // 000h
+#define BCVM_VERSION "1.11.8.01" // ветка с символьными устройствами | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -39,6 +41,7 @@
 #define TFTP_PORT 69 // 000z
 #define TFTP_BUF_SIZE 516 // 0010
 #define TFTP_DATA_SIZE 512 // 0011
+#define YAV_DEV_PATH "/dev/yav"     // символьное устройство для обмена с ядром | da5g // 0011_yav
 #define OP_RRQ 1 // 0012
 #define OP_WRQ 2 // 0013
 #define OP_DATA 3 // 0014
@@ -143,6 +146,7 @@ static volatile sig_atomic_t timecode_triggered = 0; // 003j
 static int log_to_console = 0; // 003k
 static int no_log = 0; // 003l
 static FILE* log_file = NULL; // 003m
+static int yav_fd = -1;              // дескриптор /dev/yav для ioctl обмена | da5g // 003m_yav
 static int freq_interval_us = 0; // 003n
 static uint32_t allowed_control_ip = 0; // 003o
 static int immediate_start = 0; // 003p
