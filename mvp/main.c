@@ -10,7 +10,8 @@
 #include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf // 0008
 #include <poll.h>                   // pollfd, poll, POLLIN // 0009
 #include <stdlib.h>                 // abs // 000a
-#include <fcntl.h>                  // O_RDONLY // 000b
+#include <fcntl.h>                  // open, O_RDONLY, O_WRONLY, O_NONBLOCK // 000b
+#include <sys/ioctl.h>              // ioctl // 000b1
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK // 000c
 #include <libgen.h>                 // basename // 000d
 #include <time.h>                   // clock_gettime, CLOCK_MONOTONIC (самотест по wall-clock) // 000e
@@ -18,14 +19,11 @@
 #include "yls_packet.h" // 000f
 #include "kasu_protocol.h" // 000g
 
-#define BCVM_VERSION "1.11.7.01" // побочная ветка | da5g // 000h
+#define BCVM_VERSION "1.11.7.02" // замена UDP на символьные устройства | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
-#define TRIGGER_IP "192.168.17.240" // 000j
-#define LOCAL_TRIGGER_PORT 100 // 000k
-#define REMOTE_TRIGGER_PORT 200 // 000l
-#define TARGET_IP "192.168.17.230" // 000m
-#define LOCAL_TARGET_PORT 200 // 000n
-#define REMOTE_TARGET_PORT 101 // 000o
+#define CHAR_DEV_YANP     "/dev/yanp_to_yav_wq"   // символьное устройство от ЯНП (240 хост) | da5g // 000j
+#define CHAR_DEV_YALS_REQ "/dev/yav_to_yals_wq"   // символьное устройство запросов к ЯЛС (230 хост) | da5g // 000k
+#define CHAR_DEV_YALS_RSP "/dev/yals_to_yav_wq"   // символьное устройство ответов от ЯЛС | da5g // 000l
 #define LOCAL_CONTROL_PORT 4000 // 000p
 #define PAYLOAD_SIZE 80 // 000q
 #define COMMAND_BYTE_INDEX_DEFAULT 7 // 000r
@@ -114,6 +112,10 @@ static struct TimecodeCommand timecode_commands[] = { // 001u
 static int timecode_command_count = sizeof(timecode_commands) / sizeof(timecode_commands[0]); // 002t
 
 static volatile sig_atomic_t running = 1; // 002u
+// ---- ФАЙЛОВЫЕ ДЕСКРИПТОРЫ СИМВОЛЬНЫХ УСТРОЙСТВ ---- // 002v0
+static int fd_yanp = -1;           // дескриптор yanp_to_yav_wq (приём 100 байт от 240 хоста) | da5g // 002v1
+static int fd_yals_req = -1;       // дескриптор yav_to_yals_wq (отправка 80 байт на 230 хост) | da5g // 002v2
+static int fd_yals_rsp = -1;       // дескриптор yals_to_yav_wq (приём ответа от ЯЛС) | da5g // 002v3
 // ---- НОВЫЕ ПЕРЕМЕННЫЕ ДЛЯ КАСУ ---- // 002v
 static uint8_t ynp_buffer[100]; // 002w
 static uint8_t yls_buffer[8192]; // 002x
@@ -154,8 +156,8 @@ static int flight_countdown_mode = 0; // 003u
 static int stop_activated = 0; // 003v
 static uint64_t last_countdown_print = 0; // 003w
 static uint64_t last_idle_print = 0; // 003x
-static int send_sock = -1; // 003y
-static struct sockaddr_in target_remote_addr; // 003z
+// <DEL> send_sock удалён — замена UDP на символьные устройства yav_to_yals_wq </DEL> // 003y0
+// <DEL> target_remote_addr удалён — адресация теперь через символьные устройства </DEL> // 003z0
 static uint64_t schedule_packet = 0; // 0040
 static uint64_t timecode_start_packet = 0; // 0041
 static uint64_t program_start_packet = 0; // 0042
