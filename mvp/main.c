@@ -19,7 +19,7 @@
 #include "yls_packet.h" // 000f
 #include "kasu_protocol.h" // 000g
 
-#define BCVM_VERSION "1.11.7.02" // замена UDP на символьные устройства | da5g // 000h
+#define BCVM_VERSION "1.11.7.03" // исправление ошибок компиляции символьных устройств | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define CHAR_DEV_YANP     "/dev/yanp_to_yav_wq"   // символьное устройство от ЯНП (240 хост) | da5g // 000j
 #define CHAR_DEV_YALS_REQ "/dev/yav_to_yals_wq"   // символьное устройство запросов к ЯЛС (230 хост) | da5g // 000k
@@ -871,8 +871,9 @@ int main(int argc, char* argv[]) { // 00h8
         control_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00n5
         if (control_sock < 0) { // 00n6
             fprintf(stderr, "control socket() failed\n"); // 00n7
-            close(recv_sock); // 00n8
-            close(send_sock); // 00n9
+            close(fd_yanp);     // закрываем символьное устройство ЯНП | da5g // 00n8
+            close(fd_yals_req); // закрываем символьное устройство запросов | da5g // 00n81
+            close(fd_yals_rsp); // закрываем символьное устройство ответов | da5g // 00n82
             return 1; // 00na
         } // 00nb
         struct sockaddr_in control_addr; // 00nc
@@ -882,8 +883,9 @@ int main(int argc, char* argv[]) { // 00h8
         control_addr.sin_addr.s_addr = INADDR_ANY; // 00ng
         if (bind(control_sock, (struct sockaddr*)&control_addr, sizeof(control_addr)) < 0) { // 00nh
             fprintf(stderr, "bind() failed on port %d\n", LOCAL_CONTROL_PORT); // 00ni
-            close(recv_sock); // 00nj
-            close(send_sock); // 00nk
+            close(fd_yanp);     // закрываем символьное устройство ЯНП | da5g // 00nj
+            close(fd_yals_req); // закрываем символьное устройство запросов | da5g // 00nk0
+            close(fd_yals_rsp); // закрываем символьное устройство ответов | da5g // 00nk1
             close(control_sock); // 00nl
             return 1; // 00nm
         } // 00nn
@@ -1161,7 +1163,7 @@ int main(int argc, char* argv[]) { // 00h8
         } // 00up
 
         // ---- ОТВЕТ ОТ ЯЛС — чтение из символьного устройства yals_to_yav_wq ---- // 00uq
-        int yls_fresh_this_tact = 0; // 00ur
+        int yls_fresh_this_tact = 0; // объявлен до блока, виден в диагностике КАСУ | da5g // 00ur
         if (fds[1].revents & POLLIN) { // 00us
             ssize_t recvd = read(fd_yals_rsp, yls_buffer, sizeof(yls_buffer)); // чтение ответа из символьного устройства | da5g // 00ut
             if (recvd > 0) { // 00uv
@@ -1208,9 +1210,8 @@ int main(int argc, char* argv[]) { // 00h8
                             if (log_to_console) log_bytes(stdout, recvd, yls_buffer); // 00w2
                         } // 00w3
                     } // 00w4
-                } // 00w5 <DEL> удалена лишняя закрывающая скобка для проверки IP </DEL>
-            } // 00w6
-        } // 00w7
+            } // 00w6 — закрытие if (recvd > 0)
+        } // 00w7 — закрытие if (fds[1].revents & POLLIN)
 
         // ---- ПРИЁМ КОМАНД ОТ КАСУ ---- // 00w8
     #ifdef STRAIGHT_DIAG // 00w9
