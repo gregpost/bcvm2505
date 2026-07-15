@@ -2,7 +2,8 @@
 TARGET="root@192.168.17.246"
 VER=$(grep -oP 'KERNEL_MODULE_VERSION\s+"\K[^"]+' kernel_module.c)
 MODULE_PATH="/home/yav/yav_${VER}.ko"
-DEBUG_LOG=0  // по умолчанию логирование выключено
+# По умолчанию логирование выключено
+DEBUG_LOG=0
 
 # Парсинг аргументов: --debug-log включает DEBUG_LOG=1
 for arg in "$@"; do
