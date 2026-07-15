@@ -18,7 +18,7 @@
 #include "yls_packet.h" // 000f
 #include "kasu_protocol.h" // 000g
 
-#define BCVM_VERSION "1.12.0.01" // правка send_sock и target_remote_addr | da5g // 000h
+#define BCVM_VERSION "1.12.0.02" // удаление DEL-комментариев и DEBUG-кода | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -215,7 +215,6 @@ static int kasu_cmd_sock = -1;          // сокет команд КАСУ (п�
 
 void signal_handler(int sig) { // 005h
     (void)sig; // 005i
-    // <DEL> отправка UDP stop-пакета удалена, т.к. send_sock заменён на символьные устройства </DEL> // 005j
     if (save_timecodes_enabled && journal_count > 0 && save_timecodes_file) { // 005s
         FILE* jf = fopen(save_timecodes_file, "w"); // 005t
         if (jf) { // 005u
@@ -834,7 +833,6 @@ int main(int argc, char* argv[]) { // 00h8
         } // 00lw
     } // 00lx
 
-    // <DEL> UDP-сокеты recv_sock и send_sock заменены на символьные устройства </DEL> // 00ly
     yanp_fd = open("/dev/yanp_to_yav_wq", O_RDONLY); // открываем устройство чтения пакетов 100 байт от ЯНП | da5g // 00lz
     if (yanp_fd < 0) { // 00m0
         perror("open /dev/yanp_to_yav_wq"); // 00m1
@@ -1001,7 +999,6 @@ int main(int argc, char* argv[]) { // 00h8
             ssize_t recvd = read(yanp_fd, buffer, 100); // читаем ровно 100 байт из символьного устройства ЯНП | da5g // 00qq
             if (recvd < 100) continue; // недостаточно данных — пропускаем | da5g // 00qr
 
-            // <DEL> проверка IP отправителя удалена — данные приходят из ядра </DEL> // 00qs
             if (recvd >= 100) { // 00qw
                 trigger_skip_counter++; // 00qx
                 if (trigger_skip_counter < (uint32_t)trigger_skip_count) continue; // 00qy
@@ -1157,7 +1154,6 @@ int main(int argc, char* argv[]) { // 00h8
         if (fds[1].revents & POLLIN) { // 00us
             ssize_t recvd = read(yals_rx_fd, yls_buffer, sizeof(yls_buffer)); // читаем ответ из символьного устройства ЯЛС | da5g // 00ut
             if (recvd > 0) { // 00uu
-                // <DEL> проверка IP отправителя удалена — данные из ядра </DEL> // 00uv
                 received_from_230++; // 00uw
                 int is_kasu_cmd = 0; // 00v0
         #ifdef ROUTE_DIAG // 00v1
