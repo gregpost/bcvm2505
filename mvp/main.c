@@ -216,15 +216,8 @@ static uint64_t last_loss_print = 0; // 005g
 
 void signal_handler(int sig) { // 005h
     (void)sig; // 005i
-    if (send_sock >= 0) { // 005j
-        YlsRequestPacket stop_req; // 005k
-        yls_init_request(&stop_req); // 005l
-        stop_req.data.yps_mask_BKHO_A = 0xFF; // 005m
-        stop_req.data.yps_mask[0] = 0; // 005n
-        sendto(send_sock, &stop_req, sizeof(stop_req), 0, // 005o
-               (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 005p
-        usleep(100000); // 005q
-    } // 005r
+    // <DEL> Отправка стоп-пакета через UDP удалена — символьные устройства не требуют // 005j0
+    // явной остановки пироцепей, ядро само обрабатывает закрытие устройств </DEL> // 005k0
     if (save_timecodes_enabled && journal_count > 0 && save_timecodes_file) { // 005s
         FILE* jf = fopen(save_timecodes_file, "w"); // 005t
         if (jf) { // 005u
@@ -843,53 +836,32 @@ int main(int argc, char* argv[]) { // 00h8
         } // 00lw
     } // 00lx
 
-    int recv_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00ly
-    if (recv_sock < 0) { // 00lz
-        fprintf(stderr, "recv socket() failed\n"); // 00m0
-        return 1; // 00m1
-    } // 00m2
+    // <DEL> recv_sock удалён — заменён на fd_yanp (символьное устройство yanp_to_yav_wq) </DEL> // 00ly0
+    // <DEL> send_sock удалён — заменён на fd_yals_req/fd_yals_rsp (yav_to_yals_wq/yals_to_yav_wq) </DEL> // 00m00
 
-    int rcvbuf = 1024 * 1024; // 00m3
-    setsockopt(recv_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf)); // 00m4
+    // Открываем символьное устройство для приёма 100-байтных пакетов от ЯНП (240 хост) // 00m01
+    fd_yanp = open(CHAR_DEV_YANP, O_RDONLY | O_NONBLOCK); // 00m02
+    if (fd_yanp < 0) { // 00m03
+        fprintf(stderr, "open() failed on %s: %s\n", CHAR_DEV_YANP, strerror(errno)); // 00m04
+        return 1; // 00m05
+    } // 00m06
 
-    struct sockaddr_in trigger_addr; // 00m5
-    memset(&trigger_addr, 0, sizeof(trigger_addr)); // 00m6
-    trigger_addr.sin_family = AF_INET; // 00m7
-    trigger_addr.sin_port = htons(LOCAL_TRIGGER_PORT); // 00m8
-    trigger_addr.sin_addr.s_addr = INADDR_ANY; // 00m9
+    // Открываем символьное устройство для отправки 80-байтных запросов к ЯЛС (230 хост) // 00m07
+    fd_yals_req = open(CHAR_DEV_YALS_REQ, O_WRONLY | O_NONBLOCK); // 00m08
+    if (fd_yals_req < 0) { // 00m09
+        fprintf(stderr, "open() failed on %s: %s\n", CHAR_DEV_YALS_REQ, strerror(errno)); // 00m0a
+        close(fd_yanp); // 00m0b
+        return 1; // 00m0c
+    } // 00m0d
 
-    if (bind(recv_sock, (struct sockaddr*)&trigger_addr, sizeof(trigger_addr)) < 0) { // 00ma
-        fprintf(stderr, "bind() failed on port %d\n", LOCAL_TRIGGER_PORT); // 00mb
-        close(recv_sock); // 00mc
-        return 1; // 00md
-    } // 00me
-
-    send_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00mf
-    if (send_sock < 0) { // 00mg
-        fprintf(stderr, "send socket() failed\n"); // 00mh
-        close(recv_sock); // 00mi
-        return 1; // 00mj
-    } // 00mk
-
-    setsockopt(send_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf)); // 00ml
-
-    struct sockaddr_in target_addr; // 00mm
-    memset(&target_addr, 0, sizeof(target_addr)); // 00mn
-    target_addr.sin_family = AF_INET; // 00mo
-    target_addr.sin_port = htons(LOCAL_TARGET_PORT); // 00mp
-    target_addr.sin_addr.s_addr = INADDR_ANY; // 00mq
-
-    if (bind(send_sock, (struct sockaddr*)&target_addr, sizeof(target_addr)) < 0) { // 00mr
-        fprintf(stderr, "bind() failed on port %d\n", LOCAL_TARGET_PORT); // 00ms
-        close(recv_sock); // 00mt
-        close(send_sock); // 00mu
-        return 1; // 00mv
-    } // 00mw
-
-    memset(&target_remote_addr, 0, sizeof(target_remote_addr)); // 00mx
-    target_remote_addr.sin_family = AF_INET; // 00my
-    target_remote_addr.sin_port = htons(REMOTE_TARGET_PORT); // 00mz
-    inet_pton(AF_INET, TARGET_IP, &target_remote_addr.sin_addr); // 00n0
+    // Открываем символьное устройство для приёма ответов от ЯЛС // 00m0e
+    fd_yals_rsp = open(CHAR_DEV_YALS_RSP, O_RDONLY | O_NONBLOCK); // 00m0f
+    if (fd_yals_rsp < 0) { // 00m0g
+        fprintf(stderr, "open() failed on %s: %s\n", CHAR_DEV_YALS_RSP, strerror(errno)); // 00m0h
+        close(fd_yanp); // 00m0i
+        close(fd_yals_req); // 00m0j
+        return 1; // 00m0k
+    } // 00m0l
 
     signal(SIGINT, signal_handler); // 00n1
     signal(SIGTERM, signal_handler); // 00n2
@@ -967,30 +939,27 @@ int main(int argc, char* argv[]) { // 00h8
     struct sockaddr_in from_addr; // 00oy
     socklen_t from_len = sizeof(from_addr); // 00oz
 
-    int nfds = 3 + (tftp_sock >= 0 ? 1 : 0); // 00p0
-    struct pollfd fds[4]; // 00p1
-    fds[0].fd = recv_sock; // 00p2
-    fds[0].events = POLLIN; // 00p3
-    fds[1].fd = send_sock; // 00p4
-    fds[1].events = POLLIN; // 00p5
-    fds[2].fd = control_sock; // 00p6
-    fds[2].events = POLLIN; // 00p7
-    if (tftp_sock >= 0) { // 00p8
-        int tftp_idx = 3; // 00p9
-        fds[tftp_idx].fd = tftp_sock; // 00pa
-        fds[tftp_idx].events = POLLIN; // 00pb
-    } // 00pc
+    // Обновляем количество дескрипторов: yanp + yals_rsp + control + tftp(опц.) // 00p0
+    int nfds = 3 + (tftp_sock >= 0 ? 1 : 0); // 00p1
+    struct pollfd fds[4]; // 00p2
+    fds[0].fd = fd_yanp;      // символьное устройство приёма от ЯНП (240 хост) | da5g // 00p3
+    fds[0].events = POLLIN; // 00p4
+    fds[1].fd = fd_yals_rsp;  // символьное устройство приёма ответа от ЯЛС | da5g // 00p5
+    fds[1].events = POLLIN; // 00p6
+    fds[2].fd = control_sock; // 00p7
+    fds[2].events = POLLIN; // 00p8
+    if (tftp_sock >= 0) { // 00p9
+        int tftp_idx = 3; // 00pa
+        fds[tftp_idx].fd = tftp_sock; // 00pb
+        fds[tftp_idx].events = POLLIN; // 00pc
+    } // 00pd
 
-    fprintf(log_file, "Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n", // 00pd
-            TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT, // 00pe
-            LOCAL_TARGET_PORT, TARGET_IP, REMOTE_TARGET_PORT, // 00pf
-            LOCAL_CONTROL_PORT); // 00pg
-    if (log_to_console) { // 00ph
-        printf("Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n", // 00pi
-               TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT, // 00pj
-               LOCAL_TARGET_PORT, TARGET_IP, REMOTE_TARGET_PORT, // 00pk
-               LOCAL_CONTROL_PORT); // 00pl
-    } // 00pm
+    fprintf(log_file, "Char devices: %s (in), %s (out), %s (rsp), Commands: any -> :%d\n", // 00pe
+            CHAR_DEV_YANP, CHAR_DEV_YALS_REQ, CHAR_DEV_YALS_RSP, LOCAL_CONTROL_PORT); // 00pf
+    if (log_to_console) { // 00pg
+        printf("Char devices: %s (in), %s (out), %s (rsp), Commands: any -> :%d\n", // 00ph
+               CHAR_DEV_YANP, CHAR_DEV_YALS_REQ, CHAR_DEV_YALS_RSP, LOCAL_CONTROL_PORT); // 00pi
+    } // 00pj
 
     uint32_t trigger_counter = 0; // 00pn
     YlsRequestPacket last_response_pkt; // 00po
