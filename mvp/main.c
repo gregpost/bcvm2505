@@ -1005,15 +1005,11 @@ int main(int argc, char* argv[]) { // 00h8
         if (ret < 0) continue; // 00qn
 
 
-        // ---- ОБРАБОТКА ТРИГГЕРА (ЯНП) ---- // 00qo
+        // ---- ОБРАБОТКА ТРИГГЕРА (ЯНП) — чтение из символьного устройства yanp_to_yav_wq ---- // 00qo
         if (fds[0].revents & POLLIN) { // 00qp
-            ssize_t recvd = recvfrom(recv_sock, buffer, sizeof(buffer), 0, // 00qq
-                                      (struct sockaddr*)&from_addr, &from_len); // 00qr
-            if (recvd <= 0) continue; // 00qs
-
-            char from_ip[INET_ADDRSTRLEN]; // 00qt
-            inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip)); // 00qu
-            if (strcmp(from_ip, TRIGGER_IP) != 0) continue; // 00qv
+            ssize_t recvd = read(fd_yanp, buffer, sizeof(buffer)); // читаем 100-байтный пакет из символьного устройства | da5g // 00qq
+            if (recvd <= 0) continue; // 00qr
+            // <DEL> Проверка from_ip удалена — символьное устройство гарантирует источник (240 хост) </DEL> // 00qs0
 
             if (recvd >= 100) { // 00qw
                 trigger_skip_counter++; // 00qx
@@ -1140,12 +1136,11 @@ int main(int argc, char* argv[]) { // 00h8
                                req.data.yps_mask_BKHO_A, req.data.command, packet_counter, elapsed); // 00tz
                     } // 00u0
 
-                    // Отправка при нулевой частоте (по триггеру) // 00u1
+                    // Отправка 80-байтного пакета в символьное устройство yav_to_yals_wq (по триггеру) // 00u1
                     if (freq_interval_us == 0) { // 00u2
                         for (int r = 0; r < send_repeat_count; r++) { // 00u3
-                            sendto(send_sock, &req, sizeof(req), 0, // 00u4
-                                   (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 00u5
-                            sent_to_230++; // 00u6
+                            ssize_t written = write(fd_yals_req, &req, sizeof(req)); // отправка в символьное устройство | da5g // 00u4
+                            if (written > 0) sent_to_230++; // учитываем только успешные отправки | da5g // 00u50
                             log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&req); // 00u7
                             if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&req); // 00u8
                         } // 00u9
@@ -1158,25 +1153,21 @@ int main(int argc, char* argv[]) { // 00h8
         // ---- ОТПРАВКА ПО ЧАСТОТЕ (если задана) ---- // 00uf
         if (send_enabled && freq_interval_us > 0 && has_last_pkt) { // 00ug
             for (int r = 0; r < send_repeat_count; r++) { // 00uh
-                sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0, // 00ui
-                       (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 00uj
-                sent_to_230++; // 00uk
+                ssize_t written = write(fd_yals_req, &last_response_pkt, sizeof(last_response_pkt)); // отправка в символьное устройство | da5g // 00ui
+                if (written > 0) sent_to_230++; // учитываем только успешные отправки | da5g // 00uj0
                 log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt); // 00ul
                 if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt); // 00um
             } // 00un
             has_last_pkt = 0; // 00uo
         } // 00up
 
-        // ---- ОТВЕТ ОТ ЯЛС ---- // 00uq
+        // ---- ОТВЕТ ОТ ЯЛС — чтение из символьного устройства yals_to_yav_wq ---- // 00uq
         int yls_fresh_this_tact = 0; // 00ur
         if (fds[1].revents & POLLIN) { // 00us
-            ssize_t recvd = recvfrom(send_sock, yls_buffer, sizeof(yls_buffer), 0, // 00ut
-                              (struct sockaddr*)&from_addr, &from_len); // 00uu
+            ssize_t recvd = read(fd_yals_rsp, yls_buffer, sizeof(yls_buffer)); // чтение ответа из символьного устройства | da5g // 00ut
             if (recvd > 0) { // 00uv
-                char from_ip[INET_ADDRSTRLEN]; // 00uw
-                inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip)); // 00ux
-                if (strcmp(from_ip, TARGET_IP) == 0) { // 00uy
-                    received_from_230++; // 00uz
+                // <DEL> Проверка from_ip удалена — символьное устройство гарантирует источник (230 хост) </DEL> // 00uw0
+                received_from_230++; // 00uz
                     int is_kasu_cmd = 0; // 00v0
         #ifdef ROUTE_DIAG // 00v1
                     // Проверяем, не командный ли это кадр // 00v2
@@ -1218,7 +1209,7 @@ int main(int argc, char* argv[]) { // 00h8
                             if (log_to_console) log_bytes(stdout, recvd, yls_buffer); // 00w2
                         } // 00w3
                     } // 00w4
-                } // 00w5
+                } // 00w5 <DEL> удалена лишняя закрывающая скобка для проверки IP </DEL>
             } // 00w6
         } // 00w7
 
