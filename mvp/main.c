@@ -18,7 +18,7 @@
 #include "yls_packet.h" // 000f
 #include "kasu_protocol.h" // 000g
 
-#define BCVM_VERSION "1.12.0.02" // удаление DEL-комментариев и DEBUG-кода | da5g // 000h
+#define BCVM_VERSION "1.12.0.03" // финальная очистка DEL-комментариев | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -862,7 +862,6 @@ int main(int argc, char* argv[]) { // 00h8
         control_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00n5
         if (control_sock < 0) { // 00n6
             fprintf(stderr, "control socket() failed\n"); // 00n7
-            // <DEL> close(recv_sock) и close(send_sock) удалены — заменены на символьные устройства </DEL> // 00n8
             return 1; // 00na
         } // 00nb
         struct sockaddr_in control_addr; // 00nc
@@ -872,7 +871,6 @@ int main(int argc, char* argv[]) { // 00h8
         control_addr.sin_addr.s_addr = INADDR_ANY; // 00ng
         if (bind(control_sock, (struct sockaddr*)&control_addr, sizeof(control_addr)) < 0) { // 00nh
             fprintf(stderr, "bind() failed on port %d\n", LOCAL_CONTROL_PORT); // 00ni
-            // <DEL> close(recv_sock) и close(send_sock) удалены — заменены на символьные устройства </DEL> // 00nj
             close(control_sock); // 00nl
             return 1; // 00nm
         } // 00nn
@@ -1256,7 +1254,6 @@ int main(int argc, char* argv[]) { // 00h8
                     sendto(control_sock, diag_buf, diag_len, 0, // используем control_sock для отправки диагностики КАСУ | da5g // 00xv
                     (struct sockaddr*)&kasu_diag_addr, sizeof(kasu_diag_addr)); // 00xw
                 #else // 00xx
-                    // <DEL> ROUTE_DIAG: запись в символьное устройство ЯЛС вместо sendto </DEL> // 00xy
                     write(yals_tx_fd, diag_buf, diag_len); // отправка диагностики через символьное устройство ЯЛС | da5g // 00xz
                 #endif // 00y0
             } // 00y1
