@@ -945,16 +945,12 @@ int main(int argc, char* argv[]) { // 00h8
         fds[4].events = POLLIN; // 00pc
     } // 00pd
 
-    fprintf(log_file, "Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n", // 00pd
-            TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT, // 00pe
-            LOCAL_TARGET_PORT, TARGET_IP, REMOTE_TARGET_PORT, // 00pf
-            LOCAL_CONTROL_PORT); // 00pg
-    if (log_to_console) { // 00ph
-        printf("Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n", // 00pi
-               TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT, // 00pj
-               LOCAL_TARGET_PORT, TARGET_IP, REMOTE_TARGET_PORT, // 00pk
-               LOCAL_CONTROL_PORT); // 00pl
-    } // 00pm
+    fprintf(log_file, "ЯНП: /dev/yanp_to_yav_wq, ЯЛС TX: /dev/yav_to_yals_wq, ЯЛС RX: /dev/yals_to_yav_wq, Control: UDP:%d\n", // 00pd
+            LOCAL_CONTROL_PORT); // 00pe
+    if (log_to_console) { // 00pf
+        printf("ЯНП: /dev/yanp_to_yav_wq, ЯЛС TX: /dev/yav_to_yals_wq, ЯЛС RX: /dev/yals_to_yav_wq, Control: UDP:%d\n", // 00pg
+               LOCAL_CONTROL_PORT); // 00ph
+    } // 00pi
 
     uint32_t trigger_counter = 0; // 00pn
     YlsRequestPacket last_response_pkt; // 00po
@@ -1163,7 +1159,7 @@ int main(int argc, char* argv[]) { // 00h8
             if (recvd > 0) { // 00uu
                 // <DEL> проверка IP отправителя удалена — данные из ядра </DEL> // 00uv
                 received_from_230++; // 00uw
-                    int is_kasu_cmd = 0; // 00v0
+                int is_kasu_cmd = 0; // 00v0
         #ifdef ROUTE_DIAG // 00v1
                     // Проверяем, не командный ли это кадр // 00v2
                     if (recvd >= KASU_CMD_V3_FRAME_LEN) { // 00v3
@@ -1204,9 +1200,8 @@ int main(int argc, char* argv[]) { // 00h8
                             if (log_to_console) log_bytes(stdout, recvd, yls_buffer); // 00w2
                         } // 00w3
                     } // 00w4
-                } // 00w5
-            } // 00w6
-        } // 00w7
+            } // 00w5
+        } // 00w6
 
         // ---- ПРИЁМ КОМАНД ОТ КАСУ ---- // 00w8
     #ifdef STRAIGHT_DIAG // 00w9
@@ -1237,9 +1232,8 @@ int main(int argc, char* argv[]) { // 00h8
                         log_event("Ошибка команды от КАСУ"); // 00x3
                     } // 00x4
                 } // 00x5
-            } // 00x6
-        } // 00x7
-    #endif // 00x8
+        } // 00x6
+    #endif // 00x7
         // ---- ДИАГНОСТИКА НА КАСУ, В ТОМ ЖЕ ТАКТЕ, ЧТО И ОТВЕТ ЯЛС ---- // 00x9
         // Правка: общение с КАСУ не напрямую — адресат тот же, что у 80-байтного // 00xa
         // запроса (ЯЛС, target_remote_addr), она ретранслирует кадр на КАСУ. // 00xb
@@ -1349,7 +1343,7 @@ int main(int argc, char* argv[]) { // 00h8
         } // 0103
 
         // Обработка tftp_sock // 0104
-        if (tftp_sock >= 0 && fds[3].revents & POLLIN) { // 0105
+        if (tftp_sock >= 0 && fds[4].revents & POLLIN) { // tftp теперь на индексе 4 | da5g // 0105
             static unsigned char tftp_buf[TFTP_BUF_SIZE]; // 0106
             static struct sockaddr_in tftp_client; // 0107
             static socklen_t tftp_client_len; // 0108
