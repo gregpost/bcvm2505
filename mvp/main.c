@@ -1,12 +1,12 @@
 // file: main_new.c // 0000
 // UDP trigger handler with dynamic source filtering, scheduled start, timecode file, and alternating byte7 pattern // 0001
 
-#include <arpa/inet.h>              // htonl, ntohl, inet_ntop, inet_pton // 0002
+#include <arpa/inet.h>              // htonl, ntohl, inet_ntop, inet_pton (для kasu_diag_addr) // 0002
 #include <stdint.h>                 // uint8_t, uint16_t, uint32_t, int32_t, int16_t // 0003
-#include <string.h>                 // memset, strcmp, strncpy, strtok // 0004
+#include <string.h>                 // memset, strcmp, strncpy, strtok, strerror // 0004
 #include <signal.h>                 // signal, sig_atomic_t, SIGINT, SIGTERM // 0005
-#include <sys/socket.h>             // socket, bind, sendto, recvfrom, setsockopt, SOL_SOCKET, SO_RCVBUF // 0006
-#include <unistd.h>                 // close, usleep // 0007
+#include <sys/socket.h>             // socket, bind, sendto, recvfrom, setsockopt, SOL_SOCKET, SO_RCVBUF (для control_sock, tftp_sock, kasu_cmd_sock) // 0006
+#include <unistd.h>                 // close, usleep, read, write // 0007
 #include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf // 0008
 #include <poll.h>                   // pollfd, poll, POLLIN // 0009
 #include <stdlib.h>                 // abs // 000a
@@ -936,8 +936,7 @@ int main(int argc, char* argv[]) { // 00h8
     // -------------------------------------------- // 00ow
 
     uint8_t buffer[BUFFER_SIZE]; // 00ox
-    struct sockaddr_in from_addr; // 00oy
-    socklen_t from_len = sizeof(from_addr); // 00oz
+    // <DEL> from_addr и from_len удалены — символьные устройства не используют адресацию </DEL> // 00oy0
 
     // Обновляем количество дескрипторов: yanp + yals_rsp + control + tftp(опц.) // 00p0
     int nfds = 3 + (tftp_sock >= 0 ? 1 : 0); // 00p1
@@ -1292,11 +1291,14 @@ int main(int argc, char* argv[]) { // 00h8
         } // 00ya
 
         // ---- СТАРЫЙ КОД ДЛЯ CONTROL И TFTP ---- // 00yb
-        // Обработка fds[2] – control_sock // 00yc
+        // Обработка fds[2] – control_sock (UDP остаётся без изменений) // 00yc
         if (fds[2].revents & POLLIN) { // 00yd
+            struct sockaddr_in from_addr; // локальная переменная для control_sock | da5g // 00ye0
+            socklen_t from_len = sizeof(from_addr); // 00ye1
             ssize_t recvd = recvfrom(control_sock, buffer, sizeof(buffer), 0, // 00ye
                                       (struct sockaddr*)&from_addr, &from_len); // 00yf
             if (recvd <= 0) continue; // 00yg
+            // Локальный from_addr (см. выше) используется только здесь для проверки IP | da5g // 00yh0
             if (allowed_control_ip != 0 && from_addr.sin_addr.s_addr != allowed_control_ip) continue; // 00yh
 
             if (recvd > 0) { // 00yi
@@ -1534,17 +1536,19 @@ int main(int argc, char* argv[]) { // 00h8
         } // 014i
     } // 014j
 
-    // ---- ЗАКРЫТИЕ СОКЕТОВ ---- // 014k
+    // ---- ЗАКРЫТИЕ СИМВОЛЬНЫХ УСТРОЙСТВ И СОКЕТОВ ---- // 014k
     if (kasu_cmd_sock >= 0) close(kasu_cmd_sock); // 014l
-    printf("Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n", // 014m
-           TARGET_IP, sent_to_230, TARGET_IP, received_from_230, // 014n
+    printf("Отправлено в %s: %u, принято из %s: %u, потеряно: %u\n", // 014m
+           CHAR_DEV_YALS_REQ, sent_to_230, CHAR_DEV_YALS_RSP, received_from_230, // 014n
            sent_to_230 - received_from_230); // 014o
-    fprintf(log_file, "Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n", // 014p
-            TARGET_IP, sent_to_230, TARGET_IP, received_from_230, // 014q
+    fprintf(log_file, "Отправлено в %s: %u, принято из %s: %u, потеряно: %u\n", // 014p
+            CHAR_DEV_YALS_REQ, sent_to_230, CHAR_DEV_YALS_RSP, received_from_230, // 014q
             sent_to_230 - received_from_230); // 014r
     fclose(log_file); // 014s
-    close(recv_sock); // 014t
-    close(send_sock); // 014u
+    // Закрываем символьные устройства в порядке, обратном открытию // 014t
+    if (fd_yals_req >= 0) close(fd_yals_req); // закрываем устройство запросов к ЯЛС | da5g // 014t1
+    if (fd_yals_rsp >= 0) close(fd_yals_rsp); // закрываем устройство ответов от ЯЛС | da5g // 014t2
+    if (fd_yanp >= 0) close(fd_yanp);         // закрываем устройство приёма от ЯНП | da5g // 014t3
     close(control_sock); // 014v
     if (tftp_sock >= 0) close(tftp_sock); // 014w
     return 0; // 014x
