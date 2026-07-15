@@ -12,13 +12,15 @@
 #include <stdlib.h>                 // abs, malloc, free // 000a
 #include <fcntl.h>                  // O_RDONLY, O_WRONLY, O_RDWR // 000b
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK // 000c
+#include <sys/ioctl.h>              // ioctl // 000c
+#include "yav_ioctl.h"              // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432 // 000d
 #include <libgen.h>                 // basename // 000d
 #include <time.h>                   // clock_gettime, CLOCK_MONOTONIC (самотест по wall-clock) // 000e
 
 #include "yls_packet.h" // 000f
 #include "kasu_protocol.h" // 000g
 
-#define BCVM_VERSION "1.12.0.03" // финальная очистка DEL-комментариев | da5g // 000h
+#define BCVM_VERSION "1.12.1.00" // переход на ioctl через /dev/yav | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -135,27 +137,9 @@ static uint32_t ynp_last_seen_packet = 0; // 003b
 static uint32_t yls_last_seen_packet = 0; // 003c
 static int ynp_ever_seen = 0; // 003d
 static int yls_ever_seen = 0; // 003e
-static int yals_rx_fd = -1;              // ФД для приёма ответов от ЯЛС | da5g // 003f
+static int yav_fd = -1;              // единый ФД для /dev/yav (ioctl) | da5g // 003f
 // ----------------------------------------- // 003g
 static volatile sig_atomic_t send_enabled = 0; // 003h
-static volatile sig_atomic_t scheduled_start = 0; // 003i
-static volatile sig_atomic_t timecode_triggered = 0; // 003j
-static int log_to_console = 0; // 003k
-static int no_log = 0; // 003l
-static FILE* log_file = NULL; // 003m
-static int freq_interval_us = 0; // 003n
-static uint32_t allowed_control_ip = 0; // 003o
-static int immediate_start = 0; // 003p
-static int pattern_phase = 0; // 003q
-static int pattern_packet_count = 0; // 003r
-static int pattern_phase1_duration = PATTERN_PHASE1_PACKETS_DEFAULT; // 003s
-static int countdown_mode = 0; // 003t
-static int flight_countdown_mode = 0; // 003u
-static int stop_activated = 0; // 003v
-static uint64_t last_countdown_print = 0; // 003w
-static uint64_t last_idle_print = 0; // 003x
-static int yanp_fd = -1;             // ФД символьного устройства от ЯНП | da5g // 003y
-static int yals_tx_fd = -1;          // ФД для отправки на ЯЛС | da5g // 003z
 static uint64_t schedule_packet = 0; // 0040
 static uint64_t timecode_start_packet = 0; // 0041
 static uint64_t program_start_packet = 0; // 0042
@@ -833,26 +817,11 @@ int main(int argc, char* argv[]) { // 00h8
         } // 00lw
     } // 00lx
 
-    yanp_fd = open("/dev/yanp_to_yav_wq", O_RDONLY); // открываем устройство чтения пакетов 100 байт от ЯНП | da5g // 00lz
-    if (yanp_fd < 0) { // 00m0
-        perror("open /dev/yanp_to_yav_wq"); // 00m1
+    yav_fd = open("/dev/yav", O_RDWR); // открываем единое устройство модуля ядра | da5g // 00lz
+    if (yav_fd < 0) { // 00m0
+        perror("open /dev/yav"); // 00m1
         return 1; // 00m2
     } // 00m3
-
-    yals_tx_fd = open("/dev/yav_to_yals_wq", O_WRONLY); // открываем устройство отправки пакетов 80 байт на ЯЛС | da5g // 00m4
-    if (yals_tx_fd < 0) { // 00m5
-        perror("open /dev/yav_to_yals_wq"); // 00m6
-        close(yanp_fd); // 00m7
-        return 1; // 00m8
-    } // 00m9
-
-    yals_rx_fd = open("/dev/yals_to_yav_wq", O_RDONLY); // открываем устройство приёма ответов от ЯЛС | da5g // 00ma
-    if (yals_rx_fd < 0) { // 00mb
-        perror("open /dev/yals_to_yav_wq"); // 00mc
-        close(yanp_fd); // 00md
-        close(yals_tx_fd); // 00me
-        return 1; // 00mf
-    } // 00mg
 
     signal(SIGINT, signal_handler); // 00n1
     signal(SIGTERM, signal_handler); // 00n2
@@ -926,27 +895,25 @@ int main(int argc, char* argv[]) { // 00h8
     struct sockaddr_in from_addr; // 00oy
     socklen_t from_len = sizeof(from_addr); // 00oz
 
-    int nfds = 4 + (tftp_sock >= 0 ? 1 : 0); // 4 основных: yanp, yals_tx (не poll-им), yals_rx, control | da5g // 00p0
-    struct pollfd fds[5]; // 00p1
-    fds[0].fd = yanp_fd; // чтение пакетов 100 байт от ЯНП | da5g // 00p2
+    int nfds = 3 + (tftp_sock >= 0 ? 1 : 0); // yav_fd, control_sock, kasu_cmd_sock + опционально tftp | da5g // 00p0
+    struct pollfd fds[4]; // 00p1
+    fds[0].fd = yav_fd; // единое устройство /dev/yav для всех операций | da5g // 00p2
     fds[0].events = POLLIN; // 00p3
-    fds[1].fd = yals_rx_fd; // чтение ответов от ЯЛС | da5g // 00p4
+    fds[1].fd = control_sock; // приём команд управления по UDP (файл таймкодов) | da5g // 00p4
     fds[1].events = POLLIN; // 00p5
-    fds[2].fd = control_sock; // приём команд управления по UDP (TFTP/файл таймкодов) | da5g // 00p6
+    fds[2].fd = kasu_cmd_sock; // приём команд КАСУ (STRAIGHT_DIAG) | da5g // 00p6
     fds[2].events = POLLIN; // 00p7
-    fds[3].fd = kasu_cmd_sock; // приём команд КАСУ (STRAIGHT_DIAG) | da5g // 00p8
-    fds[3].events = POLLIN; // 00p9
-    if (tftp_sock >= 0) { // 00pa
-        fds[4].fd = tftp_sock; // 00pb
-        fds[4].events = POLLIN; // 00pc
-    } // 00pd
+    if (tftp_sock >= 0) { // 00p8
+        fds[3].fd = tftp_sock; // 00p9
+        fds[3].events = POLLIN; // 00pa
+    } // 00pb
 
-    fprintf(log_file, "ЯНП: /dev/yanp_to_yav_wq, ЯЛС TX: /dev/yav_to_yals_wq, ЯЛС RX: /dev/yals_to_yav_wq, Control: UDP:%d\n", // 00pd
-            LOCAL_CONTROL_PORT); // 00pe
-    if (log_to_console) { // 00pf
-        printf("ЯНП: /dev/yanp_to_yav_wq, ЯЛС TX: /dev/yav_to_yals_wq, ЯЛС RX: /dev/yals_to_yav_wq, Control: UDP:%d\n", // 00pg
-               LOCAL_CONTROL_PORT); // 00ph
-    } // 00pi
+    fprintf(log_file, "Устройство: /dev/yav, Control: UDP:%d\n", // 00pc
+            LOCAL_CONTROL_PORT); // 00pd
+    if (log_to_console) { // 00pe
+        printf("Устройство: /dev/yav, Control: UDP:%d\n", // 00pf
+               LOCAL_CONTROL_PORT); // 00pg
+    } // 00ph
 
     uint32_t trigger_counter = 0; // 00pn
     YlsRequestPacket last_response_pkt; // 00po
