@@ -20,7 +20,7 @@
 #include "yav_ioctl.h"               // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432 // 000f_yav
 #include "kasu_protocol.h" // 000g
 
-#define BCVM_VERSION "1.11.8.03" // полный переход на ioctl | da5g // 000h
+#define BCVM_VERSION "1.11.8.04" // финал: ioctl для ЯЛС и КАСУ | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -1150,60 +1150,18 @@ int main(int argc, char* argv[]) { // 00h8
             has_last_pkt = 0; // 00uo
         } // 00up
 
-        // ---- ОТВЕТ ОТ ЯЛС ---- // 00uq
+        // ---- ОТВЕТ ОТ ЯЛС ЧЕРЕЗ IOCTL ---- // 00uq
         int yls_fresh_this_tact = 0; // 00ur
-        if (fds[1].revents & POLLIN) { // 00us
-            ssize_t recvd = recvfrom(send_sock, yls_buffer, sizeof(yls_buffer), 0, // 00ut
-                              (struct sockaddr*)&from_addr, &from_len); // 00uu
-            if (recvd > 0) { // 00uv
-                char from_ip[INET_ADDRSTRLEN]; // 00uw
-                inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip)); // 00ux
-                if (strcmp(from_ip, TARGET_IP) == 0) { // 00uy
-                    received_from_230++; // 00uz
-                    int is_kasu_cmd = 0; // 00v0
-        #ifdef ROUTE_DIAG // 00v1
-                    // Проверяем, не командный ли это кадр // 00v2
-                    if (recvd >= KASU_CMD_V3_FRAME_LEN) { // 00v3
-                        uint16_t magic = ((uint16_t)yls_buffer[0] << 8) | yls_buffer[1]; // 00v4
-                        uint16_t version = ((uint16_t)yls_buffer[2] << 8) | yls_buffer[3]; // 00v5
-                        if (magic == KASU_CMD_MAGIC && version == KASU_CMD_VERSION_AUTH) { // 00v6
-                            uint8_t cmd_seq, desired_fuse; // 00v7
-                            int res = kasu_process_cmd_frame(yls_buffer, recvd, &last_op_seq, // 00v8
-                                                     &cmd_seq, &desired_fuse); // 00v9
-                            if (res == 1) { // 00va
-                                if (desired_fuse == 0) { // 00vb
-                                    flags |= KASU_FLAG_FUSE_ARMED; // 00vc
-                                    log_event("КАСУ (через ЯЛС): ВЗВЕСТИ"); // 00vd
-                                } else { // 00ve
-                                    if (!(flags & KASU_FLAG_AUTO_ABORT) && !(flags & KASU_FLAG_IRREVERSIBLE)) { // 00vf
-                                        flags &= ~KASU_FLAG_FUSE_ARMED; // 00vg
-                                        log_event("КАСУ (через ЯЛС): СНЯТЬ (разрешено)"); // 00vh
-                                    } else { // 00vi
-                                        log_event("КАСУ (через ЯЛС): СНЯТЬ ОТКЛОНЕНО"); // 00vj
-                                    } // 00vk
-                                } // 00vl
-                                last_cmd_seq_echo = cmd_seq; // 00vm
-                            } else if (res == -1) { // 00vn
-                                log_event("Ошибка команды от КАСУ (через ЯЛС)"); // 00vo
-                            } // 00vp
-                            is_kasu_cmd = 1; // это команда – не сохраняем как данные ЯЛС | da5g // 00vq
-                        } // 00vr
-                    } // 00vs
-        #endif // 00vt
-                    // Если это не команда (или STRAIGHT_DIAG) – сохраняем как данные ЯЛС // 00vu
-                    if (!is_kasu_cmd) { // 00vv
-                        yls_len = recvd; // 00vw
-                        yls_last_seen_packet = packet_counter; // 00vx
-                        yls_ever_seen = 1; // 00vy
-                        yls_fresh_this_tact = 1; // 00vz
-                        if (recvd >= 4) { // 00w0
-                            log_bytes(log_file, recvd, yls_buffer); // 00w1
-                            if (log_to_console) log_bytes(stdout, recvd, yls_buffer); // 00w2
-                        } // 00w3
-                    } // 00w4
-                } // 00w5
-            } // 00w6
-        } // 00w7
+        // Пытаемся прочитать 1432 байта ответа от ЯЛС через ioctl | da5g
+        if (ioctl(yav_fd, YAV_IOCTL_READ_1432, yls_buffer) == 0) { // успешное чтение | da5g
+            received_from_230++; // учёт принятых пакетов | da5g
+            yls_len = 1432; // фиксированный размер ответа ЯЛС | da5g
+            yls_last_seen_packet = packet_counter; // обновление времени последнего пакета | da5g
+            yls_ever_seen = 1; // флаг первого приёма | da5g
+            yls_fresh_this_tact = 1; // флаг свежих данных для диагностики | da5g
+            log_bytes(log_file, yls_len, yls_buffer); // лог ответа ЯЛС | da5g
+            if (log_to_console) log_bytes(stdout, yls_len, yls_buffer); // консольный лог | da5g
+        } // da5g
 
         // ---- ПРИЁМ КОМАНД ОТ КАСУ ---- // 00w8
     #ifdef STRAIGHT_DIAG // 00w9
@@ -1264,13 +1222,8 @@ int main(int argc, char* argv[]) { // 00h8
                 last_response_pkt.data.command // команда, посланная на ЯЛС в этом такте (last_response_pkt пишется каждый такт до этой точки) | da5g // 00xr
             ); // 00xs
             if (ret == 0) { // 00xt
-                #ifdef STRAIGHT_DIAG // 00xu
-                    sendto(send_sock, diag_buf, diag_len, 0, // 00xv
-                    (struct sockaddr*)&kasu_diag_addr, sizeof(kasu_diag_addr)); // 00xw
-                #else // 00xx
-                    sendto(send_sock, diag_buf, diag_len, 0, // 00xy
-                    (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 00xz
-                #endif // 00y0
+                // Отправка диагностики через ioctl WRITE_80 — ядро доставит на 230 | da5g
+                ioctl(yav_fd, YAV_IOCTL_WRITE_80, diag_buf); // отправка диагностического кадра | da5g
             } // 00y1
         } // 00y2
 
@@ -1284,7 +1237,7 @@ int main(int argc, char* argv[]) { // 00h8
         } // 00ya
 
         // ---- СТАРЫЙ КОД ДЛЯ CONTROL И TFTP ---- // 00yb
-        // Обработка fds[2] – control_sock // 00yc
+        // Обработка fds[0] – control_sock // 00yc
         if (fds[2].revents & POLLIN) { // 00yd
             ssize_t recvd = recvfrom(control_sock, buffer, sizeof(buffer), 0, // 00ye
                                       (struct sockaddr*)&from_addr, &from_len); // 00yf
@@ -1526,17 +1479,16 @@ int main(int argc, char* argv[]) { // 00h8
         } // 014i
     } // 014j
 
-    // ---- ЗАКРЫТИЕ СОКЕТОВ ---- // 014k
+    // ---- ЗАКРЫТИЕ РЕСУРСОВ ---- // 014k
     if (kasu_cmd_sock >= 0) close(kasu_cmd_sock); // 014l
-    printf("Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n", // 014m
-           TARGET_IP, sent_to_230, TARGET_IP, received_from_230, // 014n
+    printf("Отправлено через yav: %u, принято от yav: %u, потеряно: %u\n", // 014m
+           sent_to_230, received_from_230, // 014n
            sent_to_230 - received_from_230); // 014o
-    fprintf(log_file, "Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n", // 014p
-            TARGET_IP, sent_to_230, TARGET_IP, received_from_230, // 014q
+    fprintf(log_file, "Отправлено через yav: %u, принято от yav: %u, потеряно: %u\n", // 014p
+            sent_to_230, received_from_230, // 014q
             sent_to_230 - received_from_230); // 014r
     fclose(log_file); // 014s
-    close(recv_sock); // 014t
-    close(send_sock); // 014u
+    if (yav_fd >= 0) close(yav_fd); // закрытие устройства /dev/yav | da5g
     close(control_sock); // 014v
     if (tftp_sock >= 0) close(tftp_sock); // 014w
     return 0; // 014x
