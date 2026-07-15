@@ -20,7 +20,7 @@
 #include "yav_ioctl.h"               // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432 // 000f_yav
 #include "kasu_protocol.h" // 000g
 
-#define BCVM_VERSION "1.11.8.05" // фикс индексов fds и чистка | da5g // 000h
+#define BCVM_VERSION "1.11.8.06" // финал: чистка и удаление отладки | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -158,7 +158,7 @@ static int flight_countdown_mode = 0; // 003u
 static int stop_activated = 0; // 003v
 static uint64_t last_countdown_print = 0; // 003w
 static uint64_t last_idle_print = 0; // 003x
-// <DEL> send_sock и target_remote_addr больше не нужны — заменены на ioctl | da5g </DEL>
+
 static uint64_t schedule_packet = 0; // 0040
 static uint64_t timecode_start_packet = 0; // 0041
 static uint64_t program_start_packet = 0; // 0042
@@ -672,7 +672,7 @@ int main(int argc, char* argv[]) { // 00h8
 
     printf("yav_client v%s\n", BCVM_VERSION); // 00ha
 
-    // <DEL> kasu_diag_addr больше не нужен — диагностика идёт через ioctl WRITE_80 | da5g </DEL>
+
 
     program_start_packet = 0; // 00hi
     journal_start_packet = 0; // 00hj
@@ -843,10 +843,8 @@ int main(int argc, char* argv[]) { // 00h8
         fprintf(stderr, "open %s failed: %s\n", YAV_DEV_PATH, strerror(errno)); // лог ошибки | da5g
         return 1; // выход с ошибкой | da5g
     } // da5g
-    // <DEBUG> логирование успешного открытия устройства | da5g
-    printf("yav_client: %s opened, fd=%d\n", YAV_DEV_PATH, yav_fd); // вывод в консоль | da5g
-    fprintf(log_file, "yav_client: %s opened, fd=%d\n", YAV_DEV_PATH, yav_fd); // вывод в лог | da5g
-    // </DEBUG> da5g
+    printf("yav_client: %s opened, fd=%d\n", YAV_DEV_PATH, yav_fd); // лог открытия устройства | da5g
+    fprintf(log_file, "yav_client: %s opened, fd=%d\n", YAV_DEV_PATH, yav_fd); // лог в файл | da5g
 
     signal(SIGINT, signal_handler); // 00n1
     signal(SIGTERM, signal_handler); // 00n2
@@ -1231,7 +1229,7 @@ int main(int argc, char* argv[]) { // 00h8
 
         // ---- СТАРЫЙ КОД ДЛЯ CONTROL И TFTP ---- // 00yb
         // Обработка fds[0] – control_sock // 00yc
-        if (fds[2].revents & POLLIN) { // 00yd
+        if (fds[0].revents & POLLIN) { // 00yd — control_sock теперь по индексу 0 | da5g
             ssize_t recvd = recvfrom(control_sock, buffer, sizeof(buffer), 0, // 00ye
                                       (struct sockaddr*)&from_addr, &from_len); // 00yf
             if (recvd <= 0) continue; // 00yg
