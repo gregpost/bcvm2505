@@ -6,12 +6,11 @@
 #include <string.h>                 // memset, strcmp, strncpy, strtok
 #include <signal.h>                 // signal, sig_atomic_t, SIGINT, SIGTERM
 #include <sys/socket.h>             // socket, bind, sendto, recvfrom, setsockopt, SOL_SOCKET, SO_RCVBUF
-#include <sys/mman.h>               // mmap, munmap, PROT_READ, PROT_WRITE, MAP_SHARED, MAP_FAILED | gpio_f5a0
 #include <unistd.h>                 // close, usleep
 #include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf
 #include <poll.h>                   // pollfd, poll, POLLIN
-#include <stdlib.h>                 // abs, malloc, free
-#include <fcntl.h>                  // O_RDONLY, O_RDWR, O_SYNC
+#include <stdlib.h>                 // abs
+#include <fcntl.h>                  // O_RDONLY
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
 #include <libgen.h>                 // basename
 #include <time.h>                   // clock_gettime, CLOCK_MONOTONIC (самотест по wall-clock)
@@ -19,22 +18,7 @@
 #include "yls_packet.h"
 #include "kasu_protocol.h"
 
-// === GPIO userspace (A23 — импульс после отправки на 230, A25 — после приёма от 230) ===
-#define GPIO_BASE_ADDR      0x38034000 // базовый адрес GPIO из /proc/iomem | gpio_f3a3
-#define GPIO_BLOCK_SIZE     0x1000     // размер блока 4 КБ | gpio_f3a4
-#define GPIO_SWPORTA_DR     0x00       // смещение регистра данных порта A | gpio_f3a5
-#define GPIO_SWPORTA_DDR    0x04       // смещение регистра направления порта A | gpio_f3a6
-#define GPIO_SWPORTA_CTL    0x08       // смещение регистра источника порта A | gpio_f3a7
-#define PIN_A23_BIT         23         // бит для импульса отправки | gpio_f3a8
-#define PIN_A25_BIT         25         // бит для импульса приёма | gpio_f3a9
-#define PULSE_DURATION_US   50         // длительность импульса 50 мкс (тонкая палочка) | gpio_ffa2
-#define PULSE_GAP_US        100        // пауза между двойными импульсами 100 мкс | gpio_ffa3
-
-static volatile uint32_t *gpio_base = NULL; // указатель на отображённую память GPIO | gpio_f3ab
-static int gpio_a23_enabled = 1;            // флаг: 1=A23 активен, 0=отключён | gpio_fia2
-// === конец GPIO ===
-
-#define BCVM_VERSION "1.11.7.17-send-only" // GPIO только при send_enabled | gpio_fka1
+#define BCVM_VERSION "1.11.7.01" // побочная ветка
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
 #define LOCAL_TRIGGER_PORT 100
@@ -226,47 +210,6 @@ static int tftp_sock = -1;
 static uint32_t sent_to_230 = 0;
 static uint32_t received_from_230 = 0;
 static uint64_t last_loss_print = 0;
-
-// === GPIO: функции инициализации и импульса ===
-static int gpio_init_userspace(void) {                                     // gpio_f3b0
-    int fd = open("/dev/mem", O_RDWR | O_SYNC);                            // gpio_f3b1
-    if (fd < 0) { perror("GPIO: open /dev/mem"); return -1; }              // gpio_f6b2 отладка: вывод ошибки open
-    gpio_base = mmap(NULL, GPIO_BLOCK_SIZE, PROT_READ | PROT_WRITE,        // gpio_f3b3
-                     MAP_SHARED, fd, GPIO_BASE_ADDR);                      // gpio_f3b4
-    close(fd);                                                             // gpio_f3b5
-    if (gpio_base == MAP_FAILED) { perror("GPIO: mmap"); gpio_base = NULL; return -1; } // gpio_f6b6 отладка
-    printf("GPIO: mapped at %p, DR=0x%08X\n", (void*)gpio_base, gpio_base[GPIO_SWPORTA_DR/4]); // gpio_f6b7
-    return 0;                                                              // gpio_f3b7
-}
-
-static void gpio_setup_pins(void) {                                        // gpio_f3b8
-    if (!gpio_base) return;                                                // gpio_f3b9
-    uint32_t ctl = gpio_base[GPIO_SWPORTA_CTL / 4];                        // gpio_f3ba
-    uint32_t ddr = gpio_base[GPIO_SWPORTA_DDR / 4];                        // gpio_f3bb
-    ctl &= ~((1 << PIN_A23_BIT) | (1 << PIN_A25_BIT));                     // gpio_f3bc
-    ddr |= (1 << PIN_A23_BIT) | (1 << PIN_A25_BIT);                        // gpio_f3bd
-    gpio_base[GPIO_SWPORTA_CTL / 4] = ctl;                                 // gpio_f3be
-    gpio_base[GPIO_SWPORTA_DDR / 4] = ddr;                                 // gpio_f3bf
-}
-
-static void gpio_pulse(int bit) {                                          // gpio_f3c0
-    if (!gpio_base) { printf("GPIO: pulse skipped (no base)\n"); return; } // gpio_f6c1 отладка
-    uint32_t dr = gpio_base[GPIO_SWPORTA_DR / 4];                          // gpio_f3c2
-    dr |= (1 << bit); gpio_base[GPIO_SWPORTA_DR / 4] = dr;                 // gpio_f3c3 HIGH
-    usleep(PULSE_DURATION_US);                                             // gpio_f3c4
-    dr &= ~(1 << bit); gpio_base[GPIO_SWPORTA_DR / 4] = dr;                // gpio_f3c5 LOW
-    printf("GPIO: pulse bit %d done, DR=0x%08X\n", bit, gpio_base[GPIO_SWPORTA_DR/4]); // gpio_f6c6
-}
-
-static void gpio_pulse_inverted(int bit) {                                 // gpio_f9c0 инвертированный импульс
-    if (!gpio_base) { printf("GPIO: pulse inv skipped (no base)\n"); return; } // gpio_f9c1
-    uint32_t dr = gpio_base[GPIO_SWPORTA_DR / 4];                          // gpio_f9c2
-    dr &= ~(1 << bit); gpio_base[GPIO_SWPORTA_DR / 4] = dr;                // gpio_f9c3 LOW
-    usleep(PULSE_DURATION_US);                                             // gpio_f9c4
-    dr |= (1 << bit); gpio_base[GPIO_SWPORTA_DR / 4] = dr;                 // gpio_f9c5 HIGH
-    printf("GPIO: pulse inv bit %d done, DR=0x%08X\n", bit, gpio_base[GPIO_SWPORTA_DR/4]); // gpio_f9c6
-}
-// === конец GPIO ===
 
 
 void signal_handler(int sig) {
@@ -725,6 +668,8 @@ static uint8_t calc_active_byte7(void) {
 int main(int argc, char* argv[]) {
     int i;
 
+    printf("yav_client v%s\n", BCVM_VERSION);
+
     #ifdef STRAIGHT_DIAG
         struct sockaddr_in kasu_diag_addr;
         memset(&kasu_diag_addr, 0, sizeof(kasu_diag_addr));
@@ -743,13 +688,9 @@ int main(int argc, char* argv[]) {
     }
     setvbuf(log_file, NULL, _IONBF, 0);
 
-    // === GPIO: инициализация (перенесено из --help в основное тело) ===
-    if (gpio_init_userspace() == 0) { gpio_setup_pins(); }                 // gpio_f8d0
-    else { printf("GPIO: init failed, running without pulses\n"); }        // gpio_f8d1
-
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-            printf("yav_client v%s\n", BCVM_VERSION);
+            printf("yav_client v%s\n\n", BCVM_VERSION);
             printf("Использование: yav_client [опции]\n\n");
             printf("Опции:\n");
             printf("  -h, --help           Показать эту справку\n");
@@ -769,7 +710,6 @@ int main(int argc, char* argv[]) {
             printf("  -r, --repeat <N>     Отправлять ответный пакет N раз подряд (по умолчанию 1)\n");
             printf("  -b, --byte <N>       Номер байта для команд (по умолчанию %d)\n", COMMAND_BYTE_INDEX_DEFAULT);
             printf("  -t, --time <ЧЧ:ММ:СС> Задать текущее время и сохранить смещение\n");
-            printf("  --gpio-a23-off      Отключить GPIO-импульсы на A23\n"); // gpio_fia3
             fclose(log_file);
             return 0;
         }
@@ -841,8 +781,6 @@ int main(int argc, char* argv[]) {
             if (val >= 0 && val < PAYLOAD_SIZE) {
                 command_byte_index = val;
             }
-        } else if (strcmp(argv[i], "--gpio-a23-off") == 0) {
-            gpio_a23_enabled = 0;  // отключить A23 | gpio_fia4
         } else if ((strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--time") == 0) && (i + 1) < argc) {
             int h = 0, m = 0, s = 0;
             if (sscanf(argv[++i], "%d:%d:%d", &h, &m, &s) == 3 && h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 60) {
@@ -1056,9 +994,6 @@ int main(int argc, char* argv[]) {
     YlsRequestPacket last_response_pkt;
     int has_last_pkt = 0;
 
-    // === GPIO: тестовый импульс при старте (отладка) ===
-    // тестовые импульсы убраны
-
     while (running) {
         if (scheduled_start && packet_counter >= first_timecode_packet) {
             send_enabled = 1;
@@ -1240,7 +1175,6 @@ int main(int argc, char* argv[]) {
                             sendto(send_sock, &req, sizeof(req), 0,
                                    (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
                             sent_to_230++;
-                            if (send_enabled && gpio_a23_enabled) gpio_pulse_inverted(PIN_A23_BIT); // A23 только в боевом | gpio_fkb0
                             log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&req);
                             if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&req);
                         }
@@ -1256,7 +1190,6 @@ int main(int argc, char* argv[]) {
                 sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0,
                        (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr));
                 sent_to_230++;
-                if (gpio_a23_enabled) gpio_pulse_inverted(PIN_A23_BIT); // A23 по частоте (send_enabled уже true) | gpio_fkc0
                 log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
                 if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt);
             }
@@ -1309,7 +1242,6 @@ int main(int argc, char* argv[]) {
                         yls_last_seen_packet = packet_counter;
                         yls_ever_seen = 1;
                         yls_fresh_this_tact = 1;
-                        if (send_enabled) gpio_pulse(PIN_A25_BIT); // A25 только в боевом режиме | gpio_fkd0
                         if (recvd >= 4) {
                             log_bytes(log_file, recvd, yls_buffer);
                             if (log_to_console) log_bytes(stdout, recvd, yls_buffer);
