@@ -20,7 +20,7 @@
 #include <linux/io.h>         // ioremap, iowrite32, ioread32
 #include <linux/delay.h>      // ndelay, udelay
 
-#define KERNEL_MODULE_VERSION "2.5.2-ioctl-silent"  // a1b4 — ioctl-логи под YAV_DEBUG_LOG | 3ec0
+#define KERNEL_MODULE_VERSION "2.5.3-full-silent"  // a1b5 — все pr_info под YAV_DEBUG_LOG | 4fd0
 #define DEV_NAME "yav"
 #define DEV_CLASS_NAME "yav_class"
 #define HOST_240_IP 0xF011A8C0
@@ -80,7 +80,9 @@ static int gpio_init_hw(void)
         pr_err("yav: ioremap GPIO failed\n");
         return -ENOMEM;
     }
-    pr_info("yav: GPIO mapped at 0x%08X\n", GPIO_BASE_ADDR);
+#ifdef YAV_DEBUG_LOG  // лог инициализации GPIO только при отладке | 4fd1
+    pr_info("yav: GPIO mapped at 0x%08X\n", GPIO_BASE_ADDR);  // отладочный вывод маппинга | 4fd2
+#endif
     return 0;
 }
 
@@ -109,7 +111,9 @@ static void gpio_setup_pins(void)
     iowrite32(ctl, gpio_base + GPIO_SWPORTA_CTL);
     iowrite32(ddr, gpio_base + GPIO_SWPORTA_DDR);
 
-    pr_info("yav: GPIO A%d, A%d configured as output\n", PIN_A23_BIT, PIN_A25_BIT);
+#ifdef YAV_DEBUG_LOG  // лог настройки пинов только при отладке | 4fd3
+    pr_info("yav: GPIO A%d, A%d configured as output\n", PIN_A23_BIT, PIN_A25_BIT);  // отладочный вывод | 4fd4
+#endif
 }
 
 // Импульс на пине (HIGH -> задержка -> LOW)
@@ -304,39 +308,45 @@ static int __init yav_init(void)
 {
     int ret;
 
-    pr_info("yav v%s\n", KERNEL_MODULE_VERSION);
+#ifdef YAV_DEBUG_LOG  // версия модуля выводится только при отладке | 4fd5
+    pr_info("yav v%s\n", KERNEL_MODULE_VERSION);  // отладочный вывод версии | 4fd6
+#endif
 
     // Инициализация GPIO
     ret = gpio_init_hw();
     if (ret < 0) {
-        pr_err("yav: GPIO init failed\n");
+        pr_err("yav: GPIO init failed\n");  // критическая ошибка всегда выводится | 4fd7
         return ret;
     }
     gpio_setup_pins();
 
     // Выделение devt
     if (alloc_chrdev_region(&yav_devt, 0, 1, DEV_NAME) < 0) {
-        pr_err("alloc_chrdev_region failed\n");
+        pr_err("alloc_chrdev_region failed\n");  // критическая ошибка всегда выводится | 4fd8
         gpio_exit_hw();
         return -ENOMEM;
     }
-    pr_info("yav: chrdev region allocated, major=%d\n", MAJOR(yav_devt));
+#ifdef YAV_DEBUG_LOG  // лог выделения региона только при отладке | 4fd9
+    pr_info("yav: chrdev region allocated, major=%d\n", MAJOR(yav_devt));  // отладочный вывод major | 4fda
+#endif
 
     // Инициализация cdev
     cdev_init(&yav_cdev, &yav_fops);
     yav_cdev.owner = THIS_MODULE;
     if (cdev_add(&yav_cdev, yav_devt, 1) < 0) {
-        pr_err("cdev_add failed\n");
+        pr_err("cdev_add failed\n");  // критическая ошибка всегда выводится | 4fdb
         unregister_chrdev_region(yav_devt, 1);
         gpio_exit_hw();
         return -ENOMEM;
     }
-    pr_info("yav: cdev added\n");
+#ifdef YAV_DEBUG_LOG  // лог добавления cdev только при отладке | 4fdc
+    pr_info("yav: cdev added\n");  // отладочный вывод | 4fdd
+#endif
 
     // Создание класса
     yav_class = class_create(THIS_MODULE, DEV_CLASS_NAME);
     if (IS_ERR(yav_class)) {
-        pr_err("class_create failed\n");
+        pr_err("class_create failed\n");  // критическая ошибка всегда выводится | 4fde
         cdev_del(&yav_cdev);
         unregister_chrdev_region(yav_devt, 1);
         gpio_exit_hw();
@@ -346,14 +356,16 @@ static int __init yav_init(void)
     // Создание устройства
     yav_device = device_create(yav_class, NULL, yav_devt, NULL, DEV_NAME);
     if (IS_ERR(yav_device)) {
-        pr_err("device_create failed\n");
+        pr_err("device_create failed\n");  // критическая ошибка всегда выводится | 4fdf
         class_destroy(yav_class);
         cdev_del(&yav_cdev);
         unregister_chrdev_region(yav_devt, 1);
         gpio_exit_hw();
         return PTR_ERR(yav_device);
     }
-    pr_info("yav: device /dev/%s created\n", DEV_NAME);
+#ifdef YAV_DEBUG_LOG  // лог создания устройства только при отладке | 4fe0
+    pr_info("yav: device /dev/%s created\n", DEV_NAME);  // отладочный вывод имени устройства | 4fe1
+#endif
 
     kthread = kthread_run(net_thread, NULL, "yav_thread");
     return 0;
@@ -370,7 +382,9 @@ static void __exit yav_exit(void)
 
     gpio_exit_hw();
 
-    pr_info("yav unloaded\n");
+#ifdef YAV_DEBUG_LOG  // лог выгрузки модуля только при отладке | 4fe2
+    pr_info("yav unloaded\n");  // отладочный вывод | 4fe3
+#endif
 }
 
 module_init(yav_init);
