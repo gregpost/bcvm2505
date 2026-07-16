@@ -4,7 +4,8 @@
 #ifndef UDP_TRANSPORT_H
 #define UDP_TRANSPORT_H
 
-#include <stdint.h>    // uint8_t, size_t
+#include <stddef.h>    // size_t
+#include <stdint.h>    // uint8_t
 #include <sys/socket.h> // struct sockaddr_in, socklen_t
 
 // Инициализация UDP-сокетов, возвращает 0 при успехе
