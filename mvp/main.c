@@ -17,10 +17,11 @@
 #include <time.h>                   // clock_gettime, CLOCK_MONOTONIC (самотест по wall-clock) // 000e
 
 #include "yls_packet.h" // 000f
+#include "timecode_engine.h"     // get_timecode_byte7, timecode_commands_has_cmd, parse_timecode_data, load_commands_from_file, process_timecodes, update_active_timecodes, calc_active_byte7
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.04" // пропуск создания UDP-сокетов при --char-dev | da5g // 000h
+#define BCVM_VERSION "1.17.0.05" // вынос timecode_engine в отдельный модуль | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
