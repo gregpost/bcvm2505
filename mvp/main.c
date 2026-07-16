@@ -23,7 +23,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.29" // фикс: stddef.h вместо size_t из stdint.h в udp_transport.h | da5g // 000h
+#define BCVM_VERSION "1.17.0.30" // фикс: добавлен netinet/in.h в udp_transport.h для sockaddr_in | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k

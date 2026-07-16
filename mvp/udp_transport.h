@@ -6,7 +6,7 @@
 
 #include <stddef.h>    // size_t
 #include <stdint.h>    // uint8_t
-#include <sys/socket.h> // struct sockaddr_in, socklen_t
+#include <netinet/in.h> // struct sockaddr_in, socklen_t
 
 // Инициализация UDP-сокетов, возвращает 0 при успехе
 int udp_transport_init(void);
