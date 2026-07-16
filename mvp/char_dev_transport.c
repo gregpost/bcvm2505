@@ -3,6 +3,7 @@
 
 #include "char_dev_transport.h"
 #include "yav_ioctl.h"       // YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, YAV_IOCTL_READ_100, SND_BUF_80, RCV_BUF_1432, RCV_BUF_100
+#include <sys/ioctl.h>       // ioctl
 #include <fcntl.h>           // open, O_RDWR, O_NONBLOCK
 #include <unistd.h>          // close
 #include <stdio.h>           // perror, printf, fprintf, stderr

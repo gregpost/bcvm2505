@@ -4,7 +4,8 @@
 #ifndef CHAR_DEV_TRANSPORT_H
 #define CHAR_DEV_TRANSPORT_H
 
-#include <stdint.h>  // uint8_t, size_t
+#include <stddef.h>  // size_t
+#include <stdint.h>  // uint8_t
 
 // Инициализация: открывает /dev/yav, возвращает 0 при успехе
 int char_dev_transport_init(void);
