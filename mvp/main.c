@@ -18,11 +18,12 @@
 
 #include "yls_packet.h" // 000f
 #include "timecode_engine.h"     // Timecode, TimecodeCommand, get_timecode_byte7, parse_timecode_data, process_timecodes и др.
-#include "udp_transport.h"       // udp_send_to_230, udp_recv_from_230, udp_recv_from_240, udp_transport_init, udp_transport_close
+#include "udp_transport.h"        // udp_send_to_230, udp_recv_from_230, udp_recv_from_240, udp_transport_init, udp_transport_close
+#include "char_dev_transport.h"   // char_dev_send_to_230, char_dev_recv_from_230, char_dev_recv_from_240, char_dev_transport_init, char_dev_transport_close
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.19" // вынос UDP/СУ транспорта в отдельные файлы | da5g // 000h
+#define BCVM_VERSION "1.17.0.20" // добавлены диспетчеры транспорта (UDP/СУ) | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -161,10 +162,21 @@ static uint32_t sent_to_230 = 0; // 005e
 static uint32_t received_from_230 = 0; // 005f
 static uint64_t last_loss_print = 0; // 005g
 
-// === Методы-обёртки для обмена с ЯЛС (230) === // 005g1
-// <DEL> удалено: обёртки send_to_230/recv_from_230/recv_from_240 вынесены в udp_transport.c </DEL>
-
-// <DEL> удалено: реализация обёрток перенесена в udp_transport.c и char_dev_transport.c </DEL>
+// === Диспетчеры транспорта: делегируют в UDP или СУ в зависимости от use_char_dev === // 005g1
+static int send_to_230(const YlsRequestPacket* req) {
+    if (use_char_dev) return char_dev_send_to_230((const uint8_t*)req, sizeof(*req));
+    return udp_send_to_230((const uint8_t*)req, sizeof(*req));
+}
+static int recv_from_230(uint8_t* buf, size_t buf_size) {
+    if (use_char_dev) return char_dev_recv_from_230(buf, buf_size);
+    struct sockaddr_in from; socklen_t from_len = sizeof(from);
+    return udp_recv_from_230(buf, buf_size, &from, &from_len);
+}
+static int recv_from_240(uint8_t* buf, size_t buf_size) {
+    if (use_char_dev) return char_dev_recv_from_240(buf, buf_size);
+    struct sockaddr_in from; socklen_t from_len = sizeof(from);
+    return udp_recv_from_240(buf, buf_size, &from, &from_len);
+}
 
 void signal_handler(int sig) { // 005h
     (void)sig; // 005i
@@ -621,55 +633,12 @@ int main(int argc, char* argv[]) { // 00h8
         } // 00lw
     } // 00lx
 
-    if (!use_char_dev) { // UDP-сокеты не нужны в режиме СУ | 00lx0
-        recv_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00ly
-        if (recv_sock < 0) { // 00lz
-            fprintf(stderr, "recv socket() failed\n"); // 00m0
-            return 1; // 00m1
-        } // 00m2
-
-        int rcvbuf = 1024 * 1024; // 00m3
-        setsockopt(recv_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf)); // 00m4
-
-        struct sockaddr_in trigger_addr; // 00m5
-        memset(&trigger_addr, 0, sizeof(trigger_addr)); // 00m6
-        trigger_addr.sin_family = AF_INET; // 00m7
-        trigger_addr.sin_port = htons(LOCAL_TRIGGER_PORT); // 00m8
-        trigger_addr.sin_addr.s_addr = INADDR_ANY; // 00m9
-
-        if (bind(recv_sock, (struct sockaddr*)&trigger_addr, sizeof(trigger_addr)) < 0) { // 00ma
-            fprintf(stderr, "bind() failed on port %d\n", LOCAL_TRIGGER_PORT); // 00mb
-            close(recv_sock); // 00mc
-            return 1; // 00md
-        } // 00me
-
-        send_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00mf
-        if (send_sock < 0) { // 00mg
-            fprintf(stderr, "send socket() failed\n"); // 00mh
-            close(recv_sock); // 00mi
-            return 1; // 00mj
-        } // 00mk
-
-        setsockopt(send_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf)); // 00ml
-
-        struct sockaddr_in target_addr; // 00mm
-        memset(&target_addr, 0, sizeof(target_addr)); // 00mn
-        target_addr.sin_family = AF_INET; // 00mo
-        target_addr.sin_port = htons(LOCAL_TARGET_PORT); // 00mp
-        target_addr.sin_addr.s_addr = INADDR_ANY; // 00mq
-
-        if (bind(send_sock, (struct sockaddr*)&target_addr, sizeof(target_addr)) < 0) { // 00mr
-            fprintf(stderr, "bind() failed on port %d\n", LOCAL_TARGET_PORT); // 00ms
-            close(recv_sock); // 00mt
-            close(send_sock); // 00mu
-            return 1; // 00mv
-        } // 00mw
-
-        memset(&target_remote_addr, 0, sizeof(target_remote_addr)); // 00mx
-        target_remote_addr.sin_family = AF_INET; // 00my
-        target_remote_addr.sin_port = htons(REMOTE_TARGET_PORT); // 00mz
-        inet_pton(AF_INET, TARGET_IP, &target_remote_addr.sin_addr); // 00n0
-    } // 00n0a — конец if (!use_char_dev)
+    // Инициализация транспорта в зависимости от режима
+    if (use_char_dev) {
+        if (char_dev_transport_init() != 0) { fclose(log_file); return 1; }
+    } else {
+        if (udp_transport_init() != 0) { fclose(log_file); return 1; }
+    }
 
     signal(SIGINT, signal_handler); // 00n1
     signal(SIGTERM, signal_handler); // 00n2
@@ -772,18 +741,7 @@ int main(int argc, char* argv[]) { // 00h8
                LOCAL_CONTROL_PORT); // 00pl
     } // 00pm
 
-    // ---- Открытие символьного устройства при use_char_dev ---- // 00pn0
-    if (use_char_dev) { // 00pn1
-        char_dev_fd = open(CHAR_DEV_PATH, O_RDWR | O_NONBLOCK); // неблокирующее открытие СУ | 00pn2
-        if (char_dev_fd < 0) { // 00pn3
-            fprintf(stderr, "Cannot open %s: %s\n", CHAR_DEV_PATH, strerror(errno)); // 00pn4
-            close(recv_sock); close(send_sock); close(control_sock); // 00pn5
-            if (tftp_sock >= 0) close(tftp_sock); // 00pn6
-            fclose(log_file); // 00pn7
-            return 1; // 00pn8
-        } // 00pn9
-        printf("Символьное устройство %s открыто (fd=%d)\n", CHAR_DEV_PATH, char_dev_fd); // 00pna
-    } // 00pnb
+    // <DEL> удалено: открытие СУ вынесено в char_dev_transport_init() </DEL>
 
     uint32_t trigger_counter = 0; // 00pn
     YlsRequestPacket last_response_pkt; // 00po
