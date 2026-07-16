@@ -17,11 +17,11 @@
 #include <time.h>                   // clock_gettime, CLOCK_MONOTONIC (самотест по wall-clock) // 000e
 
 #include "yls_packet.h" // 000f
-// <DEL> удалено: включено в заголовочный файл timecode_engine.h </DEL>
+#include "timecode_engine.h"     // Timecode, TimecodeCommand, get_timecode_byte7, parse_timecode_data, process_timecodes и др.
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.07" // структуры и прототипы timecode_engine | da5g // 000h
+#define BCVM_VERSION "1.17.0.08" // удалены дублирующиеся макросы | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -36,9 +36,7 @@
 #define COMMAND_DURATION_MS_DEFAULT 500 // 000t
 #define BYTE7_PHASE1 0x1F // 000u
 #define BYTE7_PHASE2 0xE0 // 000v
-#define MAX_TIMECODES 64 // 000w
-#define MAX_TIMECODE_NAME 128 // 000x
-#define MAX_LINE 256 // 000y
+// <DEL> удалено: макросы определены в timecode_engine.h </DEL>
 #define TFTP_PORT 69 // 000z
 #define TFTP_BUF_SIZE 516 // 0010
 #define TFTP_DATA_SIZE 512 // 0011
