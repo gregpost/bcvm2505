@@ -45,11 +45,11 @@ static struct TimecodeCommand timecode_commands[] = {
 static int timecode_command_count = sizeof(timecode_commands) / sizeof(timecode_commands[0]);
 
 // Активные таймкоды с временем жизни
-static struct {
+struct {
     const char* name;
     int32_t lifetime_packets;
     uint8_t byte7;
-} active_timecodes[MAX_ACTIVE_TIMECODES];
+} active_timecodes[MAX_ACTIVE_TIMECODES]; // публичный массив для доступа из main
 
 // ===== Публичные переменные модуля =====
 struct Timecode timecodes[MAX_TIMECODES];

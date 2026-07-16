@@ -31,6 +31,12 @@ extern int timecode_count;
 extern int current_timecode_index;
 extern int timecode_active;
 extern int active_timecode_count;
+// Структура активного таймкода, используется в get_current_command_name
+extern struct {
+    const char* name;
+    int32_t lifetime_packets;
+    uint8_t byte7;
+} active_timecodes[MAX_ACTIVE_TIMECODES];
 extern int command_duration_packets;
 extern int debug_mode;
 extern int stop_activated;
@@ -39,7 +45,7 @@ extern int timecode_sending;
 extern int64_t first_timecode_offset_packets;
 extern int64_t start_delay_packets;
 extern int start_time_h, start_time_m, start_time_s;
-extern uint32_t timecode_start_packet;
+extern uint64_t timecode_start_packet; // приведено к uint64_t как в main
 
 // Прототипы публичных функций
 uint8_t get_timecode_byte7(const char* name);

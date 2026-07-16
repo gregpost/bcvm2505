@@ -21,7 +21,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.13" // финальные правки модуля timecode_engine | da5g // 000h
+#define BCVM_VERSION "1.17.0.14" // исправление ошибок компиляции | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -1431,4 +1431,4 @@ int main(int argc, char* argv[]) { // 00h8
     close(control_sock); // 014v
     if (tftp_sock >= 0) close(tftp_sock); // 014w
     return 0; // 014x
-} // 014y
+} // 014yё
