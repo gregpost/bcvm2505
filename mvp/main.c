@@ -5,14 +5,14 @@
 #include <stdint.h>                 // uint8_t, uint16_t, uint32_t, int32_t, int16_t // 0003
 #include <string.h>                 // memset, strcmp, strncpy, strtok // 0004
 #include <signal.h>                 // signal, sig_atomic_t, SIGINT, SIGTERM // 0005
-#include <sys/socket.h>             // socket, bind, sendto, recvfrom, setsockopt, SOL_SOCKET, SO_RCVBUF // 0006
+// <DEL> удалено: sys/socket.h больше не нужен в main — всё в udp_transport.c </DEL>
 #include <unistd.h>                 // close, usleep // 0007
 #include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf // 0008
 #include <poll.h>                   // pollfd, poll, POLLIN // 0009
 #include <stdlib.h>                 // abs // 000a
 #include <fcntl.h>                  // O_RDONLY // 000b
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK // 000c
-#include <sys/ioctl.h>              // ioctl // 000c1
+// <DEL> удалено: sys/ioctl.h теперь в char_dev_transport.c </DEL>
 #include <libgen.h>                 // basename // 000d
 #include <time.h>                   // clock_gettime, CLOCK_MONOTONIC (самотест по wall-clock) // 000e
 
@@ -23,7 +23,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.21" // poll и закрытие через транспортные геттеры | da5g // 000h
+#define BCVM_VERSION "1.17.0.23" // геттер udp_get_target_addr для диагностики | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -178,14 +178,13 @@ static int recv_from_240(uint8_t* buf, size_t buf_size) {
 
 void signal_handler(int sig) { // 005h
     (void)sig; // 005i
-    if (send_sock >= 0) { // 005j
-        YlsRequestPacket stop_req; // 005k
-        yls_init_request(&stop_req); // 005l
-        stop_req.data.yps_mask_BKHO_A = 0xFF; // 005m
-        stop_req.data.yps_mask[0] = 0; // 005n
-        send_to_230(&stop_req); // отправка стоп-пакета через обёртку | 005op
-        usleep(100000); // 005q
-    } // 005r
+    // Всегда пытаемся отправить стоп-пакет через диспетчер транспорта
+    YlsRequestPacket stop_req; // 005k
+    yls_init_request(&stop_req); // 005l
+    stop_req.data.yps_mask_BKHO_A = 0xFF; // 005m
+    stop_req.data.yps_mask[0] = 0; // 005n
+    send_to_230(&stop_req); // отправка стоп-пакета через обёртку | 005op
+    usleep(100000); // 005q
     if (save_timecodes_enabled && journal_count > 0 && save_timecodes_file) { // 005s
         FILE* jf = fopen(save_timecodes_file, "w"); // 005t
         if (jf) { // 005u
@@ -1064,11 +1063,11 @@ int main(int argc, char* argv[]) { // 00h8
             ); // 00xs
             if (ret == 0) { // 00xt
                 #ifdef STRAIGHT_DIAG // 00xu
-                    sendto(send_sock, diag_buf, diag_len, 0, // 00xv
+                    sendto(udp_get_send_fd(), diag_buf, diag_len, 0, // прямая диагностика на КАСУ | 00xv
                     (struct sockaddr*)&kasu_diag_addr, sizeof(kasu_diag_addr)); // 00xw
                 #else // 00xx
-                    sendto(send_sock, diag_buf, diag_len, 0, // 00xy
-                    (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 00xz
+                    sendto(udp_get_send_fd(), diag_buf, diag_len, 0, // диагностика через ЯЛС | 00xy
+                    (struct sockaddr*)udp_get_target_addr(), sizeof(struct sockaddr_in)); // 00xz
                 #endif // 00y0
             } // 00y1
         } // 00y2

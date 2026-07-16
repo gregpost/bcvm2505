@@ -25,5 +25,6 @@ int udp_recv_from_240(uint8_t* buf, size_t buf_size, struct sockaddr_in* from, s
 // Получение файловых дескрипторов для poll
 int udp_get_recv_fd(void);
 int udp_get_send_fd(void);
+const struct sockaddr_in* udp_get_target_addr(void);
 
 #endif // UDP_TRANSPORT_H

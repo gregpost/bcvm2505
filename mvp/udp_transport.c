@@ -101,3 +101,4 @@ int udp_recv_from_240(uint8_t* buf, size_t buf_size, struct sockaddr_in* from, s
 
 int udp_get_recv_fd(void) { return recv_sock; }
 int udp_get_send_fd(void) { return send_sock; }
+const struct sockaddr_in* udp_get_target_addr(void) { return &target_remote_addr; }
