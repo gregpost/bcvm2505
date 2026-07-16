@@ -19,7 +19,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.16.0.01" // неблокирующий O_NONBLOCK для СУ + recv_from_240 | da5g // 000h
+#define BCVM_VERSION "1.17.0.01" // обёртка recv_from_240 в основном цикле, poll для СУ | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -1025,7 +1025,7 @@ int main(int argc, char* argv[]) { // 00h8
 
     int nfds = 3 + (tftp_sock >= 0 ? 1 : 0); // 00p0
     struct pollfd fds[4]; // 00p1
-    fds[0].fd = recv_sock; // 00p2
+    fds[0].fd = use_char_dev ? -1 : recv_sock; // в режиме СУ не poll-им recv_sock | 00p2
     fds[0].events = POLLIN; // 00p3
     fds[1].fd = use_char_dev ? -1 : send_sock; // в режиме СУ не poll-им send_sock | 00p4
     fds[1].events = POLLIN; // 00p5
@@ -1106,16 +1106,18 @@ int main(int argc, char* argv[]) { // 00h8
 
 
         // ---- ОБРАБОТКА ТРИГГЕРА (ЯНП) ---- // 00qo
-        if (fds[0].revents & POLLIN) { // 00qp
-            ssize_t recvd = recvfrom(recv_sock, buffer, sizeof(buffer), 0, // 00qq
-                                      (struct sockaddr*)&from_addr, &from_len); // 00qr
-            if (recvd <= 0) continue; // 00qs
+        // В режиме UDP приём через poll, в режиме СУ — каждый такт через ioctl | 00qo0
+        if (use_char_dev || (fds[0].revents & POLLIN)) { // 00qp
+            int recvd = recv_from_240(buffer, sizeof(buffer)); // приём через обёртку | 00qq0
+            if (recvd <= 0) goto skip_trigger; // нет данных — пропускаем | 00qs
 
-            char from_ip[INET_ADDRSTRLEN]; // 00qt
-            inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip)); // 00qu
-            if (strcmp(from_ip, TRIGGER_IP) != 0) continue; // 00qv
+            if (!use_char_dev) { // проверка IP только для UDP | 00qt0
+                char from_ip[INET_ADDRSTRLEN]; // 00qt
+                inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip)); // 00qu
+                if (strcmp(from_ip, TRIGGER_IP) != 0) goto skip_trigger; // 00qv
+            } // 00qv0
 
-            if (recvd >= 100) { // 00qw
+            if (recvd >= 100) { // 00qw (в СУ recv_from_240 всегда возвращает 100 при успехе)
                 trigger_skip_counter++; // 00qx
                 if (trigger_skip_counter < (uint32_t)trigger_skip_count) continue; // 00qy
                 trigger_skip_counter = 0; // 00qz
@@ -1252,6 +1254,7 @@ int main(int argc, char* argv[]) { // 00h8
                 } // 00uc
             } // 00ud
         } // 00ue
+        skip_trigger: ; // метка для пропуска такта при отсутствии данных | 00ue0
 
         // ---- ОТПРАВКА ПО ЧАСТОТЕ (если задана) ---- // 00uf
         if (send_enabled && freq_interval_us > 0 && has_last_pkt) { // 00ug
