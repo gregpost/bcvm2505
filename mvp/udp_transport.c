@@ -2,6 +2,7 @@
 // Реализация UDP-транспорта: инициализация, отправка, приём
 
 #include "udp_transport.h"
+#include <sys/socket.h>  // struct sockaddr_in, AF_INET, SOCK_DGRAM, SOL_SOCKET, SO_RCVBUF, MSG_DONTWAIT
 #include <arpa/inet.h>   // htons, inet_pton
 #include <string.h>      // memset
 #include <stdio.h>       // fprintf, stderr
