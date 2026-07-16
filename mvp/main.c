@@ -21,7 +21,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.11" // замена статических переменных на extern | da5g // 000h
+#define BCVM_VERSION "1.17.0.12" // удалены timecodes и timecode_count из main | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -120,8 +120,7 @@ static uint64_t schedule_packet = 0; // 0040
 static uint64_t timecode_start_packet = 0; // 0041
 static uint64_t program_start_packet = 0; // 0042
 
-static struct Timecode timecodes[MAX_TIMECODES]; // 0043
-static int timecode_count = 0; // 0044
+// <DEL> удалено: timecodes и timecode_count определены в timecode_engine.c </DEL>
 // <DEL> удалено: timecode_active и current_timecode_index теперь extern </DEL>
 static int32_t timecode_elapsed_packets = 0; // 0046 — остаётся в main
 static const char* timecode_file = NULL; // 0048
@@ -148,12 +147,7 @@ static int save_timecodes_enabled = 0; // 004w
 static const char* save_timecodes_file = NULL; // 004x
 static int no_accumulate = 0; // 004y
 // <DEL> удалено: макрос определён в timecode_engine.h </DEL>
-static struct { // 0050
-    const char* name; // 0051
-    int32_t lifetime_packets; // 0052
-    uint8_t byte7; // 0053
-} active_timecodes[MAX_ACTIVE_TIMECODES]; // 0054
-static int active_timecode_count = 0; // 0055
+// <DEL> удалено: active_timecodes и active_timecode_count теперь extern из timecode_engine </DEL>
 static uint64_t last_debug_print = 0; // 0056
 static uint64_t last_active_debug_print = 0; // 0057
 static int last_debug_byte7_tick = 0; // 0058
