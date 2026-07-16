@@ -23,7 +23,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.20" // добавлены диспетчеры транспорта (UDP/СУ) | da5g // 000h
+#define BCVM_VERSION "1.17.0.21" // poll и закрытие через транспортные геттеры | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -75,7 +75,7 @@
 
 static volatile sig_atomic_t running = 1; // 002u
 static int use_char_dev = 0;             // флаг: 1 = обмен через /dev/yav, 0 = UDP (по умолчанию) // 002u1
-static int char_dev_fd = -1;             // файловый дескриптор /dev/yav // 002u2
+// <DEL> удалено: char_dev_fd теперь в char_dev_transport.c </DEL>
 // ---- НОВЫЕ ПЕРЕМЕННЫЕ ДЛЯ КАСУ ---- // 002v
 static uint8_t ynp_buffer[100]; // 002w
 static uint8_t yls_buffer[8192]; // 002x
@@ -115,9 +115,7 @@ static int countdown_mode = 0; // 003t
 // <DEL> удалено: flight_countdown_mode и stop_activated теперь extern из timecode_engine </DEL>
 static uint64_t last_countdown_print = 0; // 003w
 static uint64_t last_idle_print = 0; // 003x
-static int recv_sock = -1; // 003x0 — сокет приёма от ЯНП (240), файлово-статический для обёрток
-static int send_sock = -1; // 003y
-static struct sockaddr_in target_remote_addr; // 003z
+// <DEL> удалено: recv_sock, send_sock, target_remote_addr теперь в udp_transport.c </DEL>
 static uint64_t schedule_packet = 0; // 0040
 // <DEL> удалено: timecode_start_packet теперь extern из timecode_engine </DEL>
 static uint64_t program_start_packet = 0; // 0042
@@ -718,9 +716,9 @@ int main(int argc, char* argv[]) { // 00h8
 
     int nfds = 3 + (tftp_sock >= 0 ? 1 : 0); // 00p0
     struct pollfd fds[4]; // 00p1
-    fds[0].fd = use_char_dev ? -1 : recv_sock; // в режиме СУ не poll-им recv_sock | 00p2
+    fds[0].fd = use_char_dev ? -1 : udp_get_recv_fd(); // в режиме СУ не poll-им UDP | 00p2
     fds[0].events = POLLIN; // 00p3
-    fds[1].fd = use_char_dev ? -1 : send_sock; // в режиме СУ не poll-им send_sock | 00p4
+    fds[1].fd = use_char_dev ? -1 : udp_get_send_fd(); // в режиме СУ не poll-им UDP | 00p4
     fds[1].events = POLLIN; // 00p5
     fds[2].fd = control_sock; // 00p6
     fds[2].events = POLLIN; // 00p7
@@ -1327,8 +1325,8 @@ int main(int argc, char* argv[]) { // 00h8
         } // 014i
     } // 014j
 
-    // ---- ЗАКРЫТИЕ СОКЕТОВ И СУ ---- // 014k
-    if (char_dev_fd >= 0) close(char_dev_fd); // закрываем /dev/yav если был открыт | 014k0
+    // ---- ЗАКРЫТИЕ ТРАНСПОРТОВ ---- // 014k
+    if (use_char_dev) char_dev_transport_close(); else udp_transport_close(); // 014k0
     if (kasu_cmd_sock >= 0) close(kasu_cmd_sock); // 014l
     printf("Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n", // 014m
            TARGET_IP, sent_to_230, TARGET_IP, received_from_230, // 014n
@@ -1337,8 +1335,6 @@ int main(int argc, char* argv[]) { // 00h8
             TARGET_IP, sent_to_230, TARGET_IP, received_from_230, // 014q
             sent_to_230 - received_from_230); // 014r
     fclose(log_file); // 014s
-    if (recv_sock >= 0) close(recv_sock); // 014t — закрываем только если создавались
-    if (send_sock >= 0) close(send_sock); // 014u
     close(control_sock); // 014v
     if (tftp_sock >= 0) close(tftp_sock); // 014w
     return 0; // 014x
