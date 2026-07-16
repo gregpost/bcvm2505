@@ -20,7 +20,7 @@
 #include <linux/io.h>         // ioremap, iowrite32, ioread32
 #include <linux/delay.h>      // ndelay, udelay
 
-#define KERNEL_MODULE_VERSION "2.6.0-nodelay"  // a1b3 — убраны задержки между rx/tx
+#define KERNEL_MODULE_VERSION "2.8.0-zeroinit"  // a1b5 — инициализация 80B буфера нулями при старте
 #define DEV_NAME "yav"
 #define DEV_CLASS_NAME "yav_class"
 #define HOST_240_IP 0xF011A8C0
@@ -60,9 +60,8 @@ static struct class *yav_class = NULL;
 static struct device *yav_device = NULL;
 static dev_t yav_devt;
 static struct cdev yav_cdev;
-static DECLARE_WAIT_QUEUE_HEAD(yanp_to_yav_wq);
-static DECLARE_WAIT_QUEUE_HEAD(yav_to_yals_wq);
-static DECLARE_WAIT_QUEUE_HEAD(yals_to_yav_wq);
+static DECLARE_WAIT_QUEUE_HEAD(yanp_to_yav_wq);  // ожидание приёма 100B от 240 | file-kernel_module-32
+static DECLARE_WAIT_QUEUE_HEAD(yals_to_yav_wq);  // ожидание приёма 1432B от 230 | file-kernel_module-33
 static atomic_t yals_to_yav_ready_atomic = ATOMIC_INIT(0); // флаг готовности 1432B для userspace | file-kernel_module-01
 static atomic_t pkt_100_id = ATOMIC_INIT(-1);               // ID последнего принятого 100B пакета | file-kernel_module-02
 static int pkt_100_count = 0;                               // счётчик для периодического лога | file-kernel_module-03
@@ -146,14 +145,12 @@ static long yav_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
         pr_info("yav: ioctl READ_100 done, [0]=%02x\n", yanp_to_yav_buf[0]);
         break;
     case YAV_IOCTL_WRITE_80:
-        pr_info("yav: ioctl WRITE_80 called\n");
-        if (copy_from_user(yav_to_yals_buf, (void __user *)arg, SND_BUF_80)) {
-            pr_err("yav: ioctl WRITE_80 copy_from_user failed\n");
-            return -EFAULT;
+        pr_info("yav: ioctl WRITE_80 called\n");                    // логирование вызова ioctl | file-kernel_module-34
+        if (copy_from_user(yav_to_yals_buf, (void __user *)arg, SND_BUF_80)) { // копирование 80B из userspace | file-kernel_module-35
+            pr_err("yav: ioctl WRITE_80 copy_from_user failed\n");  // ошибка копирования | file-kernel_module-36
+            return -EFAULT;                                         // возврат ошибки | file-kernel_module-37
         }
-        atomic_set(&yav_to_yals_ready_atomic, 1);
-        wake_up_interruptible(&yav_to_yals_wq);
-        pr_info("yav: ioctl WRITE_80 done, [0]=%02x\n", yav_to_yals_buf[0]);
+        pr_info("yav: ioctl WRITE_80 done, [0]=%02x\n", yav_to_yals_buf[0]); // успешное завершение | file-kernel_module-38
         break;
     case YAV_IOCTL_READ_1432:
         pr_info("yav: ioctl READ_1432 called\n");
@@ -281,6 +278,9 @@ static int __init yav_init(void)
     int ret;
 
     pr_info("yav v%s\n", KERNEL_MODULE_VERSION);
+
+    // Инициализация буфера 80B нулями, чтобы отправка работала без userspace | file-kernel_module-39
+    memset(yav_to_yals_buf, 0, SND_BUF_80);                         // заполнение нулями всего буфера 80B | file-kernel_module-3A
 
     // Инициализация GPIO
     ret = gpio_init_hw();
