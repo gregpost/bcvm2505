@@ -18,10 +18,11 @@
 
 #include "yls_packet.h" // 000f
 #include "timecode_engine.h"     // Timecode, TimecodeCommand, get_timecode_byte7, parse_timecode_data, process_timecodes и др.
+#include "udp_transport.h"       // udp_send_to_230, udp_recv_from_230, udp_recv_from_240, udp_transport_init, udp_transport_close
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.18" // исправление конфликта типов active_timecodes | da5g // 000h
+#define BCVM_VERSION "1.17.0.19" // вынос UDP/СУ транспорта в отдельные файлы | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -161,57 +162,9 @@ static uint32_t received_from_230 = 0; // 005f
 static uint64_t last_loss_print = 0; // 005g
 
 // === Методы-обёртки для обмена с ЯЛС (230) === // 005g1
-static int send_to_230(const YlsRequestPacket* req);   // отправка 80-байтного пакета на ЯЛС | 005g2
-static int recv_from_230(uint8_t* buf, size_t buf_size); // приём данных от ЯЛС (1432 байт) | 005g3
-static int recv_from_240(uint8_t* buf, size_t buf_size); // приём данных от ЯНП (100 байт) | 005g3a
+// <DEL> удалено: обёртки send_to_230/recv_from_230/recv_from_240 вынесены в udp_transport.c </DEL>
 
-// === Реализация методов-обёрток === // 005g4
-static int send_to_230(const YlsRequestPacket* req) { // отправка 80-байтного пакета | 005g5
-    if (use_char_dev) { // режим символьного устройства | 005g6
-        if (ioctl(char_dev_fd, YAV_IOCTL_WRITE_80, req) < 0) { // отправка через ioctl | 005g7
-            perror("ioctl YAV_IOCTL_WRITE_80 failed"); // 005g8
-            return -1; // 005g9
-        } // 005ga
-        return 0; // успех | 005gb
-    } else { // режим UDP | 005gc
-        ssize_t sent = sendto(send_sock, req, sizeof(*req), 0, // 005gd
-               (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 005ge
-        return (sent == sizeof(*req)) ? 0 : -1; // проверка что отправлено 80 байт | 005gf
-    } // 005gg
-} // 005gh
-
-static int recv_from_230(uint8_t* buf, size_t buf_size) { // приём данных от ЯЛС | 005gi
-    if (use_char_dev) { // режим символьного устройства | 005gj
-        if (ioctl(char_dev_fd, YAV_IOCTL_READ_1432, buf) < 0) { // приём через ioctl | 005gk
-            if (errno != EAGAIN) perror("ioctl YAV_IOCTL_READ_1432 failed"); // 005gl
-            return -1; // 005gm
-        } // 005gn
-        return RCV_BUF_1432; // всегда 1432 байт в режиме СУ | 005go
-    } else { // режим UDP | 005gp
-        struct sockaddr_in from; // 005gq
-        socklen_t from_len = sizeof(from); // 005gr
-        ssize_t recvd = recvfrom(send_sock, buf, buf_size, MSG_DONTWAIT, // неблокирующий приём | 005gs
-                          (struct sockaddr*)&from, &from_len); // 005gt
-        return (recvd > 0) ? (int)recvd : -1; // возвращаем размер или -1 при ошибке | 005gu
-    } // 005gv
-} // 005gw
-
-static int recv_from_240(uint8_t* buf, size_t buf_size) { // неблокирующий приём от ЯНП | 005gx
-    if (use_char_dev) { // режим СУ — ioctl с O_NONBLOCK | 005gy
-        if (ioctl(char_dev_fd, YAV_IOCTL_READ_100, buf) < 0) { // 005gz
-            if (errno == EAGAIN) return -1; // нет данных — не ошибка | 005h0
-            perror("ioctl YAV_IOCTL_READ_100 failed"); // 005h1
-            return -1; // 005h2
-        } // 005h3
-        return RCV_BUF_100; // всегда 100 байт | 005h4
-    } else { // режим UDP | 005h5
-        struct sockaddr_in from; // 005h6
-        socklen_t from_len = sizeof(from); // 005h7
-        ssize_t recvd = recvfrom(recv_sock, buf, buf_size, MSG_DONTWAIT, // 005h8
-                          (struct sockaddr*)&from, &from_len); // 005h9
-        return (recvd > 0) ? (int)recvd : -1; // 005ha
-    } // 005hb
-} // 005hc
+// <DEL> удалено: реализация обёрток перенесена в udp_transport.c и char_dev_transport.c </DEL>
 
 void signal_handler(int sig) { // 005h
     (void)sig; // 005i
