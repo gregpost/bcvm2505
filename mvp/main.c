@@ -12,6 +12,7 @@
 #include <stdlib.h>                 // abs // 000a
 #include <fcntl.h>                  // O_RDONLY // 000b
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK // 000c
+#include <sys/ioctl.h>              // ioctl // 000c1
 #include <libgen.h>                 // basename // 000d
 #include <time.h>                   // clock_gettime, CLOCK_MONOTONIC (самотест по wall-clock) // 000e
 
@@ -19,7 +20,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.01" // обёртка recv_from_240 в основном цикле, poll для СУ | da5g // 000h
+#define BCVM_VERSION "1.17.0.03" // исправление структуры скобок в блоке ЯЛС | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -158,6 +159,7 @@ static int flight_countdown_mode = 0; // 003u
 static int stop_activated = 0; // 003v
 static uint64_t last_countdown_print = 0; // 003w
 static uint64_t last_idle_print = 0; // 003x
+static int recv_sock = -1; // 003x0 — сокет приёма от ЯНП (240), файлово-статический для обёрток
 static int send_sock = -1; // 003y
 static struct sockaddr_in target_remote_addr; // 003z
 static uint64_t schedule_packet = 0; // 0040
@@ -899,7 +901,7 @@ int main(int argc, char* argv[]) { // 00h8
         } // 00lw
     } // 00lx
 
-    int recv_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00ly
+    recv_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00ly (используем файлово-статическую переменную)
     if (recv_sock < 0) { // 00lz
         fprintf(stderr, "recv socket() failed\n"); // 00m0
         return 1; // 00m1
@@ -1271,13 +1273,13 @@ int main(int argc, char* argv[]) { // 00h8
         // В режиме UDP приём через poll (fds[1].revents), в режиме СУ — каждый такт через ioctl // 00ur0
         if (use_char_dev || (fds[1].revents & POLLIN)) { // 00ur1
             int recvd = recv_from_230(yls_buffer, sizeof(yls_buffer)); // приём через обёртку | 00ur2
-            if (recvd > 0) { // 00uv
+            if (recvd > 0) { // 00uv — внешний if
                 if (!use_char_dev) { // проверка IP только для UDP | 00ur3
                     char from_ip[INET_ADDRSTRLEN]; // 00uw
                     inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip)); // 00ux
                     if (strcmp(from_ip, TARGET_IP) != 0) recvd = -1; // отбросить если не от 230 | 00ur4
                 } // 00ur5
-                if (recvd > 0) { // если пакет валиден | 00ur6
+                if (recvd > 0) { // если пакет валиден (внутренний if) | 00ur6
                     received_from_230++; // 00uz
                     int is_kasu_cmd = 0; // 00v0
         #ifdef ROUTE_DIAG // 00v1
@@ -1320,10 +1322,9 @@ int main(int argc, char* argv[]) { // 00h8
                             if (log_to_console) log_bytes(stdout, recvd, yls_buffer); // 00w2
                         } // 00w3
                     } // 00w4
-                } // 00w5
-            } // 00w6
-        } // закрывающая для if (recvd > 0) | 00w6a
-        } // закрывающая для if (use_char_dev || POLLIN) | 00w7
+                } // 00w5 — конец if (recvd > 0) внутреннего
+            } // 00w6 — конец if (recvd > 0) внешнего
+        } // 00w7 — конец if (use_char_dev || POLLIN)
 
         // ---- ПРИЁМ КОМАНД ОТ КАСУ ---- // 00w8
     #ifdef STRAIGHT_DIAG // 00w9
