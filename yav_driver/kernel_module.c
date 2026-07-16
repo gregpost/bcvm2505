@@ -20,7 +20,7 @@
 #include <linux/io.h>         // ioremap, iowrite32, ioread32
 #include <linux/delay.h>      // ndelay, udelay
 
-#define KERNEL_MODULE_VERSION "2.6.0-sync-sequence"  // a1b6 — синхронная цепочка 100B→80B→1432B | 4fd0
+#define KERNEL_MODULE_VERSION "2.6.1-nonblock-queue"  // a1b9 — неблокирующая очередь ожидаемых 1432B | 4fd0
 #define DEV_NAME "yav"
 #define DEV_CLASS_NAME "yav_class"
 #define HOST_240_IP 0xF011A8C0
@@ -261,7 +261,7 @@ static int net_thread(void *data)
 
             // === ИМПУЛЬС НА A23 ПОСЛЕ ОТПРАВКИ 80 БАЙТ ===
             gpio_pulse(PIN_A23_BIT);
-            atomic_inc(&awaiting_1432); // флаг: ждём 1432B сразу после отправки 80B | a1b8
+            atomic_inc(&awaiting_1432); // увеличиваем счётчик ожидаемых ответов 1432B | a1bb
 
 #ifdef YAV_DEBUG_LOG  // логирование отправки 80Б только при включённом флаге
             if (time_after(jiffies, last_log_80 + 5 * HZ)) {
@@ -272,12 +272,12 @@ static int net_thread(void *data)
 #endif
         }
 
-        // Приём 1432 байт от 230 (блокирующий — ждём сразу после отправки 80B)
+        // Приём 1432 байт от 230 (неблокирующий — забираем если уже пришёл)
         if (atomic_read(&awaiting_1432) > 0) {
             memset(&msg, 0, sizeof(msg));
             iov.iov_base = yals_to_yav_buf;
             iov.iov_len = RCV_BUF_1432;
-            ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_1432, 0); // 0 — блокирующий приём | a1b7
+            ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_1432, MSG_DONTWAIT); // неблокирующий | a1ba
             if (ret >= RCV_BUF_1432) {
 #ifdef YAV_DEBUG_LOG  // логирование приёма 1432Б только при включённом флаге
                 if (time_after(jiffies, last_log_1432 + 5 * HZ)) {
