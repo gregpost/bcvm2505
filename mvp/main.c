@@ -14,13 +14,13 @@
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK // 000c
 #include <libgen.h>                 // basename // 000d
 #include <time.h>                   // clock_gettime, CLOCK_MONOTONIC (самотест по wall-clock) // 000e
-#include <sys/ioctl.h>              // ioctl (для работы с символьным устройством) // 000f_char
-#include "yav_ioctl.h"              // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432 // 0010_char
 
 #include "yls_packet.h" // 000f
 #include "kasu_protocol.h" // 000g
+#include "yav_ioctl.h"                    // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432, RCV_BUF_100 | 000h_new
+#include <sys/ioctl.h>                    // ioctl | 000i_new
 
-#define BCVM_VERSION "1.11.8.00" // транспорт: добавлена поддержка символьного устройства | da5g // 000h
+#define BCVM_VERSION "1.11.8.01" // побочная ветка: +СУ | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -31,9 +31,14 @@
 #define LOCAL_CONTROL_PORT 4000 // 000p
 #define PAYLOAD_SIZE 80 // 000q
 #define COMMAND_BYTE_INDEX_DEFAULT 7 // 000r
-// #define USE_CHAR_DEVICE           // Раскомментировать для обмена с ЯЛС/ЯНП через /dev/yav | da5g // 0011_char
 #define PATTERN_PHASE1_PACKETS_DEFAULT 50 // 000s
 #define COMMAND_DURATION_MS_DEFAULT 500 // 000t
+// ===== Выбор транспорта для обмена с хостами 230 и 240 ===== // 000t_new_1
+// Раскомментируйте строку ниже, чтобы использовать символьное устройство /dev/yav вместо UDP для ЯЛС и ЯНП // 000t_new_2
+//#define USE_CHAR_DEV // 000t_new_3
+#ifdef USE_CHAR_DEV // 000t_new_4
+    #define CHAR_DEV_PATH "/dev/yav" // 000t_new_5
+#endif // 000t_new_6
 #define BYTE7_PHASE1 0x1F // 000u
 #define BYTE7_PHASE2 0xE0 // 000v
 #define MAX_TIMECODES 64 // 000w
@@ -158,9 +163,6 @@ static int stop_activated = 0; // 003v
 static uint64_t last_countdown_print = 0; // 003w
 static uint64_t last_idle_print = 0; // 003x
 static int send_sock = -1; // 003y
-#ifdef USE_CHAR_DEVICE
-    static int char_fd = -1;             // дескриптор /dev/yav для обмена с ЯЛС и ЯНП | da5g // 003z_char
-#endif
 static struct sockaddr_in target_remote_addr; // 003z
 static uint64_t schedule_packet = 0; // 0040
 static uint64_t timecode_start_packet = 0; // 0041
