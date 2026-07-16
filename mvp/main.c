@@ -13,12 +13,17 @@
 #include <fcntl.h>                  // O_RDONLY // 000b
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK // 000c
 #include <libgen.h>                 // basename // 000d
+#ifdef USE_CHAR_DEV // 000d1
+#include <sys/ioctl.h>              // ioctl // 000d2
+#include "yav_ioctl.h"              // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432 | da5g // 000d3
+#define CHAR_DEV_PATH "/dev/yav"    // путь к символьному устройству | da5g // 000d4
+#endif // 000d5
 #include <time.h>                   // clock_gettime, CLOCK_MONOTONIC (самотест по wall-clock) // 000e
 
 #include "yls_packet.h" // 000f
 #include "kasu_protocol.h" // 000g
 
-#define BCVM_VERSION "1.11.7.01" // побочная ветка | da5g // 000h
+#define BCVM_VERSION "1.11.7.02" // +char_dev abstraction | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -37,6 +42,8 @@
 #define MAX_TIMECODE_NAME 128 // 000x
 #define MAX_LINE 256 // 000y
 #define TFTP_PORT 69 // 000z
+// Выбор транспорта для ЯЛС(230) и ЯНП(240): UDP или символьное устройство // 000z1
+//#define USE_CHAR_DEV // раскомментировать для работы через /dev/yav | da5g // 000z2
 #define TFTP_BUF_SIZE 516 // 0010
 #define TFTP_DATA_SIZE 512 // 0011
 #define OP_RRQ 1 // 0012
@@ -155,6 +162,9 @@ static int stop_activated = 0; // 003v
 static uint64_t last_countdown_print = 0; // 003w
 static uint64_t last_idle_print = 0; // 003x
 static int send_sock = -1; // 003y
+#ifdef USE_CHAR_DEV // 003y1
+static int char_dev_fd = -1; // файловый дескриптор /dev/yav | da5g // 003y2
+#endif // 003y3
 static struct sockaddr_in target_remote_addr; // 003z
 static uint64_t schedule_packet = 0; // 0040
 static uint64_t timecode_start_packet = 0; // 0041
@@ -841,6 +851,10 @@ int main(int argc, char* argv[]) { // 00h8
         } // 00lw
     } // 00lx
 
+#ifdef USE_CHAR_DEV // 00ly0
+    char_dev_fd = open(CHAR_DEV_PATH, O_RDWR); // открываем /dev/yav для ioctl | da5g // 00ly1
+    if (char_dev_fd < 0) { fprintf(stderr, "open %s failed\n", CHAR_DEV_PATH); return 1; } // 00ly2
+#else // 00ly3
     int recv_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00ly
     if (recv_sock < 0) { // 00lz
         fprintf(stderr, "recv socket() failed\n"); // 00m0
@@ -888,6 +902,7 @@ int main(int argc, char* argv[]) { // 00h8
     target_remote_addr.sin_family = AF_INET; // 00my
     target_remote_addr.sin_port = htons(REMOTE_TARGET_PORT); // 00mz
     inet_pton(AF_INET, TARGET_IP, &target_remote_addr.sin_addr); // 00n0
+#endif // 00n0a
 
     signal(SIGINT, signal_handler); // 00n1
     signal(SIGTERM, signal_handler); // 00n2
