@@ -25,18 +25,20 @@ struct TimecodeCommand {
     uint8_t byte7;
 };
 
+// Структура активного таймкода (используется в get_current_command_name)
+struct ActiveTimecode {
+    const char* name;
+    int32_t lifetime_packets;
+    uint8_t byte7;
+};
+
 // Публичные поля (extern — определены в .c файле)
 extern struct Timecode timecodes[MAX_TIMECODES];
 extern int timecode_count;
 extern int current_timecode_index;
 extern int timecode_active;
 extern int active_timecode_count;
-// Структура активного таймкода, используется в get_current_command_name
-extern struct {
-    const char* name;
-    int32_t lifetime_packets;
-    uint8_t byte7;
-} active_timecodes[MAX_ACTIVE_TIMECODES];
+extern struct ActiveTimecode active_timecodes[MAX_ACTIVE_TIMECODES];
 extern int command_duration_packets;
 extern int debug_mode;
 extern int stop_activated;
