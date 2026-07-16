@@ -1,5 +1,5 @@
 // file: main_new.c // 0000
-// UDP trigger handler with dynamic source filtering, scheduled start, timecode file, and alternating byte7 pattern // 0001
+// UDP/Char device handler with dynamic source filtering, scheduled start, timecode file | new // 0001
 
 #include <arpa/inet.h>              // htonl, ntohl, inet_ntop, inet_pton // 0002
 #include <stdint.h>                 // uint8_t, uint16_t, uint32_t, int32_t, int16_t // 0003
@@ -10,15 +10,24 @@
 #include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf // 0008
 #include <poll.h>                   // pollfd, poll, POLLIN // 0009
 #include <stdlib.h>                 // abs // 000a
-#include <fcntl.h>                  // O_RDONLY // 000b
+#include <fcntl.h>                  // O_RDONLY, O_RDWR | new // 000b
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK // 000c
 #include <libgen.h>                 // basename // 000d
-#include <time.h>                   // clock_gettime, CLOCK_MONOTONIC (самотест по wall-clock) // 000e
+#include <time.h>                   // clock_gettime, CLOCK_MONOTONIC // 000e
+#include <sys/ioctl.h>              // ioctl | new // 000f
 
-#include "yls_packet.h" // 000f
-#include "kasu_protocol.h" // 000g
+#include "yls_packet.h" // 000g
+#include "kasu_protocol.h" // 000h
+#include "yav_ioctl.h"              // YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_100, YAV_IOCTL_READ_1432, SND_BUF_80 | new // 000i
 
-#define BCVM_VERSION "1.11.7.01" // побочная ветка | da5g // 000h
+// ===== Выбор транспорта: UDP (по умолчанию) или символьное устройство ===== // 000j
+// Раскомментируйте строку ниже для сборки с raw-устройством /dev/yav:         // 000k
+//#define USE_RAW_DEVICE                                                       // 000l
+#ifdef USE_RAW_DEVICE                                                           // 000m
+    #define RAW_DEV_PATH "/dev/yav"            // Путь к символьному устройству | new // 000n
+#endif                                                                         // 000o
+
+#define BCVM_VERSION "1.11.7.04" // адаптация send_sock и основного цикла | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -154,8 +163,14 @@ static int flight_countdown_mode = 0; // 003u
 static int stop_activated = 0; // 003v
 static uint64_t last_countdown_print = 0; // 003w
 static uint64_t last_idle_print = 0; // 003x
-static int send_sock = -1; // 003y
-static struct sockaddr_in target_remote_addr; // 003z
+#ifdef USE_RAW_DEVICE
+    static int send_sock = -1;         // ФД символьного устройства для отправки (и приёма) | new // 003y
+#else
+    static int send_sock = -1;         // UDP сокет для отправки на ЯЛС | original // 003y
+#endif
+#ifndef USE_RAW_DEVICE
+    static struct sockaddr_in target_remote_addr; // UDP-адрес цели ЯЛС | original // 003z
+#endif
 static uint64_t schedule_packet = 0; // 0040
 static uint64_t timecode_start_packet = 0; // 0041
 static uint64_t program_start_packet = 0; // 0042
@@ -219,8 +234,18 @@ void signal_handler(int sig) { // 005h
         yls_init_request(&stop_req); // 005l
         stop_req.data.yps_mask_BKHO_A = 0xFF; // 005m
         stop_req.data.yps_mask[0] = 0; // 005n
-        sendto(send_sock, &stop_req, sizeof(stop_req), 0, // 005o
-               (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 005p
+        // <DEL> старый sendto удалён — заменён макросом SEND_PACKET | da5g </DEL> // 005o_del
+        // <DEBUG>
+        printf("[DEBUG] signal_handler: отправка стоп-пакета через SEND_PACKET\n"); // 005o_dbg
+        // </DEBUG>
+        #ifdef USE_RAW_DEVICE
+            if (ioctl(send_sock, YAV_IOCTL_WRITE_80, &stop_req) < 0) { // отправить 80 байт через ioctl | new // 005o_raw
+                perror("signal_handler: ioctl WRITE_80 failed"); // лог ошибки | new // 005o_err
+            } // 005o_end
+        #else
+            sendto(send_sock, &stop_req, sizeof(stop_req), 0, // UDP-отправка | original // 005o_udp
+                   (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 005p
+        #endif
         usleep(100000); // 005q
     } // 005r
     if (save_timecodes_enabled && journal_count > 0 && save_timecodes_file) { // 005s
@@ -665,6 +690,19 @@ static uint8_t calc_active_byte7(void) { // 00gw
     return result; // 00h6
 } // 00h7
 
+// Макросы-адаптеры для отправки/приёма: UDP или raw-устройство | new_block // 00h7_adapt
+#ifdef USE_RAW_DEVICE
+    #define SEND_PACKET(fd, buf, len) \  // отправка 80-байтного пакета | new // 00h7_snd
+        ioctl((fd), YAV_IOCTL_WRITE_80, (buf))
+    #define RECV_PACKET_FROM_TARGET(fd, buf, len, from, fromlen) \  // приём 1432 байт от ЯЛС | new // 00h7_rcv
+        ioctl((fd), YAV_IOCTL_READ_1432, (buf))
+#else
+    #define SEND_PACKET(fd, buf, len) \  // UDP-отправка | original // 00h7_snd_udp
+        sendto((fd), (buf), (len), 0, (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr))
+    #define RECV_PACKET_FROM_TARGET(fd, buf, len, from, fromlen) \  // UDP-приём | original // 00h7_rcv_udp
+        recvfrom((fd), (buf), (len), 0, (struct sockaddr*)(from), (fromlen))
+#endif
+
 int main(int argc, char* argv[]) { // 00h8
     int i; // 00h9
 
@@ -862,32 +900,44 @@ int main(int argc, char* argv[]) { // 00h8
         return 1; // 00md
     } // 00me
 
-    send_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00mf
-    if (send_sock < 0) { // 00mg
-        fprintf(stderr, "send socket() failed\n"); // 00mh
-        close(recv_sock); // 00mi
-        return 1; // 00mj
-    } // 00mk
+    #ifdef USE_RAW_DEVICE
+        send_sock = open(RAW_DEV_PATH, O_RDWR); // открыть /dev/yav для ioctl | new // 00mf_raw
+        if (send_sock < 0) { // 00mg
+            perror("open " RAW_DEV_PATH " failed"); // лог ошибки | new // 00mh_raw
+            close(recv_sock); // 00mi
+            return 1; // 00mj
+        } // 00mk
+        // <DEBUG>
+        printf("[DEBUG] raw device %s opened, fd=%d\n", RAW_DEV_PATH, send_sock); // 00mk_dbg
+        // </DEBUG>
+    #else
+        send_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00mf
+        if (send_sock < 0) { // 00mg
+            fprintf(stderr, "send socket() failed\n"); // 00mh
+            close(recv_sock); // 00mi
+            return 1; // 00mj
+        } // 00mk
 
-    setsockopt(send_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf)); // 00ml
+        setsockopt(send_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf)); // 00ml
 
-    struct sockaddr_in target_addr; // 00mm
-    memset(&target_addr, 0, sizeof(target_addr)); // 00mn
-    target_addr.sin_family = AF_INET; // 00mo
-    target_addr.sin_port = htons(LOCAL_TARGET_PORT); // 00mp
-    target_addr.sin_addr.s_addr = INADDR_ANY; // 00mq
+        struct sockaddr_in target_addr; // 00mm
+        memset(&target_addr, 0, sizeof(target_addr)); // 00mn
+        target_addr.sin_family = AF_INET; // 00mo
+        target_addr.sin_port = htons(LOCAL_TARGET_PORT); // 00mp
+        target_addr.sin_addr.s_addr = INADDR_ANY; // 00mq
 
-    if (bind(send_sock, (struct sockaddr*)&target_addr, sizeof(target_addr)) < 0) { // 00mr
-        fprintf(stderr, "bind() failed on port %d\n", LOCAL_TARGET_PORT); // 00ms
-        close(recv_sock); // 00mt
-        close(send_sock); // 00mu
-        return 1; // 00mv
-    } // 00mw
+        if (bind(send_sock, (struct sockaddr*)&target_addr, sizeof(target_addr)) < 0) { // 00mr
+            fprintf(stderr, "bind() failed on port %d\n", LOCAL_TARGET_PORT); // 00ms
+            close(recv_sock); // 00mt
+            close(send_sock); // 00mu
+            return 1; // 00mv
+        } // 00mw
 
-    memset(&target_remote_addr, 0, sizeof(target_remote_addr)); // 00mx
-    target_remote_addr.sin_family = AF_INET; // 00my
-    target_remote_addr.sin_port = htons(REMOTE_TARGET_PORT); // 00mz
-    inet_pton(AF_INET, TARGET_IP, &target_remote_addr.sin_addr); // 00n0
+        memset(&target_remote_addr, 0, sizeof(target_remote_addr)); // 00mx
+        target_remote_addr.sin_family = AF_INET; // 00my
+        target_remote_addr.sin_port = htons(REMOTE_TARGET_PORT); // 00mz
+        inet_pton(AF_INET, TARGET_IP, &target_remote_addr.sin_addr); // 00n0
+    #endif
 
     signal(SIGINT, signal_handler); // 00n1
     signal(SIGTERM, signal_handler); // 00n2
@@ -1172,8 +1222,7 @@ int main(int argc, char* argv[]) { // 00h8
                     // Отправка при нулевой частоте (по триггеру) // 00u1
                     if (freq_interval_us == 0) { // 00u2
                         for (int r = 0; r < send_repeat_count; r++) { // 00u3
-                            sendto(send_sock, &req, sizeof(req), 0, // 00u4
-                                   (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 00u5
+                            SEND_PACKET(send_sock, &req, sizeof(req)); // макрос отправки | new // 00u4
                             sent_to_230++; // 00u6
                             log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&req); // 00u7
                             if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&req); // 00u8
