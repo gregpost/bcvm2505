@@ -21,7 +21,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.10" // удалены реализации функций timecode_engine | da5g // 000h
+#define BCVM_VERSION "1.17.0.11" // замена статических переменных на extern | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -110,8 +110,7 @@ static int pattern_phase = 0; // 003q
 static int pattern_packet_count = 0; // 003r
 static int pattern_phase1_duration = PATTERN_PHASE1_PACKETS_DEFAULT; // 003s
 static int countdown_mode = 0; // 003t
-static int flight_countdown_mode = 0; // 003u
-static int stop_activated = 0; // 003v
+// <DEL> удалено: flight_countdown_mode и stop_activated теперь extern из timecode_engine </DEL>
 static uint64_t last_countdown_print = 0; // 003w
 static uint64_t last_idle_print = 0; // 003x
 static int recv_sock = -1; // 003x0 — сокет приёма от ЯНП (240), файлово-статический для обёрток
@@ -123,19 +122,15 @@ static uint64_t program_start_packet = 0; // 0042
 
 static struct Timecode timecodes[MAX_TIMECODES]; // 0043
 static int timecode_count = 0; // 0044
-static int timecode_active = 0; // 0045
-static int32_t timecode_elapsed_packets = 0; // 0046
-static int current_timecode_index = -1; // 0047
+// <DEL> удалено: timecode_active и current_timecode_index теперь extern </DEL>
+static int32_t timecode_elapsed_packets = 0; // 0046 — остаётся в main
 static const char* timecode_file = NULL; // 0048
 static const char* commands_file = NULL; // 0049
-static int64_t start_delay_packets = -1; // 004a
-static int64_t schedule_delay_packets = 0; // 004b
-static int start_time_h = -1, start_time_m = -1, start_time_s = -1; // 004c
-static int timecode_sending = 0; // 004d
-static int msb_set = 0; // 004e
-static int64_t first_timecode_offset_packets = 0; // 004f
-static uint64_t first_timecode_packet = 0; // 004g
-static uint64_t journal_start_packet = 0; // 004h
+// <DEL> удалено: start_delay_packets, start_time_*, timecode_sending, first_timecode_offset_packets теперь extern </DEL>
+static int64_t schedule_delay_packets = 0; // 004b — остаётся в main
+static int msb_set = 0; // 004e — остаётся в main
+static uint64_t first_timecode_packet = 0; // 004g — остаётся в main
+static uint64_t journal_start_packet = 0; // 004h — остаётся в main
 static uint32_t packet_counter = 0; // 004i
 static uint32_t current_trigger_tact = 0; // 004j
 static uint32_t prev_trigger_tact = 0; // 004k
@@ -147,8 +142,7 @@ static const char* time_offset_file = "time_offset.txt"; // 004o
 static char journal[MAX_JOURNAL_ENTRIES][256]; // 004q
 static int journal_count = 0; // 004r
 static int cmd_sent_counter = 0; // 004s
-static int command_duration_packets = COMMAND_DURATION_MS_DEFAULT / 10; // 004t
-static int debug_mode = 0; // 004u
+// <DEL> удалено: command_duration_packets и debug_mode теперь extern из timecode_engine </DEL>
 static int debug_full = 0; // 004v
 static int save_timecodes_enabled = 0; // 004w
 static const char* save_timecodes_file = NULL; // 004x
