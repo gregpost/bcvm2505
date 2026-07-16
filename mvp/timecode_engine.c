@@ -2,9 +2,7 @@
 // Реализация движка обработки таймкодов и команд
 
 #include "timecode_engine.h"
-#include <string.h>                 // strcmp, strncpy, strlen
 #include <stdio.h>                  // sscanf, printf, fopen, fclose, fgets, snprintf
-#include <stdlib.h>                 // <нет используемых функций, оставлен для совместимости>
 
 // ===== Приватные данные модуля =====
 

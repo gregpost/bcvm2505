@@ -4,8 +4,9 @@
 #ifndef TIMECODE_ENGINE_H
 #define TIMECODE_ENGINE_H
 
-#include <stdint.h>                 // uint8_t, int32_t
+#include <stdint.h>                 // uint8_t, int32_t, int64_t
 #include <stdio.h>                  // ssize_t
+#include <string.h>                 // memcpy, strcmp, strlen
 
 #define MAX_TIMECODES 64
 #define MAX_TIMECODE_NAME 128
