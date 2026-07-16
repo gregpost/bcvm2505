@@ -17,7 +17,8 @@ void udp_transport_close(void);
 int udp_send_to_230(const uint8_t* data, size_t len);
 
 // Неблокирующий приём от ЯЛС (230), возвращает размер или -1
-int udp_recv_from_230(uint8_t* buf, size_t buf_size, struct sockaddr_in* from, socklen_t* from_len);
+int udp_recv_from_230(uint8_t* buf, size_t buf_size,
+                      struct sockaddr_in* from, socklen_t* from_len);
 
 // Неблокирующий приём от ЯНП (240), возвращает размер или -1
 int udp_recv_from_240(uint8_t* buf, size_t buf_size, struct sockaddr_in* from, socklen_t* from_len);
