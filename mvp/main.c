@@ -20,7 +20,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.03" // исправление структуры скобок в блоке ЯЛС | da5g // 000h
+#define BCVM_VERSION "1.17.0.04" // пропуск создания UDP-сокетов при --char-dev | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -901,53 +901,55 @@ int main(int argc, char* argv[]) { // 00h8
         } // 00lw
     } // 00lx
 
-    recv_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00ly (используем файлово-статическую переменную)
-    if (recv_sock < 0) { // 00lz
-        fprintf(stderr, "recv socket() failed\n"); // 00m0
-        return 1; // 00m1
-    } // 00m2
+    if (!use_char_dev) { // UDP-сокеты не нужны в режиме СУ | 00lx0
+        recv_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00ly
+        if (recv_sock < 0) { // 00lz
+            fprintf(stderr, "recv socket() failed\n"); // 00m0
+            return 1; // 00m1
+        } // 00m2
 
-    int rcvbuf = 1024 * 1024; // 00m3
-    setsockopt(recv_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf)); // 00m4
+        int rcvbuf = 1024 * 1024; // 00m3
+        setsockopt(recv_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf)); // 00m4
 
-    struct sockaddr_in trigger_addr; // 00m5
-    memset(&trigger_addr, 0, sizeof(trigger_addr)); // 00m6
-    trigger_addr.sin_family = AF_INET; // 00m7
-    trigger_addr.sin_port = htons(LOCAL_TRIGGER_PORT); // 00m8
-    trigger_addr.sin_addr.s_addr = INADDR_ANY; // 00m9
+        struct sockaddr_in trigger_addr; // 00m5
+        memset(&trigger_addr, 0, sizeof(trigger_addr)); // 00m6
+        trigger_addr.sin_family = AF_INET; // 00m7
+        trigger_addr.sin_port = htons(LOCAL_TRIGGER_PORT); // 00m8
+        trigger_addr.sin_addr.s_addr = INADDR_ANY; // 00m9
 
-    if (bind(recv_sock, (struct sockaddr*)&trigger_addr, sizeof(trigger_addr)) < 0) { // 00ma
-        fprintf(stderr, "bind() failed on port %d\n", LOCAL_TRIGGER_PORT); // 00mb
-        close(recv_sock); // 00mc
-        return 1; // 00md
-    } // 00me
+        if (bind(recv_sock, (struct sockaddr*)&trigger_addr, sizeof(trigger_addr)) < 0) { // 00ma
+            fprintf(stderr, "bind() failed on port %d\n", LOCAL_TRIGGER_PORT); // 00mb
+            close(recv_sock); // 00mc
+            return 1; // 00md
+        } // 00me
 
-    send_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00mf
-    if (send_sock < 0) { // 00mg
-        fprintf(stderr, "send socket() failed\n"); // 00mh
-        close(recv_sock); // 00mi
-        return 1; // 00mj
-    } // 00mk
+        send_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00mf
+        if (send_sock < 0) { // 00mg
+            fprintf(stderr, "send socket() failed\n"); // 00mh
+            close(recv_sock); // 00mi
+            return 1; // 00mj
+        } // 00mk
 
-    setsockopt(send_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf)); // 00ml
+        setsockopt(send_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf)); // 00ml
 
-    struct sockaddr_in target_addr; // 00mm
-    memset(&target_addr, 0, sizeof(target_addr)); // 00mn
-    target_addr.sin_family = AF_INET; // 00mo
-    target_addr.sin_port = htons(LOCAL_TARGET_PORT); // 00mp
-    target_addr.sin_addr.s_addr = INADDR_ANY; // 00mq
+        struct sockaddr_in target_addr; // 00mm
+        memset(&target_addr, 0, sizeof(target_addr)); // 00mn
+        target_addr.sin_family = AF_INET; // 00mo
+        target_addr.sin_port = htons(LOCAL_TARGET_PORT); // 00mp
+        target_addr.sin_addr.s_addr = INADDR_ANY; // 00mq
 
-    if (bind(send_sock, (struct sockaddr*)&target_addr, sizeof(target_addr)) < 0) { // 00mr
-        fprintf(stderr, "bind() failed on port %d\n", LOCAL_TARGET_PORT); // 00ms
-        close(recv_sock); // 00mt
-        close(send_sock); // 00mu
-        return 1; // 00mv
-    } // 00mw
+        if (bind(send_sock, (struct sockaddr*)&target_addr, sizeof(target_addr)) < 0) { // 00mr
+            fprintf(stderr, "bind() failed on port %d\n", LOCAL_TARGET_PORT); // 00ms
+            close(recv_sock); // 00mt
+            close(send_sock); // 00mu
+            return 1; // 00mv
+        } // 00mw
 
-    memset(&target_remote_addr, 0, sizeof(target_remote_addr)); // 00mx
-    target_remote_addr.sin_family = AF_INET; // 00my
-    target_remote_addr.sin_port = htons(REMOTE_TARGET_PORT); // 00mz
-    inet_pton(AF_INET, TARGET_IP, &target_remote_addr.sin_addr); // 00n0
+        memset(&target_remote_addr, 0, sizeof(target_remote_addr)); // 00mx
+        target_remote_addr.sin_family = AF_INET; // 00my
+        target_remote_addr.sin_port = htons(REMOTE_TARGET_PORT); // 00mz
+        inet_pton(AF_INET, TARGET_IP, &target_remote_addr.sin_addr); // 00n0
+    } // 00n0a — конец if (!use_char_dev)
 
     signal(SIGINT, signal_handler); // 00n1
     signal(SIGTERM, signal_handler); // 00n2
@@ -1657,8 +1659,8 @@ int main(int argc, char* argv[]) { // 00h8
             TARGET_IP, sent_to_230, TARGET_IP, received_from_230, // 014q
             sent_to_230 - received_from_230); // 014r
     fclose(log_file); // 014s
-    close(recv_sock); // 014t
-    close(send_sock); // 014u
+    if (recv_sock >= 0) close(recv_sock); // 014t — закрываем только если создавались
+    if (send_sock >= 0) close(send_sock); // 014u
     close(control_sock); // 014v
     if (tftp_sock >= 0) close(tftp_sock); // 014w
     return 0; // 014x
