@@ -19,7 +19,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.14.0.01" // реализация send_to_230/recv_from_230, замена вызовов | da5g // 000h
+#define BCVM_VERSION "1.15.0.01" // исправление блока приёма ЯЛС и poll для СУ | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -1010,7 +1010,7 @@ int main(int argc, char* argv[]) { // 00h8
     struct pollfd fds[4]; // 00p1
     fds[0].fd = recv_sock; // 00p2
     fds[0].events = POLLIN; // 00p3
-    fds[1].fd = send_sock; // 00p4
+    fds[1].fd = use_char_dev ? -1 : send_sock; // в режиме СУ не poll-им send_sock | 00p4
     fds[1].events = POLLIN; // 00p5
     fds[2].fd = control_sock; // 00p6
     fds[2].events = POLLIN; // 00p7
@@ -1248,20 +1248,21 @@ int main(int argc, char* argv[]) { // 00h8
 
         // ---- ОТВЕТ ОТ ЯЛС ---- // 00uq
         int yls_fresh_this_tact = 0; // 00ur
-        { // блок для приёма от ЯЛС через обёртку | 00ur0
-            int recvd = recv_from_230(yls_buffer, sizeof(yls_buffer)); // приём через обёртку | 00ur1
+        // В режиме UDP приём через poll (fds[1].revents), в режиме СУ — каждый такт через ioctl // 00ur0
+        if (use_char_dev || (fds[1].revents & POLLIN)) { // 00ur1
+            int recvd = recv_from_230(yls_buffer, sizeof(yls_buffer)); // приём через обёртку | 00ur2
             if (recvd > 0) { // 00uv
-                if (!use_char_dev) { // проверка IP только для UDP | 00ur2
+                if (!use_char_dev) { // проверка IP только для UDP | 00ur3
                     char from_ip[INET_ADDRSTRLEN]; // 00uw
                     inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip)); // 00ux
-                    if (strcmp(from_ip, TARGET_IP) != 0) recvd = -1; // отбросить если не от 230 | 00ur3
-                } // 00ur4
-                if (recvd > 0) { // если пакет валиден | 00ur5
+                    if (strcmp(from_ip, TARGET_IP) != 0) recvd = -1; // отбросить если не от 230 | 00ur4
+                } // 00ur5
+                if (recvd > 0) { // если пакет валиден | 00ur6
                     received_from_230++; // 00uz
                     int is_kasu_cmd = 0; // 00v0
         #ifdef ROUTE_DIAG // 00v1
-                    // Проверяем, не командный ли это кадр // 00v2
-                    if (recvd >= KASU_CMD_V3_FRAME_LEN) { // 00v3
+                    // Проверяем, не командный ли это кадр (только UDP) // 00v2
+                    if (!use_char_dev && recvd >= KASU_CMD_V3_FRAME_LEN) { // 00v3
                         uint16_t magic = ((uint16_t)yls_buffer[0] << 8) | yls_buffer[1]; // 00v4
                         uint16_t version = ((uint16_t)yls_buffer[2] << 8) | yls_buffer[3]; // 00v5
                         if (magic == KASU_CMD_MAGIC && version == KASU_CMD_VERSION_AUTH) { // 00v6
@@ -1301,7 +1302,8 @@ int main(int argc, char* argv[]) { // 00h8
                     } // 00w4
                 } // 00w5
             } // 00w6
-        } // 00w7
+        } // закрывающая для if (recvd > 0) | 00w6a
+        } // закрывающая для if (use_char_dev || POLLIN) | 00w7
 
         // ---- ПРИЁМ КОМАНД ОТ КАСУ ---- // 00w8
     #ifdef STRAIGHT_DIAG // 00w9
