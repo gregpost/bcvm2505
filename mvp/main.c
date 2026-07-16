@@ -17,8 +17,9 @@
 
 #include "yls_packet.h" // 000f
 #include "kasu_protocol.h" // 000g
+#include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.11.7.01" // побочная ветка | da5g // 000h
+#define BCVM_VERSION "1.12.0.01" // добавлен --char-dev для СУ | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -39,6 +40,7 @@
 #define TFTP_PORT 69 // 000z
 #define TFTP_BUF_SIZE 516 // 0010
 #define TFTP_DATA_SIZE 512 // 0011
+#define CHAR_DEV_PATH "/dev/yav"       // путь к символьному устройству ядра // 0011a
 #define OP_RRQ 1 // 0012
 #define OP_WRQ 2 // 0013
 #define OP_DATA 3 // 0014
@@ -114,6 +116,8 @@ static struct TimecodeCommand timecode_commands[] = { // 001u
 static int timecode_command_count = sizeof(timecode_commands) / sizeof(timecode_commands[0]); // 002t
 
 static volatile sig_atomic_t running = 1; // 002u
+static int use_char_dev = 0;             // флаг: 1 = обмен через /dev/yav, 0 = UDP (по умолчанию) // 002u1
+static int char_dev_fd = -1;             // файловый дескриптор /dev/yav // 002u2
 // ---- НОВЫЕ ПЕРЕМЕННЫЕ ДЛЯ КАСУ ---- // 002v
 static uint8_t ynp_buffer[100]; // 002w
 static uint8_t yls_buffer[8192]; // 002x
@@ -775,6 +779,8 @@ int main(int argc, char* argv[]) { // 00h8
             sscanf(argv[++i], "%d", &val); // 00k3
             if (val < 1) val = 1; // 00k4
             send_repeat_count = val; // 00k5
+        } else if (strcmp(argv[i], "--char-dev") == 0 || strcmp(argv[i], "-cd") == 0) { // 00k5a
+            use_char_dev = 1;                                                          // 00k5b
         } else if ((strcmp(argv[i], "-b") == 0 || strcmp(argv[i], "--byte") == 0) && (i + 1) < argc) { // 00k6
             int val = COMMAND_BYTE_INDEX_DEFAULT; // 00k7
             sscanf(argv[++i], "%d", &val); // 00k8
