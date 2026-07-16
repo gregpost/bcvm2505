@@ -1,0 +1,52 @@
+// file: timecode_engine.h
+// Модуль обработки таймкодов и команд
+
+#ifndef TIMECODE_ENGINE_H
+#define TIMECODE_ENGINE_H
+
+#include <stdint.h>                 // uint8_t, int32_t
+#include <stdio.h>                  // ssize_t
+
+#define MAX_TIMECODES 64
+#define MAX_TIMECODE_NAME 128
+#define MAX_LINE 256
+#define MAX_ACTIVE_TIMECODES 64
+
+// Структура одного таймкода
+struct Timecode {
+    char name[MAX_TIMECODE_NAME];
+    int32_t offset_ms;
+};
+
+// Структура команды таймкода (имя -> byte7)
+struct TimecodeCommand {
+    char name[MAX_TIMECODE_NAME];
+    uint8_t byte7;
+};
+
+// Публичные поля (extern — определены в .c файле)
+extern struct Timecode timecodes[MAX_TIMECODES];
+extern int timecode_count;
+extern int current_timecode_index;
+extern int timecode_active;
+extern int active_timecode_count;
+extern int command_duration_packets;
+extern int debug_mode;
+extern int stop_activated;
+extern int flight_countdown_mode;
+extern int timecode_sending;
+extern int64_t first_timecode_offset_packets;
+extern int64_t start_delay_packets;
+extern int start_time_h, start_time_m, start_time_s;
+extern uint32_t timecode_start_packet;
+
+// Прототипы публичных функций
+uint8_t get_timecode_byte7(const char* name);
+int timecode_commands_has_cmd(const char* name);
+void parse_timecode_data(const char* data, ssize_t len);
+void load_commands_from_file(const char* filename);
+void process_timecodes(int32_t elapsed_packets);
+void update_active_timecodes(void);
+uint8_t calc_active_byte7(void);
+
+#endif // TIMECODE_ENGINE_H
