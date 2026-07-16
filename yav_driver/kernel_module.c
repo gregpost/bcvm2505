@@ -20,7 +20,7 @@
 #include <linux/io.h>         // ioremap, iowrite32, ioread32
 #include <linux/delay.h>      // ndelay, udelay
 
-#define KERNEL_MODULE_VERSION "2.7.0-drop-stale-1432"  // a1bc — сброс устаревших 1432B при новом 100B | 4fd0
+#define KERNEL_MODULE_VERSION "2.8.0-yield-idle"  // a1be — отдача CPU в холостом цикле без потери реакции | 4fd0
 #define DEV_NAME "yav"
 #define DEV_CLASS_NAME "yav_class"
 #define HOST_240_IP 0xF011A8C0
@@ -296,6 +296,11 @@ static int net_thread(void *data)
                 // === ИМПУЛЬС НА A25 ПОСЛЕ ПРИЁМА 1432 БАЙТ ===
                 gpio_pulse(PIN_A25_BIT);
             }
+        }
+
+        // Отдаём CPU если нечего обрабатывать — не блокирует приём пакетов
+        if (atomic_read(&awaiting_1432) == 0) {
+            schedule(); // добровольная отдача процессора, пробуждение по прерыванию сети | a1bf
         }
     }
 
