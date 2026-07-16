@@ -1,7 +1,3 @@
-../yav_driver/kernel_module.c
-../yav2_driver/yav2.c
-../bcvm/timecode_processor/timecode_processor.c
-../bcvm/timecode_tftp_receiver/timecode_tftp_receiver.c
-../bcvm/timecode_udp_receiver/timecode_udp_receiver.c
-../bcvm/yals_reader/yals_reader.c
-../bcvm/Makefile
+../mvp/main.c
+../mvp/timecode_engine.c
+../mvp/timecode_engine.h

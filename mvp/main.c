@@ -21,7 +21,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.15" // исправление типа timecode_start_packet в .c | da5g // 000h
+#define BCVM_VERSION "1.17.0.16" // удаление static timecode_start_packet из main | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -117,7 +117,7 @@ static int recv_sock = -1; // 003x0 — сокет приёма от ЯНП (240
 static int send_sock = -1; // 003y
 static struct sockaddr_in target_remote_addr; // 003z
 static uint64_t schedule_packet = 0; // 0040
-static uint64_t timecode_start_packet = 0; // 0041
+// <DEL> удалено: timecode_start_packet теперь extern из timecode_engine </DEL>
 static uint64_t program_start_packet = 0; // 0042
 
 // <DEL> удалено: timecodes и timecode_count определены в timecode_engine.c </DEL>
