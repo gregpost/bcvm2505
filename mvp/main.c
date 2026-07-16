@@ -20,7 +20,7 @@
 #include "yav_ioctl.h"                    // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432, RCV_BUF_100 | 000h_new
 #include <sys/ioctl.h>                    // ioctl | 000i_new
 
-#define BCVM_VERSION "1.11.8.01" // побочная ветка: +СУ | da5g // 000h
+#define BCVM_VERSION "1.11.9.01" // побочная ветка: +обёртки send/recv для СУ | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -164,6 +164,75 @@ static uint64_t last_countdown_print = 0; // 003w
 static uint64_t last_idle_print = 0; // 003x
 static int send_sock = -1; // 003y
 static struct sockaddr_in target_remote_addr; // 003z
+#ifdef USE_CHAR_DEV // 003z_new_1
+static int char_dev_fd = -1; // 003z_new_2 — файловый дескриптор для /dev/yav
+#endif // 003z_new_3
+
+// ---- ОБЁРТКИ ДЛЯ ОТПРАВКИ/ПРИЁМА ЧЕРЕЗ СУ ИЛИ UDP ---- // 003z_new_4
+#ifdef USE_CHAR_DEV // 003z_new_5
+// Отправка 80-байтного пакета на ЯЛС (230) через символьное устройство // 003z_new_6
+static inline int send_to_230(const YlsRequestPacket* pkt, int repeat_count) { // 003z_new_7
+    int sent = 0; // 003z_new_8
+    for (int r = 0; r < repeat_count; r++) { // 003z_new_9
+        if (ioctl(char_dev_fd, YAV_IOCTL_WRITE_80, pkt) < 0) { // 003z_new_10
+            perror("ioctl WRITE_80 failed"); // 003z_new_11
+            return sent; // 003z_new_12 — возвращаем сколько успели отправить
+        } // 003z_new_13
+        sent++; // 003z_new_14
+    } // 003z_new_15
+    return sent; // 003z_new_16
+} // 003z_new_17
+
+// Чтение 1432-байтного пакета от ЯЛС (230) через символьное устройство // 003z_new_18
+// Возвращает размер принятых данных или 0, если данных нет. // 003z_new_19
+static inline ssize_t recv_from_230(uint8_t* buf, size_t buf_size) { // 003z_new_20
+    if (ioctl(char_dev_fd, YAV_IOCTL_READ_1432, buf) < 0) { // 003z_new_21
+        // <DEBUG> // 003z_new_22
+        // perror("ioctl READ_1432 failed"); // 003z_new_23
+        // </DEBUG> // 003z_new_24
+        return -1; // 003z_new_25
+    } // 003z_new_26
+    return RCV_BUF_1432; // 003z_new_27 — драйвер всегда отдаёт 1432 байт при успехе
+} // 003z_new_28
+
+// Чтение 100-байтного триггера от ЯНП (240) через символьное устройство // 003z_new_29
+// Возвращает размер принятых данных или 0, если данных нет. // 003z_new_30
+static inline ssize_t recv_trigger_100(uint8_t* buf, size_t buf_size) { // 003z_new_31
+    if (ioctl(char_dev_fd, YAV_IOCTL_READ_100, buf) < 0) { // 003z_new_32
+        // <DEBUG> // 003z_new_33
+        // perror("ioctl READ_100 failed"); // 003z_new_34
+        // </DEBUG> // 003z_new_35
+        return -1; // 003z_new_36
+    } // 003z_new_37
+    return RCV_BUF_100; // 003z_new_38 — драйвер всегда отдаёт 100 байт при успехе
+} // 003z_new_39
+
+#else // 003z_new_40
+// ---- UDP-реализация: используем существующие сокеты ---- // 003z_new_41
+static inline int send_to_230(const YlsRequestPacket* pkt, int repeat_count) { // 003z_new_42
+    int sent = 0; // 003z_new_43
+    for (int r = 0; r < repeat_count; r++) { // 003z_new_44
+        ssize_t n = sendto(send_sock, pkt, sizeof(*pkt), 0, // 003z_new_45
+               (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 003z_new_46
+        if (n < 0) return sent; // 003z_new_47
+        sent++; // 003z_new_48
+    } // 003z_new_49
+    return sent; // 003z_new_50
+} // 003z_new_51
+
+// Для UDP приём с send_sock остаётся через poll/recvfrom, поэтому обёртка не нужна, // 003z_new_52
+// но для единообразия объявим заглушку, которая не будет вызываться. // 003z_new_53
+static inline ssize_t recv_from_230(uint8_t* buf, size_t buf_size) { // 003z_new_54
+    (void)buf; (void)buf_size; // 003z_new_55
+    return -1; // 003z_new_56 — в UDP-режиме приём идёт через poll
+} // 003z_new_57
+
+static inline ssize_t recv_trigger_100(uint8_t* buf, size_t buf_size) { // 003z_new_58
+    (void)buf; (void)buf_size; // 003z_new_59
+    return -1; // 003z_new_60 — в UDP-режиме приём идёт через poll
+} // 003z_new_61
+#endif // 003z_new_62
+// ----------------------------------------------------- // 003z_new_63
 static uint64_t schedule_packet = 0; // 0040
 static uint64_t timecode_start_packet = 0; // 0041
 static uint64_t program_start_packet = 0; // 0042
