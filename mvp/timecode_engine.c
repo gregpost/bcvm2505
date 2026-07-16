@@ -65,7 +65,7 @@ int timecode_sending = 0;
 int64_t first_timecode_offset_packets = 0;
 int64_t start_delay_packets = -1;
 int start_time_h = -1, start_time_m = -1, start_time_s = -1;
-uint32_t timecode_start_packet = 0;
+uint64_t timecode_start_packet = 0; // соответствие типу в main и .h
 
 // ===== Реализация публичных функций =====
 
