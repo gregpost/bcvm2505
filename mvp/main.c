@@ -5,7 +5,7 @@
 #include <stdint.h>                 // uint8_t, uint16_t, uint32_t, int32_t, int16_t // 0003
 #include <string.h>                 // memset, strcmp, strncpy, strtok // 0004
 #include <signal.h>                 // signal, sig_atomic_t, SIGINT, SIGTERM // 0005
-// <DEL> удалено: sys/socket.h больше не нужен в main — всё в udp_transport.c </DEL>
+#include <sys/socket.h>             // sendto, struct sockaddr_in (для диагностики и control_sock) // 0006
 #include <unistd.h>                 // close, usleep // 0007
 #include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf // 0008
 #include <poll.h>                   // pollfd, poll, POLLIN // 0009
@@ -23,7 +23,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.23" // геттер udp_get_target_addr для диагностики | da5g // 000h
+#define BCVM_VERSION "1.17.0.24" // фикс закрытия сокетов при ошибке control_sock | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -645,8 +645,7 @@ int main(int argc, char* argv[]) { // 00h8
         control_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00n5
         if (control_sock < 0) { // 00n6
             fprintf(stderr, "control socket() failed\n"); // 00n7
-            close(recv_sock); // 00n8
-            close(send_sock); // 00n9
+            if (use_char_dev) char_dev_transport_close(); else udp_transport_close(); // 00n8
             return 1; // 00na
         } // 00nb
         struct sockaddr_in control_addr; // 00nc
@@ -656,8 +655,7 @@ int main(int argc, char* argv[]) { // 00h8
         control_addr.sin_addr.s_addr = INADDR_ANY; // 00ng
         if (bind(control_sock, (struct sockaddr*)&control_addr, sizeof(control_addr)) < 0) { // 00nh
             fprintf(stderr, "bind() failed on port %d\n", LOCAL_CONTROL_PORT); // 00ni
-            close(recv_sock); // 00nj
-            close(send_sock); // 00nk
+            if (use_char_dev) char_dev_transport_close(); else udp_transport_close(); // 00nj
             close(control_sock); // 00nl
             return 1; // 00nm
         } // 00nn
