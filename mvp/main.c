@@ -19,7 +19,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.12.0.01" // добавлен --char-dev для СУ | da5g // 000h
+#define BCVM_VERSION "1.13.0.01" // методы send_to_230/recv_from_230 с поддержкой СУ | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -214,6 +214,10 @@ static int tftp_sock = -1; // 005d
 static uint32_t sent_to_230 = 0; // 005e
 static uint32_t received_from_230 = 0; // 005f
 static uint64_t last_loss_print = 0; // 005g
+
+// === Методы-обёртки для обмена с ЯЛС (230) === // 005g1
+static int send_to_230(const YlsRequestPacket* req);   // отправка 80-байтного пакета на ЯЛС | 005g2
+static int recv_from_230(uint8_t* buf, size_t buf_size); // приём данных от ЯЛС (1432 байт) | 005g3
 
 
 void signal_handler(int sig) { // 005h
@@ -714,6 +718,7 @@ int main(int argc, char* argv[]) { // 00h8
             printf("  -r, --repeat <N>     Отправлять ответный пакет N раз подряд (по умолчанию 1)\n"); // 00ia
             printf("  -b, --byte <N>       Номер байта для команд (по умолчанию %d)\n", COMMAND_BYTE_INDEX_DEFAULT); // 00ib
             printf("  -t, --time <ЧЧ:ММ:СС> Задать текущее время и сохранить смещение\n"); // 00ic
+            printf("  -cd, --char-dev      Обмен с ЯЛС/ЯНП через символьное устройство /dev/yav\n"); // 00ic1
             fclose(log_file); // 00id
             return 0; // 00ie
         } // 00if
@@ -995,6 +1000,19 @@ int main(int argc, char* argv[]) { // 00h8
                LOCAL_TARGET_PORT, TARGET_IP, REMOTE_TARGET_PORT, // 00pk
                LOCAL_CONTROL_PORT); // 00pl
     } // 00pm
+
+    // ---- Открытие символьного устройства при use_char_dev ---- // 00pn0
+    if (use_char_dev) { // 00pn1
+        char_dev_fd = open(CHAR_DEV_PATH, O_RDWR); // открываем /dev/yav для ioctl-обмена | 00pn2
+        if (char_dev_fd < 0) { // 00pn3
+            fprintf(stderr, "Cannot open %s: %s\n", CHAR_DEV_PATH, strerror(errno)); // 00pn4
+            close(recv_sock); close(send_sock); close(control_sock); // 00pn5
+            if (tftp_sock >= 0) close(tftp_sock); // 00pn6
+            fclose(log_file); // 00pn7
+            return 1; // 00pn8
+        } // 00pn9
+        printf("Символьное устройство %s открыто (fd=%d)\n", CHAR_DEV_PATH, char_dev_fd); // 00pna
+    } // 00pnb
 
     uint32_t trigger_counter = 0; // 00pn
     YlsRequestPacket last_response_pkt; // 00po
@@ -1578,7 +1596,8 @@ int main(int argc, char* argv[]) { // 00h8
         } // 014i
     } // 014j
 
-    // ---- ЗАКРЫТИЕ СОКЕТОВ ---- // 014k
+    // ---- ЗАКРЫТИЕ СОКЕТОВ И СУ ---- // 014k
+    if (char_dev_fd >= 0) close(char_dev_fd); // закрываем /dev/yav если был открыт | 014k0
     if (kasu_cmd_sock >= 0) close(kasu_cmd_sock); // 014l
     printf("Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n", // 014m
            TARGET_IP, sent_to_230, TARGET_IP, received_from_230, // 014n
