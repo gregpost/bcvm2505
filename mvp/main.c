@@ -21,7 +21,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.08" // удалены дублирующиеся макросы | da5g // 000h
+#define BCVM_VERSION "1.17.0.09" // удалена реализация методов timecode_engine | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -69,43 +69,7 @@
 
 // <DEL> удалено: структуры перенесены в timecode_engine.h </DEL>
 
-static struct TimecodeCommand timecode_commands[] = { // 001u
-    {"TIMECODE_1",  0x00}, // 001v
-    {"TIMECODE_2",  0x01}, // 001w
-    {"TIMECODE_3",  0x02}, // 001x
-    {"TIMECODE_4",  0x04}, // 001y
-    {"TIMECODE_5",  0x08}, // 001z
-    {"TIMECODE_6",  0x10}, // 0020
-    {"TIMECODE_7",  0x20}, // 0021
-    {"TIMECODE_8",  0x40}, // 0022
-    {"TIMECODE_9",  0x00}, // 0023
-    {"TIMECODE_10", 0x01}, // 0024
-    {"TIMECODE_11", 0x02}, // 0025
-    {"TIMECODE_12", 0x04}, // 0026
-    {"TIMECODE_13", 0x08}, // 0027
-    {"TIMECODE_14", 0x10}, // 0028
-    {"TIMECODE_15", 0x20}, // 0029
-    {"TIMECODE_16", 0x40}, // 002a
-    {"TIMECODE_17", 0x00}, // 002b
-    {"TIMECODE_18", 0x01}, // 002c
-    {"TIMECODE_19", 0x02}, // 002d
-    {"TIMECODE_20", 0x04}, // 002e
-    {"TIMECODE_21", 0x08}, // 002f
-    {"TIMECODE_22", 0x10}, // 002g
-    {"TIMECODE_23", 0x20}, // 002h
-    {"TIMECODE_24", 0x40}, // 002i
-    {"TIMECODE_25", 0x00}, // 002j
-    {"TIMECODE_26", 0x01}, // 002k
-    {"TIMECODE_27", 0x02}, // 002l
-    {"TIMECODE_28", 0x04}, // 002m
-    {"TIMECODE_29", 0x08}, // 002n
-    {"TIMECODE_30", 0x10}, // 002o
-    {"TIMECODE_31", 0x20}, // 002p
-    {"TIMECODE_32", 0x40}, // 002q
-    {"TIMECODE_33", 0x00} // 002r
-}; // 002s
-
-static int timecode_command_count = sizeof(timecode_commands) / sizeof(timecode_commands[0]); // 002t
+// <DEL> удалено: массив timecode_commands перенесён в timecode_engine.c </DEL>
 
 static volatile sig_atomic_t running = 1; // 002u
 static int use_char_dev = 0;             // флаг: 1 = обмен через /dev/yav, 0 = UDP (по умолчанию) // 002u1
@@ -189,7 +153,7 @@ static int debug_full = 0; // 004v
 static int save_timecodes_enabled = 0; // 004w
 static const char* save_timecodes_file = NULL; // 004x
 static int no_accumulate = 0; // 004y
-#define MAX_ACTIVE_TIMECODES 64 // 004z
+// <DEL> удалено: макрос определён в timecode_engine.h </DEL>
 static struct { // 0050
     const char* name; // 0051
     int32_t lifetime_packets; // 0052
