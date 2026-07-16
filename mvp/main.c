@@ -19,7 +19,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.13.0.01" // методы send_to_230/recv_from_230 с поддержкой СУ | da5g // 000h
+#define BCVM_VERSION "1.14.0.01" // реализация send_to_230/recv_from_230, замена вызовов | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -219,6 +219,36 @@ static uint64_t last_loss_print = 0; // 005g
 static int send_to_230(const YlsRequestPacket* req);   // отправка 80-байтного пакета на ЯЛС | 005g2
 static int recv_from_230(uint8_t* buf, size_t buf_size); // приём данных от ЯЛС (1432 байт) | 005g3
 
+// === Реализация методов-обёрток === // 005g4
+static int send_to_230(const YlsRequestPacket* req) { // отправка 80-байтного пакета | 005g5
+    if (use_char_dev) { // режим символьного устройства | 005g6
+        if (ioctl(char_dev_fd, YAV_IOCTL_WRITE_80, req) < 0) { // отправка через ioctl | 005g7
+            perror("ioctl YAV_IOCTL_WRITE_80 failed"); // 005g8
+            return -1; // 005g9
+        } // 005ga
+        return 0; // успех | 005gb
+    } else { // режим UDP | 005gc
+        ssize_t sent = sendto(send_sock, req, sizeof(*req), 0, // 005gd
+               (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 005ge
+        return (sent == sizeof(*req)) ? 0 : -1; // проверка что отправлено 80 байт | 005gf
+    } // 005gg
+} // 005gh
+
+static int recv_from_230(uint8_t* buf, size_t buf_size) { // приём данных от ЯЛС | 005gi
+    if (use_char_dev) { // режим символьного устройства | 005gj
+        if (ioctl(char_dev_fd, YAV_IOCTL_READ_1432, buf) < 0) { // приём через ioctl | 005gk
+            if (errno != EAGAIN) perror("ioctl YAV_IOCTL_READ_1432 failed"); // 005gl
+            return -1; // 005gm
+        } // 005gn
+        return RCV_BUF_1432; // всегда 1432 байт в режиме СУ | 005go
+    } else { // режим UDP | 005gp
+        struct sockaddr_in from; // 005gq
+        socklen_t from_len = sizeof(from); // 005gr
+        ssize_t recvd = recvfrom(send_sock, buf, buf_size, MSG_DONTWAIT, // неблокирующий приём | 005gs
+                          (struct sockaddr*)&from, &from_len); // 005gt
+        return (recvd > 0) ? (int)recvd : -1; // возвращаем размер или -1 при ошибке | 005gu
+    } // 005gv
+} // 005gw
 
 void signal_handler(int sig) { // 005h
     (void)sig; // 005i
@@ -1196,9 +1226,7 @@ int main(int argc, char* argv[]) { // 00h8
                     // Отправка при нулевой частоте (по триггеру) // 00u1
                     if (freq_interval_us == 0) { // 00u2
                         for (int r = 0; r < send_repeat_count; r++) { // 00u3
-                            sendto(send_sock, &req, sizeof(req), 0, // 00u4
-                                   (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 00u5
-                            sent_to_230++; // 00u6
+                            if (send_to_230(&req) == 0) sent_to_230++; // отправка через обёртку | 00u4u5
                             log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&req); // 00u7
                             if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&req); // 00u8
                         } // 00u9
@@ -1211,9 +1239,7 @@ int main(int argc, char* argv[]) { // 00h8
         // ---- ОТПРАВКА ПО ЧАСТОТЕ (если задана) ---- // 00uf
         if (send_enabled && freq_interval_us > 0 && has_last_pkt) { // 00ug
             for (int r = 0; r < send_repeat_count; r++) { // 00uh
-                sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0, // 00ui
-                       (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 00uj
-                sent_to_230++; // 00uk
+                if (send_to_230(&last_response_pkt) == 0) sent_to_230++; // отправка через обёртку | 00uiuj
                 log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt); // 00ul
                 if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt); // 00um
             } // 00un
@@ -1222,13 +1248,15 @@ int main(int argc, char* argv[]) { // 00h8
 
         // ---- ОТВЕТ ОТ ЯЛС ---- // 00uq
         int yls_fresh_this_tact = 0; // 00ur
-        if (fds[1].revents & POLLIN) { // 00us
-            ssize_t recvd = recvfrom(send_sock, yls_buffer, sizeof(yls_buffer), 0, // 00ut
-                              (struct sockaddr*)&from_addr, &from_len); // 00uu
+        { // блок для приёма от ЯЛС через обёртку | 00ur0
+            int recvd = recv_from_230(yls_buffer, sizeof(yls_buffer)); // приём через обёртку | 00ur1
             if (recvd > 0) { // 00uv
-                char from_ip[INET_ADDRSTRLEN]; // 00uw
-                inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip)); // 00ux
-                if (strcmp(from_ip, TARGET_IP) == 0) { // 00uy
+                if (!use_char_dev) { // проверка IP только для UDP | 00ur2
+                    char from_ip[INET_ADDRSTRLEN]; // 00uw
+                    inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip)); // 00ux
+                    if (strcmp(from_ip, TARGET_IP) != 0) recvd = -1; // отбросить если не от 230 | 00ur3
+                } // 00ur4
+                if (recvd > 0) { // если пакет валиден | 00ur5
                     received_from_230++; // 00uz
                     int is_kasu_cmd = 0; // 00v0
         #ifdef ROUTE_DIAG // 00v1
