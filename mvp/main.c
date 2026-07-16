@@ -20,7 +20,7 @@
 #include "yav_ioctl.h"                    // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432, RCV_BUF_100 | 000h_new
 #include <sys/ioctl.h>                    // ioctl | 000i_new
 
-#define BCVM_VERSION "1.11.9.01" // побочная ветка: +обёртки send/recv для СУ | da5g // 000h
+#define BCVM_VERSION "1.11.10.01" // побочная ветка: +открытие СУ и замена sendto на обёртки | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -918,6 +918,18 @@ int main(int argc, char* argv[]) { // 00h8
         } // 00lw
     } // 00lx
 
+#ifdef USE_CHAR_DEV // 00ly_new_1
+    // Открываем символьное устройство /dev/yav для обмена с ЯНП и ЯЛС // 00ly_new_2
+    char_dev_fd = open(CHAR_DEV_PATH, O_RDWR); // 00ly_new_3
+    if (char_dev_fd < 0) { // 00ly_new_4
+        perror("open " CHAR_DEV_PATH " failed"); // 00ly_new_5
+        return 1; // 00ly_new_6
+    } // 00ly_new_7
+    printf("Открыто символьное устройство %s (fd=%d)\n", CHAR_DEV_PATH, char_dev_fd); // 00ly_new_8
+    // Сокеты recv_sock и send_sock в режиме СУ не используются // 00ly_new_9
+    int recv_sock = -1; // 00ly_new_10 — заглушка, чтобы не ломать остальной код
+    int rcvbuf = 0; // 00ly_new_11
+#else // 00ly_new_12
     int recv_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00ly
     if (recv_sock < 0) { // 00lz
         fprintf(stderr, "recv socket() failed\n"); // 00m0
@@ -938,7 +950,9 @@ int main(int argc, char* argv[]) { // 00h8
         close(recv_sock); // 00mc
         return 1; // 00md
     } // 00me
+#endif // 00ly_new_13
 
+#ifndef USE_CHAR_DEV // 00mf_new_1
     send_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00mf
     if (send_sock < 0) { // 00mg
         fprintf(stderr, "send socket() failed\n"); // 00mh
@@ -965,6 +979,7 @@ int main(int argc, char* argv[]) { // 00h8
     target_remote_addr.sin_family = AF_INET; // 00my
     target_remote_addr.sin_port = htons(REMOTE_TARGET_PORT); // 00mz
     inet_pton(AF_INET, TARGET_IP, &target_remote_addr.sin_addr); // 00n0
+#endif // 00mf_new_2
 
     signal(SIGINT, signal_handler); // 00n1
     signal(SIGTERM, signal_handler); // 00n2
@@ -1042,6 +1057,7 @@ int main(int argc, char* argv[]) { // 00h8
     struct sockaddr_in from_addr; // 00oy
     socklen_t from_len = sizeof(from_addr); // 00oz
 
+#ifndef USE_CHAR_DEV // 00p0_new_1
     int nfds = 3 + (tftp_sock >= 0 ? 1 : 0); // 00p0
     struct pollfd fds[4]; // 00p1
     fds[0].fd = recv_sock; // 00p2
@@ -1055,6 +1071,17 @@ int main(int argc, char* argv[]) { // 00h8
         fds[tftp_idx].fd = tftp_sock; // 00pa
         fds[tftp_idx].events = POLLIN; // 00pb
     } // 00pc
+#else // 00p0_new_2
+    // В режиме СУ poll не используется для ЯНП/ЯЛС — только control_sock и tftp // 00p0_new_3
+    int nfds = 1 + (tftp_sock >= 0 ? 1 : 0); // 00p0_new_4
+    struct pollfd fds[2]; // 00p0_new_5
+    fds[0].fd = control_sock; // 00p0_new_6
+    fds[0].events = POLLIN; // 00p0_new_7
+    if (tftp_sock >= 0) { // 00p0_new_8
+        fds[1].fd = tftp_sock; // 00p0_new_9
+        fds[1].events = POLLIN; // 00p0_new_10
+    } // 00p0_new_11
+#endif // 00p0_new_12
 
     fprintf(log_file, "Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n", // 00pd
             TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT, // 00pe
