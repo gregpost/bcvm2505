@@ -980,6 +980,16 @@ int main(int argc, char* argv[]) { // 00h8
     struct sockaddr_in from_addr; // 00oy
     socklen_t from_len = sizeof(from_addr); // 00oz
 
+#ifdef USE_CHAR_DEV // 00p00
+    int nfds = 2 + (tftp_sock >= 0 ? 1 : 0); // только control_sock и tftp_sock | da5g // 00p01
+    struct pollfd fds[3]; // 00p02
+    fds[0].fd = control_sock; // 00p03
+    fds[0].events = POLLIN; // 00p04
+    if (tftp_sock >= 0) { // 00p05
+        fds[1].fd = tftp_sock; // 00p06
+        fds[1].events = POLLIN; // 00p07
+    } // 00p08
+#else // 00p09
     int nfds = 3 + (tftp_sock >= 0 ? 1 : 0); // 00p0
     struct pollfd fds[4]; // 00p1
     fds[0].fd = recv_sock; // 00p2
@@ -993,6 +1003,7 @@ int main(int argc, char* argv[]) { // 00h8
         fds[tftp_idx].fd = tftp_sock; // 00pa
         fds[tftp_idx].events = POLLIN; // 00pb
     } // 00pc
+#endif // 00pca
 
     fprintf(log_file, "Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n", // 00pd
             TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT, // 00pe
@@ -1050,6 +1061,11 @@ int main(int argc, char* argv[]) { // 00h8
 
 
         // ---- ОБРАБОТКА ТРИГГЕРА (ЯНП) ---- // 00qo
+#ifdef USE_CHAR_DEV // 00qo0
+        // приём 100 байт от ЯНП через ioctl YAV_IOCTL_READ_100 | da5g // 00qo1
+        if (ioctl(char_dev_fd, YAV_IOCTL_READ_100, buffer) == 0) { // 00qo2
+            ssize_t recvd = 100; // пакет ЯНП всегда 100 байт | da5g // 00qo3
+#else // 00qo4
         if (fds[0].revents & POLLIN) { // 00qp
             ssize_t recvd = recvfrom(recv_sock, buffer, sizeof(buffer), 0, // 00qq
                                       (struct sockaddr*)&from_addr, &from_len); // 00qr
@@ -1058,6 +1074,7 @@ int main(int argc, char* argv[]) { // 00h8
             char from_ip[INET_ADDRSTRLEN]; // 00qt
             inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip)); // 00qu
             if (strcmp(from_ip, TRIGGER_IP) != 0) continue; // 00qv
+#endif // 00qva
 
             if (recvd >= 100) { // 00qw
                 trigger_skip_counter++; // 00qx
@@ -1187,8 +1204,12 @@ int main(int argc, char* argv[]) { // 00h8
                     // Отправка при нулевой частоте (по триггеру) // 00u1
                     if (freq_interval_us == 0) { // 00u2
                         for (int r = 0; r < send_repeat_count; r++) { // 00u3
+#ifdef USE_CHAR_DEV // 00u30
+                            ioctl(char_dev_fd, YAV_IOCTL_WRITE_80, &req); // запись 80 байт в /dev/yav | da5g // 00u31
+#else // 00u32
                             sendto(send_sock, &req, sizeof(req), 0, // 00u4
                                    (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 00u5
+#endif // 00u5a
                             sent_to_230++; // 00u6
                             log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&req); // 00u7
                             if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&req); // 00u8
@@ -1202,8 +1223,12 @@ int main(int argc, char* argv[]) { // 00h8
         // ---- ОТПРАВКА ПО ЧАСТОТЕ (если задана) ---- // 00uf
         if (send_enabled && freq_interval_us > 0 && has_last_pkt) { // 00ug
             for (int r = 0; r < send_repeat_count; r++) { // 00uh
+#ifdef USE_CHAR_DEV // 00uh0
+                ioctl(char_dev_fd, YAV_IOCTL_WRITE_80, &last_response_pkt); // запись 80 байт в /dev/yav | da5g // 00uh1
+#else // 00uh2
                 sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0, // 00ui
                        (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 00uj
+#endif // 00uja
                 sent_to_230++; // 00uk
                 log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt); // 00ul
                 if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt); // 00um
@@ -1213,13 +1238,21 @@ int main(int argc, char* argv[]) { // 00h8
 
         // ---- ОТВЕТ ОТ ЯЛС ---- // 00uq
         int yls_fresh_this_tact = 0; // 00ur
+#ifdef USE_CHAR_DEV // 00ur0
+        // приём 1432 байт от ЯЛС через ioctl YAV_IOCTL_READ_1432 (неблокирующий) | da5g // 00ur1
+        if (ioctl(char_dev_fd, YAV_IOCTL_READ_1432, yls_buffer) == 0) { // 00ur2
+            ssize_t recvd = RCV_BUF_1432; // размер пакета ЯЛС | da5g // 00ur3
+#else // 00ur4
         if (fds[1].revents & POLLIN) { // 00us
             ssize_t recvd = recvfrom(send_sock, yls_buffer, sizeof(yls_buffer), 0, // 00ut
                               (struct sockaddr*)&from_addr, &from_len); // 00uu
+#endif // 00uua
             if (recvd > 0) { // 00uv
+#ifndef USE_CHAR_DEV // 00uv0
                 char from_ip[INET_ADDRSTRLEN]; // 00uw
                 inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip)); // 00ux
-                if (strcmp(from_ip, TARGET_IP) == 0) { // 00uy
+                if (strcmp(from_ip, TARGET_IP) != 0) continue; // 00uy
+#endif // 00uya
                     received_from_230++; // 00uz
                     int is_kasu_cmd = 0; // 00v0
         #ifdef ROUTE_DIAG // 00v1
