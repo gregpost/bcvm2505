@@ -5,9 +5,9 @@ MODULE_PATH="/home/yav/yav_${VER}.ko"
 # По умолчанию логирование выключено
 DEBUG_LOG=0
 
-# Парсинг аргументов: --debug-log включает DEBUG_LOG=1
+# Парсинг аргументов: -d включает DEBUG_LOG=1
 for arg in "$@"; do
-    if [ "$arg" = "--debug-log" ]; then
+    if [ "$arg" = "-d" ]; then
         DEBUG_LOG=1
     fi
 done
