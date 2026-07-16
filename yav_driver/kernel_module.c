@@ -20,7 +20,7 @@
 #include <linux/io.h>         // ioremap, iowrite32, ioread32
 #include <linux/delay.h>      // ndelay, udelay
 
-#define KERNEL_MODULE_VERSION "2.5.0-gpio"  // a1b2 — версия с GPIO-импульсами
+#define KERNEL_MODULE_VERSION "2.5.3-full-silent"  // a1b5 — все pr_info под YAV_DEBUG_LOG | 4fd0
 #define DEV_NAME "yav"
 #define DEV_CLASS_NAME "yav_class"
 #define HOST_240_IP 0xF011A8C0
@@ -80,7 +80,9 @@ static int gpio_init_hw(void)
         pr_err("yav: ioremap GPIO failed\n");
         return -ENOMEM;
     }
-    pr_info("yav: GPIO mapped at 0x%08X\n", GPIO_BASE_ADDR);
+#ifdef YAV_DEBUG_LOG  // лог инициализации GPIO только при отладке | 4fd1
+    pr_info("yav: GPIO mapped at 0x%08X\n", GPIO_BASE_ADDR);  // отладочный вывод маппинга | 4fd2
+#endif
     return 0;
 }
 
@@ -109,7 +111,9 @@ static void gpio_setup_pins(void)
     iowrite32(ctl, gpio_base + GPIO_SWPORTA_CTL);
     iowrite32(ddr, gpio_base + GPIO_SWPORTA_DDR);
 
-    pr_info("yav: GPIO A%d, A%d configured as output\n", PIN_A23_BIT, PIN_A25_BIT);
+#ifdef YAV_DEBUG_LOG  // лог настройки пинов только при отладке | 4fd3
+    pr_info("yav: GPIO A%d, A%d configured as output\n", PIN_A23_BIT, PIN_A25_BIT);  // отладочный вывод | 4fd4
+#endif
 }
 
 // Импульс на пине (HIGH -> задержка -> LOW)
@@ -139,32 +143,44 @@ static long yav_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 {
     switch (cmd) {
     case YAV_IOCTL_READ_100:
-        pr_info("yav: ioctl READ_100 called\n");
+#ifdef YAV_DEBUG_LOG  // логирование ioctl только при активированном макросе | 3ec1
+        pr_info("yav: ioctl READ_100 called\n");  // отладочный вызов ioctl | 3ec2
+#endif
         if (copy_to_user((void __user *)arg, yanp_to_yav_buf, RCV_BUF_100)) {
-            pr_err("yav: ioctl READ_100 copy_to_user failed\n");
+            pr_err("yav: ioctl READ_100 copy_to_user failed\n");  // ошибки всегда видны | 3ec3
             return -EFAULT;
         }
         atomic_set(&pkt_100_id, -1);
-        pr_info("yav: ioctl READ_100 done, [0]=%02x\n", yanp_to_yav_buf[0]);
+#ifdef YAV_DEBUG_LOG  // логирование результата при активном макросе | 3ec4
+        pr_info("yav: ioctl READ_100 done, [0]=%02x\n", yanp_to_yav_buf[0]);  // отладочный вывод | 3ec5
+#endif
         break;
     case YAV_IOCTL_WRITE_80:
-        pr_info("yav: ioctl WRITE_80 called\n");
+#ifdef YAV_DEBUG_LOG  // логирование ioctl только при активированном макросе | 3ec6
+        pr_info("yav: ioctl WRITE_80 called\n");  // отладочный вызов ioctl | 3ec7
+#endif
         if (copy_from_user(yav_to_yals_buf, (void __user *)arg, SND_BUF_80)) {
-            pr_err("yav: ioctl WRITE_80 copy_from_user failed\n");
+            pr_err("yav: ioctl WRITE_80 copy_from_user failed\n");  // ошибки всегда видны | 3ec8
             return -EFAULT;
         }
         atomic_set(&yav_to_yals_ready_atomic, 1);
         wake_up_interruptible(&yav_to_yals_wq);
-        pr_info("yav: ioctl WRITE_80 done, [0]=%02x\n", yav_to_yals_buf[0]);
+#ifdef YAV_DEBUG_LOG  // логирование результата при активном макросе | 3ec9
+        pr_info("yav: ioctl WRITE_80 done, [0]=%02x\n", yav_to_yals_buf[0]);  // отладочный вывод | 3eca
+#endif
         break;
     case YAV_IOCTL_READ_1432:
-        pr_info("yav: ioctl READ_1432 called\n");
+#ifdef YAV_DEBUG_LOG  // логирование ioctl только при активированном макросе | 3ecb
+        pr_info("yav: ioctl READ_1432 called\n");  // отладочный вызов ioctl | 3ecc
+#endif
         if (copy_to_user((void __user *)arg, yals_to_yav_buf, RCV_BUF_1432)) {
-            pr_err("yav: ioctl READ_1432 copy_to_user failed\n");
+            pr_err("yav: ioctl READ_1432 copy_to_user failed\n");  // ошибки всегда видны | 3ecd
             return -EFAULT;
         }
         atomic_set(&yals_to_yav_ready_atomic, 0);
-        pr_info("yav: ioctl READ_1432 done, [0]=%02x\n", yals_to_yav_buf[0]);
+#ifdef YAV_DEBUG_LOG  // логирование результата при активном макросе | 3ece
+        pr_info("yav: ioctl READ_1432 done, [0]=%02x\n", yals_to_yav_buf[0]);  // отладочный вывод | 3ecf
+#endif
         break;
     default:
         pr_err("yav: ioctl unknown cmd=%u\n", cmd);
@@ -221,11 +237,13 @@ static int net_thread(void *data)
             int id = yanp_to_yav_buf[0] | (yanp_to_yav_buf[1] << 8) |
                      (yanp_to_yav_buf[2] << 16) | (yanp_to_yav_buf[3] << 24);
             pkt_100_count++;
+#ifdef YAV_DEBUG_LOG  // условная компиляция: логирование включается только при -DYAV_DEBUG_LOG
             if (pkt_100_count >= 500) {
                 pr_info("yav: rcvd 100B from 240, id=%d, [0]=%02x [1]=%02x [2]=%02x [3]=%02x\n",
                     id, yanp_to_yav_buf[0], yanp_to_yav_buf[1], yanp_to_yav_buf[2], yanp_to_yav_buf[3]);
                 pkt_100_count = 0;
             }
+#endif
             atomic_set(&pkt_100_id, id);
             wake_up_interruptible(&yanp_to_yav_wq);
 
@@ -244,11 +262,13 @@ static int net_thread(void *data)
             // === ИМПУЛЬС НА A23 ПОСЛЕ ОТПРАВКИ 80 БАЙТ ===
             gpio_pulse(PIN_A23_BIT);
 
+#ifdef YAV_DEBUG_LOG  // логирование отправки 80Б только при включённом флаге
             if (time_after(jiffies, last_log_80 + 5 * HZ)) {
                 pr_info("yav: sent 80B to 230, [0]=%02x [1]=%02x [2]=%02x [3]=%02x\n",
                     yav_to_yals_buf[0], yav_to_yals_buf[1], yav_to_yals_buf[2], yav_to_yals_buf[3]);
                 last_log_80 = jiffies;
             }
+#endif
             atomic_inc(&awaiting_1432);
         }
 
@@ -259,11 +279,13 @@ static int net_thread(void *data)
             iov.iov_len = RCV_BUF_1432;
             ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_1432, MSG_DONTWAIT);
             if (ret >= RCV_BUF_1432) {
+#ifdef YAV_DEBUG_LOG  // логирование приёма 1432Б только при включённом флаге
                 if (time_after(jiffies, last_log_1432 + 5 * HZ)) {
                     pr_info("yav: rcvd full 1432B from 230, [0]=%02x [1]=%02x [2]=%02x [3]=%02x\n",
                         yals_to_yav_buf[0], yals_to_yav_buf[1], yals_to_yav_buf[2], yals_to_yav_buf[3]);
                     last_log_1432 = jiffies;
                 }
+#endif
                 atomic_set(&yals_to_yav_ready_atomic, 1);
                 wake_up_interruptible(&yals_to_yav_wq);
                 atomic_dec(&awaiting_1432);
@@ -286,39 +308,45 @@ static int __init yav_init(void)
 {
     int ret;
 
-    pr_info("yav v%s\n", KERNEL_MODULE_VERSION);
+#ifdef YAV_DEBUG_LOG  // версия модуля выводится только при отладке | 4fd5
+    pr_info("yav v%s\n", KERNEL_MODULE_VERSION);  // отладочный вывод версии | 4fd6
+#endif
 
     // Инициализация GPIO
     ret = gpio_init_hw();
     if (ret < 0) {
-        pr_err("yav: GPIO init failed\n");
+        pr_err("yav: GPIO init failed\n");  // критическая ошибка всегда выводится | 4fd7
         return ret;
     }
     gpio_setup_pins();
 
     // Выделение devt
     if (alloc_chrdev_region(&yav_devt, 0, 1, DEV_NAME) < 0) {
-        pr_err("alloc_chrdev_region failed\n");
+        pr_err("alloc_chrdev_region failed\n");  // критическая ошибка всегда выводится | 4fd8
         gpio_exit_hw();
         return -ENOMEM;
     }
-    pr_info("yav: chrdev region allocated, major=%d\n", MAJOR(yav_devt));
+#ifdef YAV_DEBUG_LOG  // лог выделения региона только при отладке | 4fd9
+    pr_info("yav: chrdev region allocated, major=%d\n", MAJOR(yav_devt));  // отладочный вывод major | 4fda
+#endif
 
     // Инициализация cdev
     cdev_init(&yav_cdev, &yav_fops);
     yav_cdev.owner = THIS_MODULE;
     if (cdev_add(&yav_cdev, yav_devt, 1) < 0) {
-        pr_err("cdev_add failed\n");
+        pr_err("cdev_add failed\n");  // критическая ошибка всегда выводится | 4fdb
         unregister_chrdev_region(yav_devt, 1);
         gpio_exit_hw();
         return -ENOMEM;
     }
-    pr_info("yav: cdev added\n");
+#ifdef YAV_DEBUG_LOG  // лог добавления cdev только при отладке | 4fdc
+    pr_info("yav: cdev added\n");  // отладочный вывод | 4fdd
+#endif
 
     // Создание класса
     yav_class = class_create(THIS_MODULE, DEV_CLASS_NAME);
     if (IS_ERR(yav_class)) {
-        pr_err("class_create failed\n");
+        pr_err("class_create failed\n");  // критическая ошибка всегда выводится | 4fde
         cdev_del(&yav_cdev);
         unregister_chrdev_region(yav_devt, 1);
         gpio_exit_hw();
@@ -328,14 +356,16 @@ static int __init yav_init(void)
     // Создание устройства
     yav_device = device_create(yav_class, NULL, yav_devt, NULL, DEV_NAME);
     if (IS_ERR(yav_device)) {
-        pr_err("device_create failed\n");
+        pr_err("device_create failed\n");  // критическая ошибка всегда выводится | 4fdf
         class_destroy(yav_class);
         cdev_del(&yav_cdev);
         unregister_chrdev_region(yav_devt, 1);
         gpio_exit_hw();
         return PTR_ERR(yav_device);
     }
-    pr_info("yav: device /dev/%s created\n", DEV_NAME);
+#ifdef YAV_DEBUG_LOG  // лог создания устройства только при отладке | 4fe0
+    pr_info("yav: device /dev/%s created\n", DEV_NAME);  // отладочный вывод имени устройства | 4fe1
+#endif
 
     kthread = kthread_run(net_thread, NULL, "yav_thread");
     return 0;
@@ -352,7 +382,9 @@ static void __exit yav_exit(void)
 
     gpio_exit_hw();
 
-    pr_info("yav unloaded\n");
+#ifdef YAV_DEBUG_LOG  // лог выгрузки модуля только при отладке | 4fe2
+    pr_info("yav unloaded\n");  // отладочный вывод | 4fe3
+#endif
 }
 
 module_init(yav_init);
