@@ -19,7 +19,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.15.0.01" // исправление блока приёма ЯЛС и poll для СУ | da5g // 000h
+#define BCVM_VERSION "1.16.0.01" // неблокирующий O_NONBLOCK для СУ + recv_from_240 | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -218,6 +218,7 @@ static uint64_t last_loss_print = 0; // 005g
 // === Методы-обёртки для обмена с ЯЛС (230) === // 005g1
 static int send_to_230(const YlsRequestPacket* req);   // отправка 80-байтного пакета на ЯЛС | 005g2
 static int recv_from_230(uint8_t* buf, size_t buf_size); // приём данных от ЯЛС (1432 байт) | 005g3
+static int recv_from_240(uint8_t* buf, size_t buf_size); // приём данных от ЯНП (100 байт) | 005g3a
 
 // === Реализация методов-обёрток === // 005g4
 static int send_to_230(const YlsRequestPacket* req) { // отправка 80-байтного пакета | 005g5
@@ -250,6 +251,23 @@ static int recv_from_230(uint8_t* buf, size_t buf_size) { // приём данн
     } // 005gv
 } // 005gw
 
+static int recv_from_240(uint8_t* buf, size_t buf_size) { // неблокирующий приём от ЯНП | 005gx
+    if (use_char_dev) { // режим СУ — ioctl с O_NONBLOCK | 005gy
+        if (ioctl(char_dev_fd, YAV_IOCTL_READ_100, buf) < 0) { // 005gz
+            if (errno == EAGAIN) return -1; // нет данных — не ошибка | 005h0
+            perror("ioctl YAV_IOCTL_READ_100 failed"); // 005h1
+            return -1; // 005h2
+        } // 005h3
+        return RCV_BUF_100; // всегда 100 байт | 005h4
+    } else { // режим UDP | 005h5
+        struct sockaddr_in from; // 005h6
+        socklen_t from_len = sizeof(from); // 005h7
+        ssize_t recvd = recvfrom(recv_sock, buf, buf_size, MSG_DONTWAIT, // 005h8
+                          (struct sockaddr*)&from, &from_len); // 005h9
+        return (recvd > 0) ? (int)recvd : -1; // 005ha
+    } // 005hb
+} // 005hc
+
 void signal_handler(int sig) { // 005h
     (void)sig; // 005i
     if (send_sock >= 0) { // 005j
@@ -257,8 +275,7 @@ void signal_handler(int sig) { // 005h
         yls_init_request(&stop_req); // 005l
         stop_req.data.yps_mask_BKHO_A = 0xFF; // 005m
         stop_req.data.yps_mask[0] = 0; // 005n
-        sendto(send_sock, &stop_req, sizeof(stop_req), 0, // 005o
-               (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 005p
+        send_to_230(&stop_req); // отправка стоп-пакета через обёртку | 005op
         usleep(100000); // 005q
     } // 005r
     if (save_timecodes_enabled && journal_count > 0 && save_timecodes_file) { // 005s
@@ -1033,7 +1050,7 @@ int main(int argc, char* argv[]) { // 00h8
 
     // ---- Открытие символьного устройства при use_char_dev ---- // 00pn0
     if (use_char_dev) { // 00pn1
-        char_dev_fd = open(CHAR_DEV_PATH, O_RDWR); // открываем /dev/yav для ioctl-обмена | 00pn2
+        char_dev_fd = open(CHAR_DEV_PATH, O_RDWR | O_NONBLOCK); // неблокирующее открытие СУ | 00pn2
         if (char_dev_fd < 0) { // 00pn3
             fprintf(stderr, "Cannot open %s: %s\n", CHAR_DEV_PATH, strerror(errno)); // 00pn4
             close(recv_sock); close(send_sock); close(control_sock); // 00pn5
