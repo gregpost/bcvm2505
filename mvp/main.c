@@ -224,6 +224,16 @@ static uint64_t last_loss_print = 0; // 005g
 
 void signal_handler(int sig) { // 005h
     (void)sig; // 005i
+#ifdef USE_CHAR_DEV // 005i0
+    if (char_dev_fd >= 0) { // отправка стоп-пакета через ioctl | da5g // 005i1
+        YlsRequestPacket stop_req; // 005k
+        yls_init_request(&stop_req); // 005l
+        stop_req.data.yps_mask_BKHO_A = 0xFF; // 005m
+        stop_req.data.yps_mask[0] = 0; // 005n
+        ioctl(char_dev_fd, YAV_IOCTL_WRITE_80, &stop_req); // запись 80 байт в /dev/yav | da5g // 005o0
+        usleep(100000); // 005q
+    } // 005r0
+#else // 005r1
     if (send_sock >= 0) { // 005j
         YlsRequestPacket stop_req; // 005k
         yls_init_request(&stop_req); // 005l
@@ -233,6 +243,7 @@ void signal_handler(int sig) { // 005h
                (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 005p
         usleep(100000); // 005q
     } // 005r
+#endif // 005r2
     if (save_timecodes_enabled && journal_count > 0 && save_timecodes_file) { // 005s
         FILE* jf = fopen(save_timecodes_file, "w"); // 005t
         if (jf) { // 005u
@@ -912,8 +923,12 @@ int main(int argc, char* argv[]) { // 00h8
         control_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00n5
         if (control_sock < 0) { // 00n6
             fprintf(stderr, "control socket() failed\n"); // 00n7
+#ifdef USE_CHAR_DEV // 00n80
+            close(char_dev_fd); // закрыть /dev/yav при ошибке | da5g // 00n81
+#else // 00n82
             close(recv_sock); // 00n8
             close(send_sock); // 00n9
+#endif // 00n9a
             return 1; // 00na
         } // 00nb
         struct sockaddr_in control_addr; // 00nc
@@ -923,8 +938,12 @@ int main(int argc, char* argv[]) { // 00h8
         control_addr.sin_addr.s_addr = INADDR_ANY; // 00ng
         if (bind(control_sock, (struct sockaddr*)&control_addr, sizeof(control_addr)) < 0) { // 00nh
             fprintf(stderr, "bind() failed on port %d\n", LOCAL_CONTROL_PORT); // 00ni
+#ifdef USE_CHAR_DEV // 00ni0
+            close(char_dev_fd); // закрыть /dev/yav при ошибке bind control | da5g // 00ni1
+#else // 00ni2
             close(recv_sock); // 00nj
             close(send_sock); // 00nk
+#endif // 00nka
             close(control_sock); // 00nl
             return 1; // 00nm
         } // 00nn
@@ -1358,6 +1377,11 @@ int main(int argc, char* argv[]) { // 00h8
                 last_response_pkt.data.command // команда, посланная на ЯЛС в этом такте (last_response_pkt пишется каждый такт до этой точки) | da5g // 00xr
             ); // 00xs
             if (ret == 0) { // 00xt
+#ifdef USE_CHAR_DEV // 00xt0
+                // В режиме char_dev диагностику шлём через ioctl WRITE_80 | da5g // 00xt1
+                // кадр КАСУ упакован в diag_buf, его размер diag_len | da5g // 00xt2
+                ioctl(char_dev_fd, YAV_IOCTL_WRITE_80, diag_buf); // отправка диагностики через /dev/yav | da5g // 00xt3
+#else // 00xt4
                 #ifdef STRAIGHT_DIAG // 00xu
                     sendto(send_sock, diag_buf, diag_len, 0, // 00xv
                     (struct sockaddr*)&kasu_diag_addr, sizeof(kasu_diag_addr)); // 00xw
@@ -1365,6 +1389,7 @@ int main(int argc, char* argv[]) { // 00h8
                     sendto(send_sock, diag_buf, diag_len, 0, // 00xy
                     (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 00xz
                 #endif // 00y0
+#endif // 00y0a
             } // 00y1
         } // 00y2
 
@@ -1378,8 +1403,13 @@ int main(int argc, char* argv[]) { // 00h8
         } // 00ya
 
         // ---- СТАРЫЙ КОД ДЛЯ CONTROL И TFTP ---- // 00yb
-        // Обработка fds[2] – control_sock // 00yc
-        if (fds[2].revents & POLLIN) { // 00yd
+        // Обработка fds[control_idx] – control_sock // 00yc
+#ifdef USE_CHAR_DEV // 00yc0
+        int control_idx = 0; // индекс control_sock в fds[] для char_dev режима | da5g // 00yc1
+#else // 00yc2
+        int control_idx = 2; // индекс control_sock в fds[] для UDP режима | da5g // 00yc3
+#endif // 00yc4
+        if (fds[control_idx].revents & POLLIN) { // 00yd
             ssize_t recvd = recvfrom(control_sock, buffer, sizeof(buffer), 0, // 00ye
                                       (struct sockaddr*)&from_addr, &from_len); // 00yf
             if (recvd <= 0) continue; // 00yg
@@ -1445,7 +1475,12 @@ int main(int argc, char* argv[]) { // 00h8
         } // 0103
 
         // Обработка tftp_sock // 0104
-        if (tftp_sock >= 0 && fds[3].revents & POLLIN) { // 0105
+#ifdef USE_CHAR_DEV // 01040
+        int tftp_idx = 1; // индекс tftp_sock в fds[] для char_dev режима | da5g // 01041
+#else // 01042
+        int tftp_idx = 3; // индекс tftp_sock в fds[] для UDP режима | da5g // 01043
+#endif // 01044
+        if (tftp_sock >= 0 && fds[tftp_idx].revents & POLLIN) { // 0105
             static unsigned char tftp_buf[TFTP_BUF_SIZE]; // 0106
             static struct sockaddr_in tftp_client; // 0107
             static socklen_t tftp_client_len; // 0108
@@ -1620,7 +1655,7 @@ int main(int argc, char* argv[]) { // 00h8
         } // 014i
     } // 014j
 
-    // ---- ЗАКРЫТИЕ СОКЕТОВ ---- // 014k
+    // ---- ЗАКРЫТИЕ СОКЕТОВ/УСТРОЙСТВ ---- // 014k
     if (kasu_cmd_sock >= 0) close(kasu_cmd_sock); // 014l
     printf("Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n", // 014m
            TARGET_IP, sent_to_230, TARGET_IP, received_from_230, // 014n
@@ -1629,8 +1664,12 @@ int main(int argc, char* argv[]) { // 00h8
             TARGET_IP, sent_to_230, TARGET_IP, received_from_230, // 014q
             sent_to_230 - received_from_230); // 014r
     fclose(log_file); // 014s
+#ifdef USE_CHAR_DEV // 014s0
+    if (char_dev_fd >= 0) close(char_dev_fd); // закрытие /dev/yav | da5g // 014s1
+#else // 014s2
     close(recv_sock); // 014t
     close(send_sock); // 014u
+#endif // 014ua
     close(control_sock); // 014v
     if (tftp_sock >= 0) close(tftp_sock); // 014w
     return 0; // 014x
