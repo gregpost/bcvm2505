@@ -20,7 +20,7 @@
 #include <linux/io.h>         // ioremap, iowrite32, ioread32
 #include <linux/delay.h>      // ndelay, udelay
 
-#define KERNEL_MODULE_VERSION "2.5.0-gpio"  // a1b2 — версия с GPIO-импульсами
+#define KERNEL_MODULE_VERSION "2.6.0-nodelay"  // a1b3 — убраны задержки между rx/tx
 #define DEV_NAME "yav"
 #define DEV_CLASS_NAME "yav_class"
 #define HOST_240_IP 0xF011A8C0
@@ -63,11 +63,9 @@ static struct cdev yav_cdev;
 static DECLARE_WAIT_QUEUE_HEAD(yanp_to_yav_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yav_to_yals_wq);
 static DECLARE_WAIT_QUEUE_HEAD(yals_to_yav_wq);
-static atomic_t yav_to_yals_ready_atomic = ATOMIC_INIT(0);
-static atomic_t yals_to_yav_ready_atomic = ATOMIC_INIT(0);
-static atomic_t pkt_100_id = ATOMIC_INIT(-1);
-static atomic_t awaiting_1432 = ATOMIC_INIT(0);
-static int pkt_100_count = 0;
+static atomic_t yals_to_yav_ready_atomic = ATOMIC_INIT(0); // флаг готовности 1432B для userspace | file-kernel_module-01
+static atomic_t pkt_100_id = ATOMIC_INIT(-1);               // ID последнего принятого 100B пакета | file-kernel_module-02
+static int pkt_100_count = 0;                               // счётчик для периодического лога | file-kernel_module-03
 
 #include "yav_ioctl.h"
 
@@ -212,65 +210,61 @@ static int net_thread(void *data)
     if (ret < 0) { pr_err("bind 200 failed\n"); goto out; }
 
     while (!kthread_should_stop()) {
-        // Приём 100 байт от 240 (неблокирующий)
-        memset(&msg, 0, sizeof(msg));
-        iov.iov_base = yanp_to_yav_buf;
-        iov.iov_len = RCV_BUF_100;
-        ret = kernel_recvmsg(sock_100, &msg, &iov, 1, RCV_BUF_100, MSG_DONTWAIT);
-        if (ret >= RCV_BUF_100) {
-            int id = yanp_to_yav_buf[0] | (yanp_to_yav_buf[1] << 8) |
-                     (yanp_to_yav_buf[2] << 16) | (yanp_to_yav_buf[3] << 24);
-            pkt_100_count++;
-            if (pkt_100_count >= 500) {
-                pr_info("yav: rcvd 100B from 240, id=%d, [0]=%02x [1]=%02x [2]=%02x [3]=%02x\n",
-                    id, yanp_to_yav_buf[0], yanp_to_yav_buf[1], yanp_to_yav_buf[2], yanp_to_yav_buf[3]);
-                pkt_100_count = 0;
+        // Приём 100 байт от 240 (неблокирующий) | file-kernel_module-04
+        memset(&msg, 0, sizeof(msg));                               // очистка заголовка сообщения | file-kernel_module-05
+        iov.iov_base = yanp_to_yav_buf;                             // буфер для приёма 100B | file-kernel_module-06
+        iov.iov_len = RCV_BUF_100;                                  // размер буфера 100 байт | file-kernel_module-07
+        ret = kernel_recvmsg(sock_100, &msg, &iov, 1, RCV_BUF_100, MSG_DONTWAIT); // неблокирующий приём | file-kernel_module-08
+        if (ret >= RCV_BUF_100) {                                   // если принят полный пакет 100B | file-kernel_module-09
+            int id = yanp_to_yav_buf[0] | (yanp_to_yav_buf[1] << 8) | // сбор ID из первых 4 байт | file-kernel_module-0A
+                     (yanp_to_yav_buf[2] << 16) | (yanp_to_yav_buf[3] << 24); // little-endian порядок | file-kernel_module-0B
+            pkt_100_count++;                                        // инкремент счётчика пакетов | file-kernel_module-0C
+            if (pkt_100_count >= 500) {                             // логирование каждые 500 пакетов | file-kernel_module-0D
+                pr_info("yav: rcvd 100B from 240, id=%d, [0]=%02x [1]=%02x [2]=%02x [3]=%02x\n", // лог приёма | file-kernel_module-0E
+                    id, yanp_to_yav_buf[0], yanp_to_yav_buf[1], yanp_to_yav_buf[2], yanp_to_yav_buf[3]); // содержимое буфера | file-kernel_module-0F
+                pkt_100_count = 0;                                  // сброс счётчика | file-kernel_module-10
             }
-            atomic_set(&pkt_100_id, id);
-            wake_up_interruptible(&yanp_to_yav_wq);
+            atomic_set(&pkt_100_id, id);                            // сохранение ID для userspace | file-kernel_module-11
+            wake_up_interruptible(&yanp_to_yav_wq);                 // пробуждение ожидающих readers | file-kernel_module-12
 
-            // Отправка 80 байт на 230
-            memset(&addr_230, 0, sizeof(addr_230));
-            addr_230.sin_family = AF_INET;
-            addr_230.sin_port = htons(PORT_101);
-            addr_230.sin_addr.s_addr = HOST_230_IP;
-            memset(&msg, 0, sizeof(msg));
-            msg.msg_name = &addr_230;
-            msg.msg_namelen = sizeof(addr_230);
-            iov.iov_base = yav_to_yals_buf;
-            iov.iov_len = SND_BUF_80;
-            kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_80);
+            // Отправка 80 байт на 230 немедленно | file-kernel_module-13
+            memset(&addr_230, 0, sizeof(addr_230));                 // очистка адреса назначения | file-kernel_module-14
+            addr_230.sin_family = AF_INET;                          // IPv4 | file-kernel_module-15
+            addr_230.sin_port = htons(PORT_101);                    // порт 101 для хоста 230 | file-kernel_module-16
+            addr_230.sin_addr.s_addr = HOST_230_IP;                 // IP-адрес хоста 230 | file-kernel_module-17
+            memset(&msg, 0, sizeof(msg));                           // очистка заголовка для отправки | file-kernel_module-18
+            msg.msg_name = &addr_230;                               // адрес получателя | file-kernel_module-19
+            msg.msg_namelen = sizeof(addr_230);                     // длина адресной структуры | file-kernel_module-1A
+            iov.iov_base = yav_to_yals_buf;                         // буфер с 80 байтами для отправки | file-kernel_module-1B
+            iov.iov_len = SND_BUF_80;                               // размер отправляемых данных | file-kernel_module-1C
+            kernel_sendmsg(sock_200, &msg, &iov, 1, SND_BUF_80);   // немедленная отправка 80B на 230 | file-kernel_module-1D
 
-            // === ИМПУЛЬС НА A23 ПОСЛЕ ОТПРАВКИ 80 БАЙТ ===
-            gpio_pulse(PIN_A23_BIT);
+            // === ИМПУЛЬС НА A23 ПОСЛЕ ОТПРАВКИ 80 БАЙТ === | file-kernel_module-1E
+            gpio_pulse(PIN_A23_BIT);                                // генерация импульса на A23 | file-kernel_module-1F
 
-            if (time_after(jiffies, last_log_80 + 5 * HZ)) {
-                pr_info("yav: sent 80B to 230, [0]=%02x [1]=%02x [2]=%02x [3]=%02x\n",
-                    yav_to_yals_buf[0], yav_to_yals_buf[1], yav_to_yals_buf[2], yav_to_yals_buf[3]);
-                last_log_80 = jiffies;
+            if (time_after(jiffies, last_log_80 + 5 * HZ)) {       // логирование не чаще раза в 5 сек | file-kernel_module-20
+                pr_info("yav: sent 80B to 230, [0]=%02x [1]=%02x [2]=%02x [3]=%02x\n", // лог отправки | file-kernel_module-21
+                    yav_to_yals_buf[0], yav_to_yals_buf[1], yav_to_yals_buf[2], yav_to_yals_buf[3]); // содержимое | file-kernel_module-22
+                last_log_80 = jiffies;                              // обновление времени последнего лога | file-kernel_module-23
             }
-            atomic_inc(&awaiting_1432);
         }
 
-        // Приём 1432 байт от 230 (неблокирующий)
-        if (atomic_read(&awaiting_1432) > 0) {
-            memset(&msg, 0, sizeof(msg));
-            iov.iov_base = yals_to_yav_buf;
-            iov.iov_len = RCV_BUF_1432;
-            ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_1432, MSG_DONTWAIT);
-            if (ret >= RCV_BUF_1432) {
-                if (time_after(jiffies, last_log_1432 + 5 * HZ)) {
-                    pr_info("yav: rcvd full 1432B from 230, [0]=%02x [1]=%02x [2]=%02x [3]=%02x\n",
-                        yals_to_yav_buf[0], yals_to_yav_buf[1], yals_to_yav_buf[2], yals_to_yav_buf[3]);
-                    last_log_1432 = jiffies;
-                }
-                atomic_set(&yals_to_yav_ready_atomic, 1);
-                wake_up_interruptible(&yals_to_yav_wq);
-                atomic_dec(&awaiting_1432);
-
-                // === ИМПУЛЬС НА A25 ПОСЛЕ ПРИЁМА 1432 БАЙТ ===
-                gpio_pulse(PIN_A25_BIT);
+        // Приём 1432 байт от 230 (неблокирующий, без ожидания флага) | file-kernel_module-24
+        memset(&msg, 0, sizeof(msg));                               // очистка заголовка для приёма | file-kernel_module-25
+        iov.iov_base = yals_to_yav_buf;                             // буфер для 1432B | file-kernel_module-26
+        iov.iov_len = RCV_BUF_1432;                                 // размер буфера 1432 байта | file-kernel_module-27
+        ret = kernel_recvmsg(sock_200, &msg, &iov, 1, RCV_BUF_1432, MSG_DONTWAIT); // приём без блокировки | file-kernel_module-28
+        if (ret >= RCV_BUF_1432) {                                  // если получен полный пакет | file-kernel_module-29
+            if (time_after(jiffies, last_log_1432 + 5 * HZ)) {     // логирование раз в 5 секунд | file-kernel_module-2A
+                pr_info("yav: rcvd full 1432B from 230, [0]=%02x [1]=%02x [2]=%02x [3]=%02x\n", // лог приёма | file-kernel_module-2B
+                    yals_to_yav_buf[0], yals_to_yav_buf[1], yals_to_yav_buf[2], yals_to_yav_buf[3]); // содержимое | file-kernel_module-2C
+                last_log_1432 = jiffies;                            // обновление времени лога | file-kernel_module-2D
             }
+            atomic_set(&yals_to_yav_ready_atomic, 1);               // флаг: данные готовы для userspace | file-kernel_module-2E
+            wake_up_interruptible(&yals_to_yav_wq);                 // пробуждение readers | file-kernel_module-2F
+
+            // === ИМПУЛЬС НА A25 ПОСЛЕ ПРИЁМА 1432 БАЙТ === | file-kernel_module-30
+            gpio_pulse(PIN_A25_BIT);                                // генерация импульса на A25 | file-kernel_module-31
         }
     }
 
