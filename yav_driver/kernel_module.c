@@ -20,7 +20,7 @@
 #include <linux/io.h>         // ioremap, iowrite32, ioread32
 #include <linux/delay.h>      // ndelay, udelay
 
-#define KERNEL_MODULE_VERSION "2.6.1-nonblock-queue"  // a1b9 — неблокирующая очередь ожидаемых 1432B | 4fd0
+#define KERNEL_MODULE_VERSION "2.7.0-drop-stale-1432"  // a1bc — сброс устаревших 1432B при новом 100B | 4fd0
 #define DEV_NAME "yav"
 #define DEV_CLASS_NAME "yav_class"
 #define HOST_240_IP 0xF011A8C0
@@ -246,6 +246,9 @@ static int net_thread(void *data)
 #endif
             atomic_set(&pkt_100_id, id);
             wake_up_interruptible(&yanp_to_yav_wq);
+
+            // Сбрасываем устаревшие ожидания 1432B — актуален только свежий ответ
+            atomic_set(&awaiting_1432, 0); // новый 100B отменяет старые 1432B | a1bd
 
             // Отправка 80 байт на 230
             memset(&addr_230, 0, sizeof(addr_230));
