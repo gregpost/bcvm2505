@@ -9,7 +9,6 @@
 #include <unistd.h>                 // close, usleep // 0007
 #include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf // 0008
 #include <poll.h>                   // pollfd, poll, POLLIN // 0009
-#include <sys/ioctl.h>              // ioctl для символьных устройств // 0009_ioctl
 #include <stdlib.h>                 // abs // 000a
 #include <fcntl.h>                  // O_RDONLY // 000b
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK // 000c
@@ -17,10 +16,9 @@
 #include <time.h>                   // clock_gettime, CLOCK_MONOTONIC (самотест по wall-clock) // 000e
 
 #include "yls_packet.h" // 000f
-#include "yav_ioctl.h"               // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432 // 000f_yav
 #include "kasu_protocol.h" // 000g
 
-#define BCVM_VERSION "1.11.8.06" // финал: чистка и удаление отладки | da5g // 000h
+#define BCVM_VERSION "1.11.7.01" // побочная ветка | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -41,7 +39,6 @@
 #define TFTP_PORT 69 // 000z
 #define TFTP_BUF_SIZE 516 // 0010
 #define TFTP_DATA_SIZE 512 // 0011
-#define YAV_DEV_PATH "/dev/yav"     // символьное устройство для обмена с ядром | da5g // 0011_yav
 #define OP_RRQ 1 // 0012
 #define OP_WRQ 2 // 0013
 #define OP_DATA 3 // 0014
@@ -146,7 +143,6 @@ static volatile sig_atomic_t timecode_triggered = 0; // 003j
 static int log_to_console = 0; // 003k
 static int no_log = 0; // 003l
 static FILE* log_file = NULL; // 003m
-static int yav_fd = -1;              // дескриптор /dev/yav для ioctl обмена | da5g // 003m_yav
 static int freq_interval_us = 0; // 003n
 static uint32_t allowed_control_ip = 0; // 003o
 static int immediate_start = 0; // 003p
@@ -158,7 +154,8 @@ static int flight_countdown_mode = 0; // 003u
 static int stop_activated = 0; // 003v
 static uint64_t last_countdown_print = 0; // 003w
 static uint64_t last_idle_print = 0; // 003x
-
+static int send_sock = -1; // 003y
+static struct sockaddr_in target_remote_addr; // 003z
 static uint64_t schedule_packet = 0; // 0040
 static uint64_t timecode_start_packet = 0; // 0041
 static uint64_t program_start_packet = 0; // 0042
@@ -217,12 +214,13 @@ static uint64_t last_loss_print = 0; // 005g
 
 void signal_handler(int sig) { // 005h
     (void)sig; // 005i
-    if (yav_fd >= 0) { // отправка стоп-пакета через ioctl | da5g
+    if (send_sock >= 0) { // 005j
         YlsRequestPacket stop_req; // 005k
         yls_init_request(&stop_req); // 005l
         stop_req.data.yps_mask_BKHO_A = 0xFF; // 005m
         stop_req.data.yps_mask[0] = 0; // 005n
-        ioctl(yav_fd, YAV_IOCTL_WRITE_80, &stop_req); // отправка стоп-пакета в ядро | da5g
+        sendto(send_sock, &stop_req, sizeof(stop_req), 0, // 005o
+               (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 005p
         usleep(100000); // 005q
     } // 005r
     if (save_timecodes_enabled && journal_count > 0 && save_timecodes_file) { // 005s
@@ -672,7 +670,13 @@ int main(int argc, char* argv[]) { // 00h8
 
     printf("yav_client v%s\n", BCVM_VERSION); // 00ha
 
-
+    #ifdef STRAIGHT_DIAG // 00hb
+        struct sockaddr_in kasu_diag_addr; // 00hc
+        memset(&kasu_diag_addr, 0, sizeof(kasu_diag_addr)); // 00hd
+        kasu_diag_addr.sin_family = AF_INET; // 00he
+        kasu_diag_addr.sin_port = htons(KASU_DIAG_PORT); // 00hf
+        inet_pton(AF_INET, KASU_DIAG_IP, &kasu_diag_addr.sin_addr); // 00hg
+    #endif // 00hh
 
     program_start_packet = 0; // 00hi
     journal_start_packet = 0; // 00hj
@@ -837,14 +841,53 @@ int main(int argc, char* argv[]) { // 00h8
         } // 00lw
     } // 00lx
 
-    // Открываем символьное устройство /dev/yav вместо UDP сокетов | da5g
-    yav_fd = open(YAV_DEV_PATH, O_RDWR); // открытие устройства ядра для ioctl | da5g
-    if (yav_fd < 0) { // проверка успешности открытия | da5g
-        fprintf(stderr, "open %s failed: %s\n", YAV_DEV_PATH, strerror(errno)); // лог ошибки | da5g
-        return 1; // выход с ошибкой | da5g
-    } // da5g
-    printf("yav_client: %s opened, fd=%d\n", YAV_DEV_PATH, yav_fd); // лог открытия устройства | da5g
-    fprintf(log_file, "yav_client: %s opened, fd=%d\n", YAV_DEV_PATH, yav_fd); // лог в файл | da5g
+    int recv_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00ly
+    if (recv_sock < 0) { // 00lz
+        fprintf(stderr, "recv socket() failed\n"); // 00m0
+        return 1; // 00m1
+    } // 00m2
+
+    int rcvbuf = 1024 * 1024; // 00m3
+    setsockopt(recv_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf)); // 00m4
+
+    struct sockaddr_in trigger_addr; // 00m5
+    memset(&trigger_addr, 0, sizeof(trigger_addr)); // 00m6
+    trigger_addr.sin_family = AF_INET; // 00m7
+    trigger_addr.sin_port = htons(LOCAL_TRIGGER_PORT); // 00m8
+    trigger_addr.sin_addr.s_addr = INADDR_ANY; // 00m9
+
+    if (bind(recv_sock, (struct sockaddr*)&trigger_addr, sizeof(trigger_addr)) < 0) { // 00ma
+        fprintf(stderr, "bind() failed on port %d\n", LOCAL_TRIGGER_PORT); // 00mb
+        close(recv_sock); // 00mc
+        return 1; // 00md
+    } // 00me
+
+    send_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00mf
+    if (send_sock < 0) { // 00mg
+        fprintf(stderr, "send socket() failed\n"); // 00mh
+        close(recv_sock); // 00mi
+        return 1; // 00mj
+    } // 00mk
+
+    setsockopt(send_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf)); // 00ml
+
+    struct sockaddr_in target_addr; // 00mm
+    memset(&target_addr, 0, sizeof(target_addr)); // 00mn
+    target_addr.sin_family = AF_INET; // 00mo
+    target_addr.sin_port = htons(LOCAL_TARGET_PORT); // 00mp
+    target_addr.sin_addr.s_addr = INADDR_ANY; // 00mq
+
+    if (bind(send_sock, (struct sockaddr*)&target_addr, sizeof(target_addr)) < 0) { // 00mr
+        fprintf(stderr, "bind() failed on port %d\n", LOCAL_TARGET_PORT); // 00ms
+        close(recv_sock); // 00mt
+        close(send_sock); // 00mu
+        return 1; // 00mv
+    } // 00mw
+
+    memset(&target_remote_addr, 0, sizeof(target_remote_addr)); // 00mx
+    target_remote_addr.sin_family = AF_INET; // 00my
+    target_remote_addr.sin_port = htons(REMOTE_TARGET_PORT); // 00mz
+    inet_pton(AF_INET, TARGET_IP, &target_remote_addr.sin_addr); // 00n0
 
     signal(SIGINT, signal_handler); // 00n1
     signal(SIGTERM, signal_handler); // 00n2
@@ -854,7 +897,8 @@ int main(int argc, char* argv[]) { // 00h8
         control_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00n5
         if (control_sock < 0) { // 00n6
             fprintf(stderr, "control socket() failed\n"); // 00n7
-            close(yav_fd); // закрытие устройства ядра | da5g
+            close(recv_sock); // 00n8
+            close(send_sock); // 00n9
             return 1; // 00na
         } // 00nb
         struct sockaddr_in control_addr; // 00nc
@@ -864,7 +908,8 @@ int main(int argc, char* argv[]) { // 00h8
         control_addr.sin_addr.s_addr = INADDR_ANY; // 00ng
         if (bind(control_sock, (struct sockaddr*)&control_addr, sizeof(control_addr)) < 0) { // 00nh
             fprintf(stderr, "bind() failed on port %d\n", LOCAL_CONTROL_PORT); // 00ni
-            close(yav_fd); // закрытие устройства ядра | da5g
+            close(recv_sock); // 00nj
+            close(send_sock); // 00nk
             close(control_sock); // 00nl
             return 1; // 00nm
         } // 00nn
@@ -920,15 +965,19 @@ int main(int argc, char* argv[]) { // 00h8
     struct sockaddr_in from_addr; // 00oy
     socklen_t from_len = sizeof(from_addr); // 00oz
 
-    int nfds = 1 + (tftp_sock >= 0 ? 1 : 0); // только control_sock и tftp | da5g
-    struct pollfd fds[3]; // массив pollfd уменьшен | da5g
-    fds[0].fd = control_sock; // control_sock теперь индекс 0 | da5g
-    fds[0].events = POLLIN; // ждём входящие данные | da5g
-    if (tftp_sock >= 0) { // если TFTP активен | da5g
-        int tftp_idx = 1; // индекс 1 для tftp | da5g
-        fds[tftp_idx].fd = tftp_sock; // дескриптор tftp | da5g
-        fds[tftp_idx].events = POLLIN; // ждём tftp запросы | da5g
-    } // da5g
+    int nfds = 3 + (tftp_sock >= 0 ? 1 : 0); // 00p0
+    struct pollfd fds[4]; // 00p1
+    fds[0].fd = recv_sock; // 00p2
+    fds[0].events = POLLIN; // 00p3
+    fds[1].fd = send_sock; // 00p4
+    fds[1].events = POLLIN; // 00p5
+    fds[2].fd = control_sock; // 00p6
+    fds[2].events = POLLIN; // 00p7
+    if (tftp_sock >= 0) { // 00p8
+        int tftp_idx = 3; // 00p9
+        fds[tftp_idx].fd = tftp_sock; // 00pa
+        fds[tftp_idx].events = POLLIN; // 00pb
+    } // 00pc
 
     fprintf(log_file, "Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n", // 00pd
             TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT, // 00pe
@@ -985,11 +1034,17 @@ int main(int argc, char* argv[]) { // 00h8
         if (ret < 0) continue; // 00qn
 
 
-        // ---- ОБРАБОТКА ТРИГГЕРА (ЯНП) ЧЕРЕЗ IOCTL ---- // 00qo
-        { // новый блок для чтения 100 байт из /dev/yav | da5g
-            // Пытаемся прочитать 100-байтный пакет ЯНП через ioctl | da5g
-            if (ioctl(yav_fd, YAV_IOCTL_READ_100, buffer) == 0) { // успешное чтение 100 байт | da5g
-            // buffer теперь содержит 100 байт от ЯНП, фильтрация IP не нужна | da5g
+        // ---- ОБРАБОТКА ТРИГГЕРА (ЯНП) ---- // 00qo
+        if (fds[0].revents & POLLIN) { // 00qp
+            ssize_t recvd = recvfrom(recv_sock, buffer, sizeof(buffer), 0, // 00qq
+                                      (struct sockaddr*)&from_addr, &from_len); // 00qr
+            if (recvd <= 0) continue; // 00qs
+
+            char from_ip[INET_ADDRSTRLEN]; // 00qt
+            inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip)); // 00qu
+            if (strcmp(from_ip, TRIGGER_IP) != 0) continue; // 00qv
+
+            if (recvd >= 100) { // 00qw
                 trigger_skip_counter++; // 00qx
                 if (trigger_skip_counter < (uint32_t)trigger_skip_count) continue; // 00qy
                 trigger_skip_counter = 0; // 00qz
@@ -1114,26 +1169,26 @@ int main(int argc, char* argv[]) { // 00h8
                                req.data.yps_mask_BKHO_A, req.data.command, packet_counter, elapsed); // 00tz
                     } // 00u0
 
-                    // Отправка при нулевой частоте (по триггеру) через ioctl // 00u1
+                    // Отправка при нулевой частоте (по триггеру) // 00u1
                     if (freq_interval_us == 0) { // 00u2
                         for (int r = 0; r < send_repeat_count; r++) { // 00u3
-                            ioctl(yav_fd, YAV_IOCTL_WRITE_80, &req); // отправка 80 байт в ядро | da5g
-                            sent_to_230++; // учёт отправленных пакетов | da5g
-                            log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&req); // лог пакета | da5g
-                            if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&req); // консольный лог | da5g
+                            sendto(send_sock, &req, sizeof(req), 0, // 00u4
+                                   (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 00u5
+                            sent_to_230++; // 00u6
+                            log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&req); // 00u7
+                            if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&req); // 00u8
                         } // 00u9
                         has_last_pkt = 0; // сбросим, чтобы не дублировать при частоте | da5g // 00ua
                     } // 00ub
                 } // 00uc
-            } else { // ioctl READ_100 вернул ошибку — нет нового пакета | da5g
-                // нет данных от ЯНП, продолжаем цикл | da5g
-            } // da5g
-        } // 00ue — конец блока чтения ЯНП | da5g
+            } // 00ud
+        } // 00ue
 
-        // ---- ОТПРАВКА ПО ЧАСТОТЕ (если задана) через ioctl ---- // 00uf
+        // ---- ОТПРАВКА ПО ЧАСТОТЕ (если задана) ---- // 00uf
         if (send_enabled && freq_interval_us > 0 && has_last_pkt) { // 00ug
             for (int r = 0; r < send_repeat_count; r++) { // 00uh
-                ioctl(yav_fd, YAV_IOCTL_WRITE_80, &last_response_pkt); // отправка в ядро | da5g
+                sendto(send_sock, &last_response_pkt, sizeof(last_response_pkt), 0, // 00ui
+                       (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 00uj
                 sent_to_230++; // 00uk
                 log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt); // 00ul
                 if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt); // 00um
@@ -1141,18 +1196,60 @@ int main(int argc, char* argv[]) { // 00h8
             has_last_pkt = 0; // 00uo
         } // 00up
 
-        // ---- ОТВЕТ ОТ ЯЛС ЧЕРЕЗ IOCTL ---- // 00uq
+        // ---- ОТВЕТ ОТ ЯЛС ---- // 00uq
         int yls_fresh_this_tact = 0; // 00ur
-        // Пытаемся прочитать 1432 байта ответа от ЯЛС через ioctl | da5g
-        if (ioctl(yav_fd, YAV_IOCTL_READ_1432, yls_buffer) == 0) { // успешное чтение | da5g
-            received_from_230++; // учёт принятых пакетов | da5g
-            yls_len = 1432; // фиксированный размер ответа ЯЛС | da5g
-            yls_last_seen_packet = packet_counter; // обновление времени последнего пакета | da5g
-            yls_ever_seen = 1; // флаг первого приёма | da5g
-            yls_fresh_this_tact = 1; // флаг свежих данных для диагностики | da5g
-            log_bytes(log_file, yls_len, yls_buffer); // лог ответа ЯЛС | da5g
-            if (log_to_console) log_bytes(stdout, yls_len, yls_buffer); // консольный лог | da5g
-        } // da5g
+        if (fds[1].revents & POLLIN) { // 00us
+            ssize_t recvd = recvfrom(send_sock, yls_buffer, sizeof(yls_buffer), 0, // 00ut
+                              (struct sockaddr*)&from_addr, &from_len); // 00uu
+            if (recvd > 0) { // 00uv
+                char from_ip[INET_ADDRSTRLEN]; // 00uw
+                inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip)); // 00ux
+                if (strcmp(from_ip, TARGET_IP) == 0) { // 00uy
+                    received_from_230++; // 00uz
+                    int is_kasu_cmd = 0; // 00v0
+        #ifdef ROUTE_DIAG // 00v1
+                    // Проверяем, не командный ли это кадр // 00v2
+                    if (recvd >= KASU_CMD_V3_FRAME_LEN) { // 00v3
+                        uint16_t magic = ((uint16_t)yls_buffer[0] << 8) | yls_buffer[1]; // 00v4
+                        uint16_t version = ((uint16_t)yls_buffer[2] << 8) | yls_buffer[3]; // 00v5
+                        if (magic == KASU_CMD_MAGIC && version == KASU_CMD_VERSION_AUTH) { // 00v6
+                            uint8_t cmd_seq, desired_fuse; // 00v7
+                            int res = kasu_process_cmd_frame(yls_buffer, recvd, &last_op_seq, // 00v8
+                                                     &cmd_seq, &desired_fuse); // 00v9
+                            if (res == 1) { // 00va
+                                if (desired_fuse == 0) { // 00vb
+                                    flags |= KASU_FLAG_FUSE_ARMED; // 00vc
+                                    log_event("КАСУ (через ЯЛС): ВЗВЕСТИ"); // 00vd
+                                } else { // 00ve
+                                    if (!(flags & KASU_FLAG_AUTO_ABORT) && !(flags & KASU_FLAG_IRREVERSIBLE)) { // 00vf
+                                        flags &= ~KASU_FLAG_FUSE_ARMED; // 00vg
+                                        log_event("КАСУ (через ЯЛС): СНЯТЬ (разрешено)"); // 00vh
+                                    } else { // 00vi
+                                        log_event("КАСУ (через ЯЛС): СНЯТЬ ОТКЛОНЕНО"); // 00vj
+                                    } // 00vk
+                                } // 00vl
+                                last_cmd_seq_echo = cmd_seq; // 00vm
+                            } else if (res == -1) { // 00vn
+                                log_event("Ошибка команды от КАСУ (через ЯЛС)"); // 00vo
+                            } // 00vp
+                            is_kasu_cmd = 1; // это команда – не сохраняем как данные ЯЛС | da5g // 00vq
+                        } // 00vr
+                    } // 00vs
+        #endif // 00vt
+                    // Если это не команда (или STRAIGHT_DIAG) – сохраняем как данные ЯЛС // 00vu
+                    if (!is_kasu_cmd) { // 00vv
+                        yls_len = recvd; // 00vw
+                        yls_last_seen_packet = packet_counter; // 00vx
+                        yls_ever_seen = 1; // 00vy
+                        yls_fresh_this_tact = 1; // 00vz
+                        if (recvd >= 4) { // 00w0
+                            log_bytes(log_file, recvd, yls_buffer); // 00w1
+                            if (log_to_console) log_bytes(stdout, recvd, yls_buffer); // 00w2
+                        } // 00w3
+                    } // 00w4
+                } // 00w5
+            } // 00w6
+        } // 00w7
 
         // ---- ПРИЁМ КОМАНД ОТ КАСУ ---- // 00w8
     #ifdef STRAIGHT_DIAG // 00w9
@@ -1213,8 +1310,13 @@ int main(int argc, char* argv[]) { // 00h8
                 last_response_pkt.data.command // команда, посланная на ЯЛС в этом такте (last_response_pkt пишется каждый такт до этой точки) | da5g // 00xr
             ); // 00xs
             if (ret == 0) { // 00xt
-                // Отправка диагностики через ioctl WRITE_80 — ядро доставит на 230 | da5g
-                ioctl(yav_fd, YAV_IOCTL_WRITE_80, diag_buf); // отправка диагностического кадра | da5g
+                #ifdef STRAIGHT_DIAG // 00xu
+                    sendto(send_sock, diag_buf, diag_len, 0, // 00xv
+                    (struct sockaddr*)&kasu_diag_addr, sizeof(kasu_diag_addr)); // 00xw
+                #else // 00xx
+                    sendto(send_sock, diag_buf, diag_len, 0, // 00xy
+                    (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 00xz
+                #endif // 00y0
             } // 00y1
         } // 00y2
 
@@ -1228,8 +1330,8 @@ int main(int argc, char* argv[]) { // 00h8
         } // 00ya
 
         // ---- СТАРЫЙ КОД ДЛЯ CONTROL И TFTP ---- // 00yb
-        // Обработка fds[0] – control_sock // 00yc
-        if (fds[0].revents & POLLIN) { // 00yd — control_sock теперь по индексу 0 | da5g
+        // Обработка fds[2] – control_sock // 00yc
+        if (fds[2].revents & POLLIN) { // 00yd
             ssize_t recvd = recvfrom(control_sock, buffer, sizeof(buffer), 0, // 00ye
                                       (struct sockaddr*)&from_addr, &from_len); // 00yf
             if (recvd <= 0) continue; // 00yg
@@ -1295,7 +1397,7 @@ int main(int argc, char* argv[]) { // 00h8
         } // 0103
 
         // Обработка tftp_sock // 0104
-        if (tftp_sock >= 0 && fds[1].revents & POLLIN) { // 0105
+        if (tftp_sock >= 0 && fds[3].revents & POLLIN) { // 0105
             static unsigned char tftp_buf[TFTP_BUF_SIZE]; // 0106
             static struct sockaddr_in tftp_client; // 0107
             static socklen_t tftp_client_len; // 0108
@@ -1470,16 +1572,17 @@ int main(int argc, char* argv[]) { // 00h8
         } // 014i
     } // 014j
 
-    // ---- ЗАКРЫТИЕ РЕСУРСОВ ---- // 014k
+    // ---- ЗАКРЫТИЕ СОКЕТОВ ---- // 014k
     if (kasu_cmd_sock >= 0) close(kasu_cmd_sock); // 014l
-    printf("Отправлено через yav: %u, принято от yav: %u, потеряно: %u\n", // 014m
-           sent_to_230, received_from_230, // 014n
+    printf("Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n", // 014m
+           TARGET_IP, sent_to_230, TARGET_IP, received_from_230, // 014n
            sent_to_230 - received_from_230); // 014o
-    fprintf(log_file, "Отправлено через yav: %u, принято от yav: %u, потеряно: %u\n", // 014p
-            sent_to_230, received_from_230, // 014q
+    fprintf(log_file, "Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n", // 014p
+            TARGET_IP, sent_to_230, TARGET_IP, received_from_230, // 014q
             sent_to_230 - received_from_230); // 014r
     fclose(log_file); // 014s
-    if (yav_fd >= 0) close(yav_fd); // закрытие устройства /dev/yav | da5g
+    close(recv_sock); // 014t
+    close(send_sock); // 014u
     close(control_sock); // 014v
     if (tftp_sock >= 0) close(tftp_sock); // 014w
     return 0; // 014x
