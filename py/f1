@@ -1,2 +1,4 @@
 ../mvp/main.c
 ../mvp/config.h
+../mvp/timecode.h
+../mvp/timecode.c
