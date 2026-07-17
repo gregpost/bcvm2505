@@ -10,7 +10,7 @@ TARGET_HOST="root@192.168.17.246"
 TARGET_PATH="/home"
 
 ./build.sh arm
-VERSION=$(grep -oP '#define BCVM_VERSION "\K[^"]+' main.c | tr '.' '-')
+VERSION=$(grep -oP '#define BCVM_VERSION "\K[^"]+' config.h | tr '.' '-')
 BIN="bcvm${VERSION}"
 
 echo "=== Заливка $BIN на $TARGET_HOST:$TARGET_PATH ==="

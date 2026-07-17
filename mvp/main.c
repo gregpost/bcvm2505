@@ -154,20 +154,7 @@ static inline void log_bytes(FILE* out, uint16_t size, const uint8_t* data) { //
     fflush(out); // 006u
 } // 006v
 
-static uint64_t get_packet_time(void) { // 006w
-    return packet_counter; // 006x
-} // 006y
-
-static const char* get_system_state(void) { // 006z
-    if (timecode_count == 0) return "ОЖИДАНИЕ_ФАЙЛА"; // 0070
-    if (!timecode_active) return "ОЖИДАНИЕ_ПЕРВОГО_ТАЙМКОДА"; // 0071
-    if (current_timecode_index >= 0 && current_timecode_index < timecode_count) { // 0072
-        static char state_buf[64]; // 0073
-        snprintf(state_buf, sizeof(state_buf), "ТАЙМКОД_%s", timecodes[current_timecode_index].name); // 0074
-        return state_buf; // 0075
-    } // 0076
-    return "ОЖИДАНИЕ_ПЕРВОГО_ТАЙМКОДА"; // 0077
-} // 0078
+// get_system_state перенесена в timecode.c // 006z_del
 
 static void log_packet_received(void) { // 0079
     uint64_t elapsed_packets = packet_counter - journal_start_packet; // 007a
@@ -270,12 +257,9 @@ static void print_flight_countdown(void) { // 009e
     } // 009r
 } // 009s
 
-static uint8_t get_timecode_byte7(const char* name); // 009t
-static int timecode_commands_has_cmd(const char* name); // 009u
-
-// parse_timecode_data и load_timecodes — перенесены в timecode.c // 00aw_del
+// parse_timecode_data и load_timecodes остаются здесь (используют log_file, save_time_offset) // 00aw_keep
 void load_timecodes(void); // объявление из timecode.h | 00aw_new
-static void parse_timecode_data(const char* data, ssize_t len) { // 00ax — остаётся для обратной совместимости вызова из main
+static void parse_timecode_data(const char* data, ssize_t len) { // 00ax
     timecode_count = 0; // 00ay
     first_timecode_offset_packets = 0; // 00az
     start_delay_packets = -1; // 00b0
@@ -382,138 +366,9 @@ void load_timecodes(void) { // 00cc
     fflush(log_file); // 00dp
 } // 00dq
 
-static int has_timecode_commands(void) { // 00dr
-    for (int i = 0; i < timecode_count; i++) { // 00ds
-        if (timecode_commands_has_cmd(timecodes[i].name)) return 1; // 00dt
-    } // 00du
-    return 0; // 00dv
-} // 00dw
-
-static int timecode_commands_has_cmd(const char* name) { // 00dx
-    for (int i = 0; i < timecode_command_count; i++) { // 00dy
-        if (strcmp(timecode_commands[i].name, name) == 0) return 1; // 00dz
-    } // 00e0
-    return 0; // 00e1
-} // 00e2
-
-static uint8_t get_timecode_byte7(const char* name) { // 00e3
-    for (int i = 0; i < timecode_command_count; i++) { // 00e4
-        if (strcmp(timecode_commands[i].name, name) == 0) return timecode_commands[i].byte7; // 00e5
-    } // 00e6
-    return 0; // 00e7
-} // 00e8
-
-static uint8_t calc_active_byte7(void); // 00e9
-
-static void load_commands_from_file(const char* filename) { // 00ea
-    FILE* f = fopen(filename, "r"); // 00eb
-    if (!f) { // 00ec
-        printf("Файл команд не найден: %s, использую встроенный словарь\n", filename); // 00ed
-        return; // 00ee
-    } // 00ef
-    char line[MAX_LINE]; // 00eg
-    int count = 0; // 00eh
-    while (fgets(line, sizeof(line), f) && count < MAX_TIMECODES) { // 00ei
-        size_t len = strlen(line); // 00ej
-        if (len > 0 && line[len-1] == '\n') line[len-1] = '\0'; // 00ek
-        char name[MAX_TIMECODE_NAME]; // 00el
-        int byte7; // 00em
-        if (sscanf(line, " %63[^=]= %x", name, &byte7) == 2) { // 00en
-            size_t name_len = strlen(name); // 00eo
-            while (name_len > 0 && name[name_len-1] == ' ') { // 00ep
-                name[name_len-1] = '\0'; // 00eq
-                name_len--; // 00er
-            } // 00es
-            strncpy(timecode_commands[count].name, name, MAX_TIMECODE_NAME - 1); // 00et
-            timecode_commands[count].byte7 = (uint8_t)byte7; // 00eu
-            count++; // 00ev
-        } // 00ew
-    } // 00ex
-    fclose(f); // 00ey
-    timecode_command_count = count; // 00ez
-    printf("Загружено команд из файла: %d\n", count); // 00f0
-} // 00f1
-
-static void process_timecodes(int32_t elapsed_packets) { // 00f2
-    int found = -1; // 00f3
-    for (int i = 0; i < timecode_count; i++) { // 00f4
-        if (elapsed_packets >= timecodes[i].offset_ms) { // 00f5
-            if (i + 1 >= timecode_count || elapsed_packets < timecodes[i + 1].offset_ms) { // 00f6
-                found = i; break; // 00f7
-            } // 00f8
-        } else { // 00f9
-            break; // 00fa
-        } // 00fb
-    } // 00fc
-    while (current_timecode_index < found) { // 00fd
-        current_timecode_index++; // 00fe
-        if (current_timecode_index >= 0) { // 00ff
-            char msg[128]; // 00fg
-            uint8_t byte7 = get_timecode_byte7(timecodes[current_timecode_index].name); // 00fh
-            int has_cmd = (timecode_commands_has_cmd(timecodes[current_timecode_index].name)); // 00fi
-            if (has_cmd) { // 00fj
-                snprintf(msg, sizeof(msg), "Таймкод: %s (%d packets) | байт7: 0x%02X", timecodes[current_timecode_index].name, timecodes[current_timecode_index].offset_ms, byte7); // 00fk
-                if (active_timecode_count < MAX_ACTIVE_TIMECODES) { // 00fl
-                    active_timecodes[active_timecode_count].name = timecodes[current_timecode_index].name; // 00fm
-                    active_timecodes[active_timecode_count].lifetime_packets = (byte7 == 0x00) ? 0x7FFFFFFF : command_duration_packets; // 00fn
-                    active_timecodes[active_timecode_count].byte7 = (byte7 == 0x00) ? 0x00 : byte7; // 00fo
-                    active_timecode_count++; // 00fp
-                    if (debug_mode) { // 00fq
-                        printf("[DEBUG] ADD timecode: %s byte7=0x%02X lifetime=%d packets, active_count=%d, new_mask=0x%02X\n", // 00fr
-                               timecodes[current_timecode_index].name, (byte7 == 0x00) ? 0x00 : byte7, // 00fs
-                               (byte7 == 0x00) ? 0x7FFFFFFF : command_duration_packets, // 00ft
-                               active_timecode_count, calc_active_byte7()); // 00fu
-                    } // 00fv
-                } // 00fw
-            } else { // 00fx
-                snprintf(msg, sizeof(msg), "Таймкод: %s (%d packets) | команды нет", timecodes[current_timecode_index].name, timecodes[current_timecode_index].offset_ms); // 00fy
-            } // 00fz
-            log_event(msg); // 00g0
-            timecode_sending = has_cmd ? 1 : 0; // 00g1
-            if (timecodes[current_timecode_index].offset_ms == 0) { // 00g2
-                log_event("СТАРТ"); // 00g3
-                if (active_timecode_count < MAX_ACTIVE_TIMECODES) { // 00g4
-                    active_timecodes[active_timecode_count].name = "START_BIT7"; // 00g5
-                    active_timecodes[active_timecode_count].lifetime_packets = 0x7FFFFFFF; // 00g6
-                    active_timecodes[active_timecode_count].byte7 = 0x80; // 00g7
-                    active_timecode_count++; // 00g8
-                } // 00g9
-            } // 00ga
-            if (byte7 == 0x00 && has_cmd) { // 00gb
-                stop_activated = 1; // 00gc
-                flight_countdown_mode = 0; // 00gd
-                last_idle_print = 0; // 00ge
-            } // 00gf
-        } // 00gg
-    } // 00gh
-} // 00gi
-
-static void update_active_timecodes(void) { // 00gj
-    int new_count = 0; // 00gk
-    for (int i = 0; i < active_timecode_count; i++) { // 00gl
-        active_timecodes[i].lifetime_packets--; // 00gm
-        if (active_timecodes[i].lifetime_packets > 0) { // 00gn
-            active_timecodes[new_count++] = active_timecodes[i]; // 00go
-        } else if (debug_mode) { // 00gp
-            printf("[DEBUG] EXPIRED timecode: %s, new_mask=0x%02X\n", // 00gq
-                   active_timecodes[i].name, calc_active_byte7() & ~active_timecodes[i].byte7); // 00gr
-        } // 00gs
-    } // 00gt
-    active_timecode_count = new_count; // 00gu
-} // 00gv
-
-static uint8_t calc_active_byte7(void) { // 00gw
-    uint8_t result = 0; // 00gx
-    for (int i = 0; i < active_timecode_count; i++) { // 00gy
-        result |= active_timecodes[i].byte7; // 00gz
-    } // 00h0
-    uint8_t stop_mask = 0; // 00h1
-    for (int i = 0; i < active_timecode_count; i++) { // 00h2
-        if (active_timecodes[i].byte7 == 0x00) stop_mask = 0x80; // 00h3
-    } // 00h4
-    result &= ~stop_mask; // 00h5
-    return result; // 00h6
-} // 00h7
+// has_timecode_commands, timecode_commands_has_cmd, get_timecode_byte7,
+// load_commands_from_file, process_timecodes, update_active_timecodes,
+// calc_active_byte7 — перенесены в timecode.c // 00h7_del
 
 int main(int argc, char* argv[]) { // 00h8
     int i; // 00h9
