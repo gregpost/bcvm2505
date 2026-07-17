@@ -12,5 +12,3 @@
 ../mvp/time_utils.c
 ../mvp/log_utils.h
 ../mvp/log_utils.c
-../mvp/tftp.h
-../mvp/tftp.c
