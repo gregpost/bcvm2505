@@ -23,7 +23,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.30" // фикс: добавлен netinet/in.h в udp_transport.h для sockaddr_in | da5g // 000h
+#define BCVM_VERSION "1.17.0.31" // фикс: перенос default_timecodes и has_timecode_commands в timecode_engine | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -346,42 +346,7 @@ static void print_flight_countdown(void) { // 009e
 
 // <DEL> удалено: объявления теперь в timecode_engine.h </DEL>
 
-static const struct Timecode default_timecodes[] = { // 009v
-    {"TIMECODE_1", -500}, // 009w
-    {"TIMECODE_2", -400}, // 009x
-    {"TIMECODE_3", -300}, // 009y
-    {"TIMECODE_4", -200}, // 009z
-    {"TIMECODE_5", -100}, // 00a0
-    {"TIMECODE_6", 0}, // 00a1
-    {"TIMECODE_7", 100}, // 00a2
-    {"TIMECODE_8", 200}, // 00a3
-    {"TIMECODE_9", 300}, // 00a4
-    {"TIMECODE_10", 400}, // 00a5
-    {"TIMECODE_11", 500}, // 00a6
-    {"TIMECODE_12", 600}, // 00a7
-    {"TIMECODE_13", 700}, // 00a8
-    {"TIMECODE_14", 800}, // 00a9
-    {"TIMECODE_15", 900}, // 00aa
-    {"TIMECODE_16", 1000}, // 00ab
-    {"TIMECODE_17", 1100}, // 00ac
-    {"TIMECODE_18", 1200}, // 00ad
-    {"TIMECODE_19", 1300}, // 00ae
-    {"TIMECODE_20", 1400}, // 00af
-    {"TIMECODE_21", 1500}, // 00ag
-    {"TIMECODE_22", 1600}, // 00ah
-    {"TIMECODE_23", 1700}, // 00ai
-    {"TIMECODE_24", 1800}, // 00aj
-    {"TIMECODE_25", 1900}, // 00ak
-    {"TIMECODE_26", 2000}, // 00al
-    {"TIMECODE_27", 2100}, // 00am
-    {"TIMECODE_28", 2200}, // 00an
-    {"TIMECODE_29", 2300}, // 00ao
-    {"TIMECODE_30", 2400}, // 00ap
-    {"TIMECODE_31", 2500}, // 00aq
-    {"TIMECODE_32", 2600}, // 00ar
-    {"TIMECODE_33", 2700} // 00as
-}; // 00at
-static const int default_timecode_count = sizeof(default_timecodes) / sizeof(default_timecodes[0]); // 00au
+
 
 // <DEL> удалено: объявления теперь в timecode_engine.h </DEL>
 
@@ -442,12 +407,7 @@ void load_timecodes(void) { // 00cc
     fflush(log_file); // 00dp
 } // 00dq
 
-static int has_timecode_commands(void) { // 00dr
-    for (int i = 0; i < timecode_count; i++) { // 00ds
-        if (timecode_commands_has_cmd(timecodes[i].name)) return 1; // 00dt
-    } // 00du
-    return 0; // 00dv
-} // 00dw
+
 
 // <DEL> удалено: функции перенесены в timecode_engine.c </DEL>
 
@@ -1335,4 +1295,4 @@ int main(int argc, char* argv[]) { // 00h8
     close(control_sock); // 014v
     if (tftp_sock >= 0) close(tftp_sock); // 014w
     return 0; // 014x
-} // 014yё
+} // 014y
