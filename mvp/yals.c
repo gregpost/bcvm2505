@@ -39,9 +39,6 @@ int process_yls_response(struct sockaddr_in from_addr, struct pollfd* fds_yls) {
     extern uint32_t received_from_230;
     extern FILE* log_file;
     extern int log_to_console;
-    extern uint32_t last_op_seq;
-    extern uint8_t last_cmd_seq_echo;
-    extern uint8_t flags;
 
     int fresh = 0;                                                       // флаг свежего пакета
     if (!use_char_dev && !(fds_yls->revents & POLLIN)) return 0;        // нет событий на сокете

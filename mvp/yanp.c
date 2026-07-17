@@ -45,10 +45,6 @@ int process_trigger(uint8_t* buffer, struct sockaddr_in* from_addr,
     extern int send_repeat_count;
     extern uint32_t sent_to_230;
     extern int debug_full;
-    extern int command_duration_packets;
-    extern struct active_timecode_t active_timecodes[];
-    extern int active_timecode_count;
-    extern int debug_mode;
 
     int recvd = recv_from_240(buffer, BUFFER_SIZE);                      // приём пакета от ЯНП
     if (recvd <= 0) return 1;                                            // нет данных — выход с флагом пропуска

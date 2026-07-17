@@ -264,7 +264,7 @@ int main(int argc, char* argv[]) {
     struct pollfd fds[4];
     setup_poll_fds(&nfds, fds, control_sock);
 
-    if (init_char_dev(control_sock) != 0) return 1;
+    if (use_char_dev && init_char_dev(control_sock) != 0) return 1;
 
     YlsRequestPacket last_response_pkt; // 00po
     int has_last_pkt = 0; // 00pp
