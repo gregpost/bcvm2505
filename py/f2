@@ -1,3 +1,4 @@
 ../mvp/main.c
+../mvp/config.h
 ../mvp/deploy.sh
 ../mvp/build.sh

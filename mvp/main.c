@@ -57,108 +57,106 @@ struct TimecodeCommand timecode_commands[] = { // <DEL> static убран, exter
     {"TIMECODE_33", 0x00} // 002r
 }; // 002s
 
-static int timecode_command_count = sizeof(timecode_commands) / sizeof(timecode_commands[0]); // 002t
+int timecode_command_count = sizeof(timecode_commands) / sizeof(timecode_commands[0]); // <DEL> static убран </DEL> // 002t
 
-static volatile sig_atomic_t running = 1; // 002u
-static int use_char_dev = 0;             // флаг: 1 = обмен через /dev/yav, 0 = UDP (по умолчанию) // 002u1
-static int char_dev_fd = -1;             // файловый дескриптор /dev/yav // 002u2
+volatile sig_atomic_t running = 1; // <DEL> static убран </DEL> // 002u
+int use_char_dev = 0;             // <DEL> static убран </DEL> // 002u1
+int char_dev_fd = -1;             // <DEL> static убран </DEL> // 002u2
 // ---- НОВЫЕ ПЕРЕМЕННЫЕ ДЛЯ КАСУ ---- // 002v
-static uint8_t ynp_buffer[100]; // 002w
-static uint8_t yls_buffer[8192]; // 002x
-static size_t ynp_len = 0; // 002y
-static size_t yls_len = 0; // 002z
-static uint32_t bcvm_tick = 0; // 0030
-static uint16_t bcvm_step = 0; // 0031
+uint8_t ynp_buffer[100]; // <DEL> static убран </DEL> // 002w
+uint8_t yls_buffer[8192]; // <DEL> static убран </DEL> // 002x
+size_t ynp_len = 0; // <DEL> static убран </DEL> // 002y
+size_t yls_len = 0; // <DEL> static убран </DEL> // 002z
+uint32_t bcvm_tick = 0; // <DEL> static убран </DEL> // 0030
+uint16_t bcvm_step = 0; // <DEL> static убран </DEL> // 0031
 // SELFTEST_OK не поднят по умолчанию: борт стартует в самотесте (по умолчанию // 0032
 // тестируемся, флаг поднимается только когда самотест завершён — см. основной // 0033
 // цикл, переход по timecode_active). // 0034
-static uint8_t flags = KASU_FLAG_FUSE_ARMED; // 0035
-static uint8_t last_cmd_seq_echo = 0; // 0036
-static uint32_t last_op_seq = 0; // 0037
+uint8_t flags = KASU_FLAG_FUSE_ARMED; // <DEL> static убран </DEL> // 0035
+uint8_t last_cmd_seq_echo = 0; // <DEL> static убран </DEL> // 0036
+uint32_t last_op_seq = 0; // <DEL> static убран </DEL> // 0037
 
 // Живость источников (для seg_health в диагностическом кадре КАСУ) — // 0038
 // по такту последнего реально принятого пакета от каждого абонента. // 0039
 #define KASU_NODE_TIMEOUT_TACTS 50  // такт борта = один пакет ЯНП (~10 мс по протоколу) | da5g // 003a
-static uint32_t ynp_last_seen_packet = 0; // 003b
-static uint32_t yls_last_seen_packet = 0; // 003c
-static int ynp_ever_seen = 0; // 003d
-static int yls_ever_seen = 0; // 003e
-static int kasu_cmd_sock = -1; // 003f
+uint32_t ynp_last_seen_packet = 0; // <DEL> static убран </DEL> // 003b
+uint32_t yls_last_seen_packet = 0; // <DEL> static убран </DEL> // 003c
+int ynp_ever_seen = 0; // <DEL> static убран </DEL> // 003d
+int yls_ever_seen = 0; // <DEL> static убран </DEL> // 003e
+int kasu_cmd_sock = -1; // <DEL> static убран </DEL> // 003f
 // ----------------------------------------- // 003g
-static volatile sig_atomic_t send_enabled = 0; // 003h
-static volatile sig_atomic_t scheduled_start = 0; // 003i
-static volatile sig_atomic_t timecode_triggered = 0; // 003j
-static int log_to_console = 0; // 003k
-static int no_log = 0; // 003l
-static FILE* log_file = NULL; // 003m
-static int freq_interval_us = 0; // 003n
-static uint32_t allowed_control_ip = 0; // 003o
-static int immediate_start = 0; // 003p
-static int pattern_phase = 0; // 003q
-static int pattern_packet_count = 0; // 003r
-static int pattern_phase1_duration = PATTERN_PHASE1_PACKETS_DEFAULT; // 003s
-static int countdown_mode = 0; // 003t
-static int flight_countdown_mode = 0; // 003u
-static int stop_activated = 0; // 003v
-static uint64_t last_countdown_print = 0; // 003w
-static uint64_t last_idle_print = 0; // 003x
-static int recv_sock = -1; // 003x0 — сокет приёма от ЯНП (240), файлово-статический для обёрток
-static int send_sock = -1; // 003y
-static struct sockaddr_in target_remote_addr; // 003z
-static uint64_t schedule_packet = 0; // 0040
-static uint64_t timecode_start_packet = 0; // 0041
-static uint64_t program_start_packet = 0; // 0042
+volatile sig_atomic_t send_enabled = 0; // <DEL> static убран </DEL> // 003h
+volatile sig_atomic_t scheduled_start = 0; // <DEL> static убран </DEL> // 003i
+volatile sig_atomic_t timecode_triggered = 0; // <DEL> static убран </DEL> // 003j
+int log_to_console = 0; // <DEL> static убран </DEL> // 003k
+int no_log = 0; // <DEL> static убран </DEL> // 003l
+FILE* log_file = NULL; // <DEL> static убран </DEL> // 003m
+int freq_interval_us = 0; // <DEL> static убран </DEL> // 003n
+uint32_t allowed_control_ip = 0; // <DEL> static убран </DEL> // 003o
+int immediate_start = 0; // <DEL> static убран </DEL> // 003p
+int pattern_phase = 0; // <DEL> static убран </DEL> // 003q
+int pattern_packet_count = 0; // <DEL> static убран </DEL> // 003r
+int pattern_phase1_duration = PATTERN_PHASE1_PACKETS_DEFAULT; // <DEL> static убран </DEL> // 003s
+int countdown_mode = 0; // <DEL> static убран </DEL> // 003t
+int flight_countdown_mode = 0; // <DEL> static убран </DEL> // 003u
+int stop_activated = 0; // <DEL> static убран </DEL> // 003v
+uint64_t last_countdown_print = 0; // <DEL> static убран </DEL> // 003w
+uint64_t last_idle_print = 0; // <DEL> static убран </DEL> // 003x
+int recv_sock = -1; // <DEL> static убран </DEL> // 003x0
+int send_sock = -1; // <DEL> static убран </DEL> // 003y
+struct sockaddr_in target_remote_addr; // <DEL> static убран </DEL> // 003z
+uint64_t schedule_packet = 0; // <DEL> static убран </DEL> // 0040
+uint64_t timecode_start_packet = 0; // <DEL> static убран </DEL> // 0041
+uint64_t program_start_packet = 0; // <DEL> static убран </DEL> // 0042
 
-static struct Timecode timecodes[MAX_TIMECODES]; // 0043
-static int timecode_count = 0; // 0044
-static int timecode_active = 0; // 0045
-static int32_t timecode_elapsed_packets = 0; // 0046
-static int current_timecode_index = -1; // 0047
-static const char* timecode_file = NULL; // 0048
-static const char* commands_file = NULL; // 0049
-static int64_t start_delay_packets = -1; // 004a
-static int64_t schedule_delay_packets = 0; // 004b
-static int start_time_h = -1, start_time_m = -1, start_time_s = -1; // 004c
-static int timecode_sending = 0; // 004d
-static int msb_set = 0; // 004e
-static int64_t first_timecode_offset_packets = 0; // 004f
-static uint64_t first_timecode_packet = 0; // 004g
-static uint64_t journal_start_packet = 0; // 004h
-static uint32_t packet_counter = 0; // 004i
-static uint32_t current_trigger_tact = 0; // 004j
-static uint32_t prev_trigger_tact = 0; // 004k
-static int32_t time_offset_sec = 0; // 004l
-static int32_t overflow_compensation = 0; // 004m
-static int32_t pending_target_sec = -1; // 004n
-static const char* time_offset_file = "time_offset.txt"; // 004o
-#define MAX_JOURNAL_ENTRIES 1000000 // 004p
-static char journal[MAX_JOURNAL_ENTRIES][256]; // 004q
-static int journal_count = 0; // 004r
-static int cmd_sent_counter = 0; // 004s
-static int command_duration_packets = COMMAND_DURATION_MS_DEFAULT / 10; // 004t
-static int debug_mode = 0; // 004u
-static int debug_full = 0; // 004v
-static int save_timecodes_enabled = 0; // 004w
-static const char* save_timecodes_file = NULL; // 004x
-static int no_accumulate = 0; // 004y
-#define MAX_ACTIVE_TIMECODES 64 // 004z
-static struct { // 0050
+struct Timecode timecodes[MAX_TIMECODES]; // <DEL> static убран </DEL> // 0043
+int timecode_count = 0; // <DEL> static убран </DEL> // 0044
+int timecode_active = 0; // <DEL> static убран </DEL> // 0045
+int32_t timecode_elapsed_packets = 0; // <DEL> static убран </DEL> // 0046
+int current_timecode_index = -1; // <DEL> static убран </DEL> // 0047
+const char* timecode_file = NULL; // <DEL> static убран </DEL> // 0048
+const char* commands_file = NULL; // <DEL> static убран </DEL> // 0049
+int64_t start_delay_packets = -1; // <DEL> static убран </DEL> // 004a
+int64_t schedule_delay_packets = 0; // <DEL> static убран </DEL> // 004b
+int start_time_h = -1, start_time_m = -1, start_time_s = -1; // <DEL> static убран </DEL> // 004c
+int timecode_sending = 0; // <DEL> static убран </DEL> // 004d
+int msb_set = 0; // <DEL> static убран </DEL> // 004e
+int64_t first_timecode_offset_packets = 0; // <DEL> static убран </DEL> // 004f
+uint64_t first_timecode_packet = 0; // <DEL> static убран </DEL> // 004g
+uint64_t journal_start_packet = 0; // <DEL> static убран </DEL> // 004h
+uint32_t packet_counter = 0; // <DEL> static убран </DEL> // 004i
+uint32_t current_trigger_tact = 0; // <DEL> static убран </DEL> // 004j
+uint32_t prev_trigger_tact = 0; // <DEL> static убран </DEL> // 004k
+int32_t time_offset_sec = 0; // <DEL> static убран </DEL> // 004l
+int32_t overflow_compensation = 0; // <DEL> static убран </DEL> // 004m
+int32_t pending_target_sec = -1; // <DEL> static убран </DEL> // 004n
+const char* time_offset_file = "time_offset.txt"; // <DEL> static убран </DEL> // 004o
+char journal[MAX_JOURNAL_ENTRIES][256]; // <DEL> static убран </DEL> // 004q
+int journal_count = 0; // <DEL> static убран </DEL> // 004r
+int cmd_sent_counter = 0; // <DEL> static убран </DEL> // 004s
+int command_duration_packets = COMMAND_DURATION_MS_DEFAULT / 10; // <DEL> static убран </DEL> // 004t
+int debug_mode = 0; // <DEL> static убран </DEL> // 004u
+int debug_full = 0; // <DEL> static убран </DEL> // 004v
+int save_timecodes_enabled = 0; // <DEL> static убран </DEL> // 004w
+const char* save_timecodes_file = NULL; // <DEL> static убран </DEL> // 004x
+int no_accumulate = 0; // <DEL> static убран </DEL> // 004y
+struct { // <DEL> static убран </DEL> // 0050
     const char* name; // 0051
     int32_t lifetime_packets; // 0052
     uint8_t byte7; // 0053
 } active_timecodes[MAX_ACTIVE_TIMECODES]; // 0054
-static int active_timecode_count = 0; // 0055
-static uint64_t last_debug_print = 0; // 0056
-static uint64_t last_active_debug_print = 0; // 0057
-static int last_debug_byte7_tick = 0; // 0058
-static int trigger_skip_count = 1; // 0059
-static uint32_t trigger_skip_counter = 0; // 005a
-static int send_repeat_count = 1; // 005b
-static int command_byte_index = COMMAND_BYTE_INDEX_DEFAULT; // 005c
-static int tftp_sock = -1; // 005d
-static uint32_t sent_to_230 = 0; // 005e
-static uint32_t received_from_230 = 0; // 005f
-static uint64_t last_loss_print = 0; // 005g
+int active_timecode_count = 0; // <DEL> static убран </DEL> // 0055
+uint64_t last_debug_print = 0; // <DEL> static убран </DEL> // 0056
+uint64_t last_active_debug_print = 0; // <DEL> static убран </DEL> // 0057
+int last_debug_byte7_tick = 0; // <DEL> static убран </DEL> // 0058
+int trigger_skip_count = 1; // <DEL> static убран </DEL> // 0059
+uint32_t trigger_skip_counter = 0; // <DEL> static убран </DEL> // 005a
+int send_repeat_count = 1; // <DEL> static убран </DEL> // 005b
+int command_byte_index = COMMAND_BYTE_INDEX_DEFAULT; // <DEL> static убран </DEL> // 005c
+int tftp_sock = -1; // <DEL> static убран </DEL> // 005d
+uint32_t sent_to_230 = 0; // <DEL> static убран </DEL> // 005e
+uint32_t received_from_230 = 0; // <DEL> static убран </DEL> // 005f
+uint64_t last_loss_print = 0; // <DEL> static убран </DEL> // 005g
 
 // === Методы-обёртки для обмена с ЯЛС (230) === // 005g1
 static int send_to_230(const YlsRequestPacket* req);   // отправка 80-байтного пакета на ЯЛС | 005g2
@@ -338,9 +336,9 @@ static void log_event(const char* msg) { // 008b
 // пока БЦВМ в самотестировании и с запретом на необратимые операции команда 0 с активной маской НЕВОЗМОЖНА // 008m
 // ВАЖНО! // 008n
 //ВСЕ ЦИКЛЫ РАБОТЫ ЗАВЯЗАНЫ ТОЛЬКО НА ТРИГЕРАХ ЯНП. // 008o
-#define TEST_INTERVAL_PACKETS 1000 // Интервал тестов в пакетах ЯНП (1000 пакетов = 10 сек) | da5g // 008p
-static uint32_t last_test_packet = 0; // 008q
-static int current_test_state = 0; // 0 - нет теста, 1 - TEST1, 2 - TEST2 | da5g // 008r
+// <DEL> TEST_INTERVAL_PACKETS перенесён в config.h </DEL> // 008p
+uint32_t last_test_packet = 0; // <DEL> static убран </DEL> // 008q
+int current_test_state = 0; // <DEL> static убран </DEL> // 008r
 
 static void print_countdown(void) { // 008s
     char tbuf[16]; // 008t
