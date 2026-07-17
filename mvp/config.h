@@ -152,10 +152,11 @@ extern uint64_t last_loss_print;
 extern struct TimecodeCommand timecode_commands[];
 extern int timecode_command_count;
 extern int active_timecode_count;
-extern struct {
+struct active_timecode_t {
     const char* name;
     int32_t lifetime_packets;
     uint8_t byte7;
-} active_timecodes[MAX_ACTIVE_TIMECODES];
+};
+extern struct active_timecode_t active_timecodes[MAX_ACTIVE_TIMECODES];
 
 #endif // CONFIG_H

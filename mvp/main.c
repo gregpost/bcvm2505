@@ -143,11 +143,7 @@ int debug_full = 0; // <DEL> static убран </DEL> // 004v
 int save_timecodes_enabled = 0; // <DEL> static убран </DEL> // 004w
 const char* save_timecodes_file = NULL; // <DEL> static убран </DEL> // 004x
 int no_accumulate = 0; // <DEL> static убран </DEL> // 004y
-struct { // <DEL> static убран </DEL> // 0050
-    const char* name; // 0051
-    int32_t lifetime_packets; // 0052
-    uint8_t byte7; // 0053
-} active_timecodes[MAX_ACTIVE_TIMECODES]; // 0054
+struct active_timecode_t active_timecodes[MAX_ACTIVE_TIMECODES]; // <DEL> static убран </DEL> // 0050-0054
 int active_timecode_count = 0; // <DEL> static убран </DEL> // 0055
 uint64_t last_debug_print = 0; // <DEL> static убран </DEL> // 0056
 uint64_t last_active_debug_print = 0; // <DEL> static убран </DEL> // 0057
@@ -332,8 +328,8 @@ static void print_flight_countdown(void) { // 009e
     } // 009r
 } // 009s
 
-static uint8_t get_timecode_byte7(const char* name); // 009t
-static int timecode_commands_has_cmd(const char* name); // 009u
+// <DEL> static декларации удалены — функции перенесены в timecode.c </DEL> // 009t
+// <DEL> static декларации удалены — функции перенесены в timecode.c </DEL> // 009u
 
 static const struct Timecode default_timecodes[] = { // 009v
     {"TIMECODE_1", -500}, // 009w
@@ -372,7 +368,7 @@ static const struct Timecode default_timecodes[] = { // 009v
 }; // 00at
 static const int default_timecode_count = sizeof(default_timecodes) / sizeof(default_timecodes[0]); // 00au
 
-static void load_commands_from_file(const char* filename); // 00av
+// <DEL> static декларация удалена — функция перенесена в timecode.c </DEL> // 00av
 // <DEL> parse_timecode_data перенесена в timecode.c </DEL> // 00ax-00cb
 
 // <DEL> load_timecodes перенесена в timecode.c </DEL> // 00cc-00dq
