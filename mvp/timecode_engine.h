@@ -55,10 +55,20 @@ int timecode_commands_has_cmd(const char* name);              // проверк�
 int has_timecode_commands(void);                              // проверка: есть ли команды среди загруженных таймкодов | da5g
 void parse_timecode_data(const char* data, ssize_t len);      // парсинг файла таймкодов из буфера | da5g
 void load_commands_from_file(const char* filename);           // загрузка словаря команд из файла | da5g
+void load_timecodes(FILE* log_file, const char* commands_file); // инициализация: загрузка команд и сброс состояния таймкодов | da5g
 void process_timecodes(int32_t elapsed_packets);              // обработка таймкодов по истекшим пакетам | da5g
 void update_active_timecodes(void);                           // обновление времени жизни активных таймкодов | da5g
 uint8_t calc_active_byte7(void);                              // вычисление суммарной маски активных команд | da5g
 const char* get_system_state(void);                           // возвращает текстовое состояние системы | da5g
 const char* get_current_command_name(void);                   // возвращает имя текущей активной команды | da5g
+void print_countdown(uint32_t current_trigger_tact,           // вывод обратного отсчёта до старта | da5g
+                     uint64_t first_timecode_packet,          // пакет первой команды | da5g
+                     uint64_t schedule_packet,                // пакет запланированного старта | da5g
+                     uint64_t packet_counter,                 // текущий счётчик пакетов | da5g
+                     void (*format_time_cb)(uint32_t, char*, size_t)); // callback форматирования времени | da5g
+void print_flight_countdown(uint32_t current_trigger_tact,    // вывод полётного времени после старта | da5g
+                            uint64_t schedule_packet,         // пакет запланированного старта | da5g
+                            uint64_t packet_counter,          // текущий счётчик пакетов | da5g
+                            void (*format_time_cb)(uint32_t, char*, size_t)); // callback форматирования времени | da5g
 
 #endif // TIMECODE_ENGINE_H

@@ -283,3 +283,67 @@ const char* get_current_command_name(void) {                   // возвращ
     }                                                          // | da5g
     return "—";                                                // нет ни активных, ни текущего — прочерк | da5g
 }                                                              // | da5g
+
+void load_timecodes(FILE* log_file, const char* commands_file) { // инициализация: загрузка команд и сброс состояния | da5g
+    if (commands_file) {                                       // если указан файл команд через -cc | da5g
+        load_commands_from_file(commands_file);                // загружаем команды из указанного файла | da5g
+    } else {                                                   // иначе используем стандартный файл | da5g
+        load_commands_from_file("commands.ini");               // загружаем команды из commands.ini | da5g
+    }                                                          // | da5g
+    timecode_count = 0;                                        // сбрасываем счётчик таймкодов перед ожиданием UDP/TFTP | da5g
+    if (start_delay_packets >= 0) {                            // если в конфиге была задержка старта | da5g
+        if (log_file) fprintf(log_file, "Задержка старта из конфига: %lld пакетов (%lld мс)\n", start_delay_packets, start_delay_packets * 10); // лог в файл | da5g
+    }                                                          // | da5g
+    if (timecode_count > 0) {                                  // если таймкоды уже загружены (редкий случай) | da5g
+        if (log_file) {                                        // если файл лога открыт | da5g
+            fprintf(log_file, "Загружено таймкодов: %d\n", timecode_count); // пишем количество | da5g
+            fprintf(log_file, "\n=== Полный список таймкодов ===\n"); // заголовок списка | da5g
+            for (int i = 0; i < timecode_count; i++) {         // перебор всех таймкодов | da5g
+                int32_t packets = timecodes[i].offset_ms;      // получаем смещение в пакетах | da5g
+                fprintf(log_file, "  %2d. %s | %d пакетов (%d.%03d сек)\n", i + 1, timecodes[i].name, packets, packets / 100, abs(packets) % 100 * 10); // форматированный вывод | da5g
+            }                                                  // | da5g
+            int found_commands = 0;                            // флаг наличия команд | da5g
+            for (int i = 0; i < timecode_count; i++) {         // перебор для поиска команд | da5g
+                uint8_t byte7 = get_timecode_byte7(timecodes[i].name); // получаем byte7 команды | da5g
+                if (byte7 != 0) {                              // если команда не нулевая | da5g
+                    fprintf(log_file, "Команда: %s | таймкод: %d пакетов (%d.%03d сек)\n", timecodes[i].name, timecodes[i].offset_ms, timecodes[i].offset_ms / 100, abs(timecodes[i].offset_ms) % 100 * 10); // вывод команды | da5g
+                    found_commands = 1;                        // отметили, что команды есть | da5g
+                }                                              // | da5g
+            }                                                  // | da5g
+            if (!found_commands) fprintf(log_file, "В файле таймкодов не найдено ни одной команды из контейнера\n"); // предупреждение | da5g
+        }                                                      // | da5g
+    }                                                          // | da5g
+    if (log_file) fflush(log_file);                            // сброс буфера лога на диск | da5g
+}                                                              // | da5g
+
+void print_countdown(uint32_t current_trigger_tact,            // вывод обратного отсчёта до старта | da5g
+                     uint64_t first_timecode_packet,           // пакет первой команды | da5g
+                     uint64_t schedule_packet,                 // пакет запланированного старта | da5g
+                     uint64_t packet_counter,                  // текущий счётчик пакетов | da5g
+                     void (*format_time_cb)(uint32_t, char*, size_t)) { // callback форматирования времени | da5g
+    char tbuf[16];                                             // буфер для форматированного времени | da5g
+    format_time_cb(current_trigger_tact, tbuf, sizeof(tbuf)); // форматируем текущее время через callback | da5g
+    int64_t to_first = first_timecode_packet - packet_counter; // пакетов до первой команды | da5g
+    int64_t to_start = schedule_packet - packet_counter;       // пакетов до старта | da5g
+    printf("[%s] Время до первой команды: %lld сек. Время до старта: %lld сек\n", // вывод информации | da5g
+           tbuf, (to_first + 99) / 100, (to_start + 99) / 100); // округление до секунд вверх | da5g
+}                                                              // | da5g
+
+void print_flight_countdown(uint32_t current_trigger_tact,     // вывод полётного времени после старта | da5g
+                            uint64_t schedule_packet,          // пакет запланированного старта | da5g
+                            uint64_t packet_counter,           // текущий счётчик пакетов | da5g
+                            void (*format_time_cb)(uint32_t, char*, size_t)) { // callback форматирования времени | da5g
+    char tbuf[16];                                             // буфер для форматированного времени | da5g
+    format_time_cb(current_trigger_tact, tbuf, sizeof(tbuf)); // форматируем текущее время через callback | da5g
+    int64_t to_start = schedule_packet - packet_counter;       // пакетов до старта (отрицательное после старта) | da5g
+    const char* cmd = get_current_command_name();              // получаем имя текущей команды | da5g
+    int64_t diff = (to_start + 99) / 100;                      // переводим в секунды с округлением | da5g
+    if (stop_activated) {                                      // если активирован стоп | da5g
+        diff = -diff;                                          // инвертируем знак для отображения времени полёта | da5g
+    }                                                          // | da5g
+    if (diff >= 0) {                                           // если ещё не стартовали | da5g
+        printf("[%s] Команда %s. Время до старта: %lld сек\n", tbuf, cmd, diff); // вывод до старта | da5g
+    } else {                                                   // если уже летим | da5g
+        printf("[%s] Команда %s. Время полёта: %lld сек\n", tbuf, cmd, -diff); // вывод времени полёта | da5g
+    }                                                          // | da5g
+}                                                              // | da5g
