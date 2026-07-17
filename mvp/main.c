@@ -22,45 +22,10 @@
 #include "timecode.h"                  // parse_timecode_data, load_timecodes, process_timecodes, update_active_timecodes, calc_active_byte7 | da5g // 000h1
 #include "udp_io.h"                    // send_to_230, recv_from_230, recv_from_240 | da5g // 000h2
 #include "kasu_handler.h"              // kasu_process_incoming, kasu_send_diag_if_fresh, kasu_update_step_and_flags | da5g // 000h3
+#include "timecode_data.h"             // get_current_command_name, timecodes, timecode_commands, default_timecodes | da5g // 000h4
 // <DEL> дефайны, структуры и выбор маршрута перенесены в config.h </DEL> // 000h
 
-struct TimecodeCommand timecode_commands[] = { // <DEL> static убран, extern в config.h </DEL> | da5g // 001u
-    {"TIMECODE_1",  0x00}, // 001v
-    {"TIMECODE_2",  0x01}, // 001w
-    {"TIMECODE_3",  0x02}, // 001x
-    {"TIMECODE_4",  0x04}, // 001y
-    {"TIMECODE_5",  0x08}, // 001z
-    {"TIMECODE_6",  0x10}, // 0020
-    {"TIMECODE_7",  0x20}, // 0021
-    {"TIMECODE_8",  0x40}, // 0022
-    {"TIMECODE_9",  0x00}, // 0023
-    {"TIMECODE_10", 0x01}, // 0024
-    {"TIMECODE_11", 0x02}, // 0025
-    {"TIMECODE_12", 0x04}, // 0026
-    {"TIMECODE_13", 0x08}, // 0027
-    {"TIMECODE_14", 0x10}, // 0028
-    {"TIMECODE_15", 0x20}, // 0029
-    {"TIMECODE_16", 0x40}, // 002a
-    {"TIMECODE_17", 0x00}, // 002b
-    {"TIMECODE_18", 0x01}, // 002c
-    {"TIMECODE_19", 0x02}, // 002d
-    {"TIMECODE_20", 0x04}, // 002e
-    {"TIMECODE_21", 0x08}, // 002f
-    {"TIMECODE_22", 0x10}, // 002g
-    {"TIMECODE_23", 0x20}, // 002h
-    {"TIMECODE_24", 0x40}, // 002i
-    {"TIMECODE_25", 0x00}, // 002j
-    {"TIMECODE_26", 0x01}, // 002k
-    {"TIMECODE_27", 0x02}, // 002l
-    {"TIMECODE_28", 0x04}, // 002m
-    {"TIMECODE_29", 0x08}, // 002n
-    {"TIMECODE_30", 0x10}, // 002o
-    {"TIMECODE_31", 0x20}, // 002p
-    {"TIMECODE_32", 0x40}, // 002q
-    {"TIMECODE_33", 0x00} // 002r
-}; // 002s
-
-int timecode_command_count = sizeof(timecode_commands) / sizeof(timecode_commands[0]); // <DEL> static убран </DEL> // 002t
+// <DEL> timecode_commands и timecode_command_count перенесены в timecode_data.c </DEL> // 001u-002t
 
 volatile sig_atomic_t running = 1; // <DEL> static убран </DEL> // 002u
 #ifdef STRAIGHT_DIAG
@@ -115,8 +80,7 @@ uint64_t schedule_packet = 0; // <DEL> static убран </DEL> // 0040
 uint64_t timecode_start_packet = 0; // <DEL> static убран </DEL> // 0041
 uint64_t program_start_packet = 0; // <DEL> static убран </DEL> // 0042
 
-struct Timecode timecodes[MAX_TIMECODES]; // <DEL> static убран </DEL> // 0043
-int timecode_count = 0; // <DEL> static убран </DEL> // 0044
+// <DEL> timecodes и timecode_count перенесены в timecode_data.c </DEL> // 0043-0044
 int timecode_active = 0; // <DEL> static убран </DEL> // 0045
 int32_t timecode_elapsed_packets = 0; // <DEL> static убран </DEL> // 0046
 int current_timecode_index = -1; // <DEL> static убран </DEL> // 0047
@@ -300,20 +264,7 @@ static void print_countdown(void) { // 008s
            tbuf, (to_first + 99) / 100, (to_start + 99) / 100); // 008y
 } // 008z
 
-static const char* get_current_command_name(void) { // 0090
-    if (active_timecode_count > 0) { // 0091
-        for (int i = active_timecode_count - 1; i >= 0; i--) { // 0092
-            if (active_timecodes[i].byte7 != 0 || strcmp(active_timecodes[i].name, "START_BIT7") != 0) { // 0093
-                return active_timecodes[i].name; // 0094
-            } // 0095
-        } // 0096
-        return active_timecodes[active_timecode_count - 1].name; // 0097
-    } // 0098
-    if (current_timecode_index >= 0 && current_timecode_index < timecode_count) { // 0099
-        return timecodes[current_timecode_index].name; // 009a
-    } // 009b
-    return "—"; // 009c
-} // 009d
+// <DEL> get_current_command_name перенесена в timecode_data.c </DEL> // 0090-009d
 
 static void print_flight_countdown(void) { // 009e
     char tbuf[16]; // 009f
@@ -334,42 +285,7 @@ static void print_flight_countdown(void) { // 009e
 // <DEL> static декларации удалены — функции перенесены в timecode.c </DEL> // 009t
 // <DEL> static декларации удалены — функции перенесены в timecode.c </DEL> // 009u
 
-static const struct Timecode default_timecodes[] = { // 009v
-    {"TIMECODE_1", -500}, // 009w
-    {"TIMECODE_2", -400}, // 009x
-    {"TIMECODE_3", -300}, // 009y
-    {"TIMECODE_4", -200}, // 009z
-    {"TIMECODE_5", -100}, // 00a0
-    {"TIMECODE_6", 0}, // 00a1
-    {"TIMECODE_7", 100}, // 00a2
-    {"TIMECODE_8", 200}, // 00a3
-    {"TIMECODE_9", 300}, // 00a4
-    {"TIMECODE_10", 400}, // 00a5
-    {"TIMECODE_11", 500}, // 00a6
-    {"TIMECODE_12", 600}, // 00a7
-    {"TIMECODE_13", 700}, // 00a8
-    {"TIMECODE_14", 800}, // 00a9
-    {"TIMECODE_15", 900}, // 00aa
-    {"TIMECODE_16", 1000}, // 00ab
-    {"TIMECODE_17", 1100}, // 00ac
-    {"TIMECODE_18", 1200}, // 00ad
-    {"TIMECODE_19", 1300}, // 00ae
-    {"TIMECODE_20", 1400}, // 00af
-    {"TIMECODE_21", 1500}, // 00ag
-    {"TIMECODE_22", 1600}, // 00ah
-    {"TIMECODE_23", 1700}, // 00ai
-    {"TIMECODE_24", 1800}, // 00aj
-    {"TIMECODE_25", 1900}, // 00ak
-    {"TIMECODE_26", 2000}, // 00al
-    {"TIMECODE_27", 2100}, // 00am
-    {"TIMECODE_28", 2200}, // 00an
-    {"TIMECODE_29", 2300}, // 00ao
-    {"TIMECODE_30", 2400}, // 00ap
-    {"TIMECODE_31", 2500}, // 00aq
-    {"TIMECODE_32", 2600}, // 00ar
-    {"TIMECODE_33", 2700} // 00as
-}; // 00at
-static const int default_timecode_count = sizeof(default_timecodes) / sizeof(default_timecodes[0]); // 00au
+// <DEL> default_timecodes и default_timecode_count перенесены в timecode_data.c </DEL> // 009v-00au
 
 // <DEL> static декларация удалена — функция перенесена в timecode.c </DEL> // 00av
 // <DEL> parse_timecode_data перенесена в timecode.c </DEL> // 00ax-00cb
