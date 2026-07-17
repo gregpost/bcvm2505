@@ -9,7 +9,7 @@
 #include "config.h"      // log_file, no_log, command_byte_index, timecode_count, timecode_active, ...
 #include "log_utils.h"   // собственные декларации
 #include "time_utils.h"  // format_time
-#include "udp_io.h"      // send_to_230
+#include "io_interface.h"  // send_to_230
 #include "timecode_data.h" // get_current_command_name, timecodes
 #include "yls_packet.h"  // YlsRequestPacket, yls_init_request
 
@@ -149,4 +149,136 @@ void signal_handler(int sig) {
         }
     }
     running = 0;
+}
+
+void print_help(void) {
+    printf("yav_client v%s\n\n", BCVM_VERSION);
+    printf("Использование: yav_client [опции]\n\n");
+    printf("Опции:\n");
+    printf("  -h, --help           Показать эту справку\n");
+    printf("  -l, --log-console    Дублировать логи в консоль\n");
+    printf("  -n, --no-log         Отключить логирование пакетов\n");
+    printf("  -d, --debug          Включить отладочный вывод\n");
+    printf("  -df, --debug-full    Расширенный отладочный вывод (каждые 4 пакета)\n");
+    printf("  -na, --no-accumulate Не суммировать маски светодиодов\n");
+    printf("  -st, --save-timecodes [файл]  Сохранить журнал пакетов в файл (по умолчанию log.txt)\n");
+    printf("  -f <Гц>              Частота отправки пакетов (0 = по триггеру)\n");
+    printf("  -p <пакетов>          Длительность горения светодиодов в пакетах\n");
+    printf("  -c <октет>           Последний октет IP для команд (192.168.17.X)\n");
+    printf("  -i                   Немедленный старт по команде\n");
+    printf("  -s                   Включить отправку при старте\n");
+    printf("  -cc <файл>           Файл словаря команд (timecode=byte7)\n");
+    printf("  -k, --skip <N>       Обрабатывать каждый N-й пакет от 240 хоста (по умолчанию 1)\n");
+    printf("  -r, --repeat <N>     Отправлять ответный пакет N раз подряд (по умолчанию 1)\n");
+    printf("  -b, --byte <N>       Номер байта для команд (по умолчанию %d)\n", COMMAND_BYTE_INDEX_DEFAULT);
+    printf("  -t, --time <ЧЧ:ММ:СС> Задать текущее время и сохранить смещение\n");
+    printf("  -cd, --char-dev      Обмен с ЯЛС/ЯНП через символьное устройство /dev/yav\n");
+}
+
+void print_loss_stats(void) {
+    extern uint32_t sent_to_230;
+    extern uint32_t received_from_230;
+    extern uint64_t last_loss_print;
+    extern uint32_t packet_counter;
+    if (sent_to_230 > 0 && (packet_counter - last_loss_print) >= 100) {
+        uint32_t lost = sent_to_230 - received_from_230;
+        printf("[Потери] отправлено: %u, принято: %u, потеряно: %u (%.1f%%)\n",
+               sent_to_230, received_from_230, lost,
+               sent_to_230 > 0 ? (float)lost / sent_to_230 * 100.0f : 0.0f);
+        last_loss_print = packet_counter;
+    }
+}
+
+void check_start_conditions(void) {
+    extern int scheduled_start;
+    extern uint32_t packet_counter;
+    extern uint64_t first_timecode_packet;
+    extern int send_enabled;
+    extern int countdown_mode;
+    extern int flight_countdown_mode;
+    extern uint64_t last_countdown_print;
+    extern int pattern_phase;
+    extern int pattern_packet_count;
+    extern int timecode_active;
+    extern uint64_t timecode_start_packet;
+    extern int32_t timecode_elapsed_packets;
+    extern int64_t first_timecode_offset_packets;
+    extern int current_timecode_index;
+    extern int msb_set;
+    extern int active_timecode_count;
+    extern int stop_activated;
+    extern uint64_t last_idle_print;
+    extern uint32_t current_trigger_tact;
+    if (scheduled_start && packet_counter >= first_timecode_packet) {
+        send_enabled = 1;
+        scheduled_start = 0;
+        countdown_mode = 0;
+        flight_countdown_mode = 1;
+        last_countdown_print = 0;
+        pattern_phase = 0;
+        pattern_packet_count = 0;
+        timecode_active = 1;
+        timecode_start_packet = packet_counter;
+        timecode_elapsed_packets = first_timecode_offset_packets;
+        current_timecode_index = -1;
+        msb_set = 0;
+        active_timecode_count = 0;
+    }
+    if (!send_enabled && !scheduled_start && !countdown_mode && (packet_counter - last_idle_print) >= 100) {
+        char tbuf[16];
+        format_time(current_trigger_tact, tbuf, sizeof(tbuf));
+        printf("[%s] Ожидание команды\n", tbuf);
+        last_idle_print = packet_counter;
+    }
+    if (stop_activated && (packet_counter - last_idle_print) >= 100) {
+        char tbuf[16];
+        format_time(current_trigger_tact, tbuf, sizeof(tbuf));
+        printf("[%s] Ожидание команды\n", tbuf);
+        last_idle_print = packet_counter;
+    }
+    if (countdown_mode && (packet_counter - last_countdown_print) >= 100) {
+        print_countdown();
+        last_countdown_print = packet_counter;
+    }
+}
+
+void update_flight_countdown(void) {
+    extern int flight_countdown_mode;
+    extern uint32_t packet_counter;
+    extern uint64_t last_countdown_print;
+    extern int timecode_active;
+    extern int active_timecode_count;
+    extern int current_timecode_index;
+    extern int timecode_count;
+    if (flight_countdown_mode && (packet_counter - last_countdown_print) >= 100) {
+        if (timecode_active && active_timecode_count == 0 && current_timecode_index + 1 >= timecode_count) {
+            flight_countdown_mode = 0;
+        } else {
+            print_flight_countdown();
+        }
+        last_countdown_print = packet_counter;
+    }
+}
+
+void process_control_packet(int control_sock, uint8_t* buffer,
+                            struct sockaddr_in* from_addr, socklen_t* from_len) {
+    extern uint32_t allowed_control_ip;
+    extern uint32_t packet_counter;
+    extern uint64_t journal_start_packet;
+    ssize_t recvd = recvfrom(control_sock, buffer, BUFFER_SIZE, 0,
+                              (struct sockaddr*)from_addr, from_len);
+    if (recvd <= 0) return;
+    if (allowed_control_ip != 0 && from_addr->sin_addr.s_addr != allowed_control_ip) return;
+    printf("\n=== Принятый файл таймкодов (UDP) ===\n");
+    fwrite(buffer, 1, recvd, stdout);
+    printf("\n=== Конец файла ===\n\n");
+    extern void parse_timecode_data(const char* data, ssize_t len);
+    extern void init_timecodes_and_schedule(void);
+    extern int timecode_count;
+    parse_timecode_data((const char*)buffer, recvd);
+    if (timecode_count > 0) {
+        journal_start_packet = packet_counter;
+        printf("Принято таймкодов по UDP: %d\n", timecode_count);
+        init_timecodes_and_schedule();
+    }
 }
