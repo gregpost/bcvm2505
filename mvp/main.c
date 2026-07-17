@@ -20,63 +20,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.04" // пропуск создания UDP-сокетов при --char-dev | da5g // 000h
-#define BUFFER_SIZE 65536 // 000i
-#define TRIGGER_IP "192.168.17.240" // 000j
-#define LOCAL_TRIGGER_PORT 100 // 000k
-#define REMOTE_TRIGGER_PORT 200 // 000l
-#define TARGET_IP "192.168.17.230" // 000m
-#define LOCAL_TARGET_PORT 200 // 000n
-#define REMOTE_TARGET_PORT 101 // 000o
-#define LOCAL_CONTROL_PORT 4000 // 000p
-#define PAYLOAD_SIZE 80 // 000q
-#define COMMAND_BYTE_INDEX_DEFAULT 7 // 000r
-#define PATTERN_PHASE1_PACKETS_DEFAULT 50 // 000s
-#define COMMAND_DURATION_MS_DEFAULT 500 // 000t
-#define BYTE7_PHASE1 0x1F // 000u
-#define BYTE7_PHASE2 0xE0 // 000v
-#define MAX_TIMECODES 64 // 000w
-#define MAX_TIMECODE_NAME 128 // 000x
-#define MAX_LINE 256 // 000y
-#define TFTP_PORT 69 // 000z
-#define TFTP_BUF_SIZE 516 // 0010
-#define TFTP_DATA_SIZE 512 // 0011
-#define CHAR_DEV_PATH "/dev/yav"       // путь к символьному устройству ядра // 0011a
-#define OP_RRQ 1 // 0012
-#define OP_WRQ 2 // 0013
-#define OP_DATA 3 // 0014
-#define OP_ACK 4 // 0015
-#define OP_ERROR 5 // 0016
-
-
-// ===== Выбор маршрута диагностики и команд ===== // 0017
-// Раскомментируйте одну из строк: // 0018
-#define STRAIGHT_DIAG      // Прямая связь с КАСУ - ОСНОВНОЙ РЕЖИМ (решение 10.07.2026) | da5g // 0019
-//#define ROUTE_DIAG         // Через ЯЛС (запасной режим, условная компиляция) // 001a
-
-#if defined(STRAIGHT_DIAG) && defined(ROUTE_DIAG) // 001b
-    #error "Выбрать только один режим: STRAIGHT_DIAG или ROUTE_DIAG" // 001c
-#endif // 001d
-
-#if !defined(STRAIGHT_DIAG) && !defined(ROUTE_DIAG) // 001e
-    // По умолчанию – старая модель // 001f
-    #define STRAIGHT_DIAG // 001g
-#endif // 001h
-
-#ifdef STRAIGHT_DIAG // 001i
-    #define KASU_DIAG_IP   "192.168.17.25"   // Реальный IP КАСУ | da5g // 001j
-    #define KASU_DIAG_PORT 15000                // Порт, на котором КАСУ слушает диагностику | da5g // 001k
-#endif // 001l
-
-struct Timecode { // 001m
-    char name[MAX_TIMECODE_NAME]; // 001n
-    int32_t offset_ms; // 001o
-}; // 001p
-
-struct TimecodeCommand { // 001q
-    char name[MAX_TIMECODE_NAME]; // 001r
-    uint8_t byte7; // 001s
-}; // 001t
+// <DEL> дефайны, структуры и выбор маршрута перенесены в config.h </DEL> // 000h
 
 static struct TimecodeCommand timecode_commands[] = { // 001u
     {"TIMECODE_1",  0x00}, // 001v
