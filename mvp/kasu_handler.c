@@ -4,6 +4,7 @@
 #include <stdio.h>         // printf, fprintf
 #include <stdint.h>        // uint8_t, uint32_t
 #include <string.h>        // strstr
+#include <unistd.h>        // close
 #include <sys/socket.h>    // sendto, recvfrom, struct sockaddr_in
 #include <poll.h>          // pollfd, poll, POLLIN
 #include <netinet/in.h>    // struct sockaddr_in (полное определение)
@@ -11,6 +12,7 @@
 #include "config.h"        // kasu_cmd_sock, flags, bcvm_tick, bcvm_step, last_cmd_seq_echo, ...
 #include "kasu_protocol.h" // KASU_FLAG_*, kasu_process_cmd_frame, kasu_build_diag_frame, KASU_SCHEMA_VERSION
 #include "kasu_handler.h"  // собственные декларации
+#include "log_utils.h"     // log_event
 #include "yls_packet.h"    // YlsRequestPacket (для last_command)
 
 // <DEL> extern-декларации удалены — уже есть в config.h </DEL>

@@ -7,7 +7,8 @@
 #include <stdlib.h>       // abs (не используется напрямую, но оставлен для совместимости)
 #include "config.h"       // MAX_TIMECODES, MAX_TIMECODE_NAME, MAX_LINE, MAX_ACTIVE_TIMECODES, timecodes, timecode_count, ...
 #include "timecode.h"     // собственные декларации
-#include "kasu_protocol.h"// KASU_FLAG_* (для log_event может потребоваться, но log_event в main.c)
+#include "time_utils.h"    // format_time
+#include "kasu_protocol.h" // KASU_FLAG_*
 
 // Внешние функции из main.c, используемые здесь
 extern void log_event(const char* msg);

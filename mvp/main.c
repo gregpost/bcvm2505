@@ -228,10 +228,6 @@ static int parse_args(int argc, char* argv[]) {
 int main(int argc, char* argv[]) {
     printf("yav_client v%s\n", BCVM_VERSION);
 
-    #ifdef STRAIGHT_DIAG
-        extern struct sockaddr_in kasu_diag_addr;
-    #endif
-
     program_start_packet = 0;
     journal_start_packet = 0;
     load_time_offset();
@@ -270,7 +266,6 @@ int main(int argc, char* argv[]) {
 
     if (init_char_dev(control_sock) != 0) return 1;
 
-    uint32_t trigger_counter = 0; // 00pn
     YlsRequestPacket last_response_pkt; // 00po
     int has_last_pkt = 0; // 00pp
 
