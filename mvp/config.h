@@ -87,6 +87,9 @@ extern uint32_t yls_last_seen_packet;
 extern int ynp_ever_seen;
 extern int yls_ever_seen;
 extern int kasu_cmd_sock;
+#ifdef STRAIGHT_DIAG
+extern struct sockaddr_in kasu_diag_addr;
+#endif
 extern volatile sig_atomic_t send_enabled;
 extern volatile sig_atomic_t scheduled_start;
 extern volatile sig_atomic_t timecode_triggered;
