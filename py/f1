@@ -14,3 +14,7 @@
 ../mvp/log_utils.c
 ../mvp/yanp.h
 ../mvp/yanp.c
+../mvp/control.h
+../mvp/control.c
+../mvp/yals.h
+../mvp/yals.c
