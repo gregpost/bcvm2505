@@ -10,7 +10,7 @@
 #include <sys/socket.h>  // struct sockaddr_in
 #include "yls_packet.h"  // YlsRequestPacket
 
-#define BCVM_VERSION "1.17.0.09"
+#define BCVM_VERSION "1.17.0.10"
 
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"

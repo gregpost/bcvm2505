@@ -24,6 +24,7 @@
 #include "kasu_handler.h"              // kasu_process_incoming, kasu_send_diag_if_fresh, kasu_update_step_and_flags | da5g // 000h3
 #include "timecode_data.h"             // get_current_command_name, timecodes, timecode_commands, default_timecodes | da5g // 000h4
 #include "time_utils.h"                // format_time, save_time_offset, load_time_offset, get_packet_time | da5g // 000h5
+#include "log_utils.h"                 // log_bytes, log_event, print_countdown, print_flight_countdown, get_system_state, signal_handler | da5g // 000h6
 // <DEL> дефайны, структуры и выбор маршрута перенесены в config.h </DEL> // 000h
 
 // <DEL> timecode_commands и timecode_command_count перенесены в timecode_data.c </DEL> // 001u-002t
@@ -127,71 +128,11 @@ uint64_t last_loss_print = 0; // <DEL> static убран </DEL> // 005g
 
 // <DEL> send_to_230, recv_from_230, recv_from_240 перенесены в udp_io.c </DEL> // 005g1-005hc
 
-void signal_handler(int sig) { // 005h
-    (void)sig; // 005i
-    if (send_sock >= 0) { // 005j
-        YlsRequestPacket stop_req; // 005k
-        yls_init_request(&stop_req); // 005l
-        stop_req.data.yps_mask_BKHO_A = 0xFF; // 005m
-        stop_req.data.yps_mask[0] = 0; // 005n
-        send_to_230(&stop_req); // отправка стоп-пакета через обёртку | 005op
-        usleep(100000); // 005q
-    } // 005r
-    if (save_timecodes_enabled && journal_count > 0 && save_timecodes_file) { // 005s
-        FILE* jf = fopen(save_timecodes_file, "w"); // 005t
-        if (jf) { // 005u
-            int i = 0; // 005v
-            while (i < journal_count) { // 005w
-                int first_of_group = i; // 005x
-                const char* first_line = journal[i]; // 005y
-                const char* state_start = strstr(first_line, "State: "); // 005z
-                int j = i; // 0060
-                while (j + 1 < journal_count) { // 0061
-                    const char* next_state_start = strstr(journal[j + 1], "State: "); // 0062
-                    if (!state_start || !next_state_start) break; // 0063
-                    if (strcmp(state_start, next_state_start) != 0) break; // 0064
-                    j++; // 0065
-                } // 0066
-                if (j > first_of_group) { // 0067
-                    fprintf(jf, "%s\n", journal[first_of_group]); // 0068
-                    fprintf(jf, "...\n"); // 0069
-                    fprintf(jf, "%s\n", journal[j]); // 006a
-                } else { // 006b
-                    fprintf(jf, "%s\n", journal[i]); // 006c
-                } // 006d
-                i = j + 1; // 006e
-            } // 006f
-            fclose(jf); // 006g
-            printf("Журнал сохранён в %s (%d записей)\n", save_timecodes_file, journal_count); // 006h
-        } // 006i
-    } // 006j
-    running = 0; // 006k
-} // 006l
+// <DEL> signal_handler перенесён в log_utils.c </DEL> // 005h-006l
 
 // fill_response_packet удалена, заменена на работу с YlsRequestPacket // 006m
 
-static inline void log_bytes(FILE* out, uint16_t size, const uint8_t* data) { // 006n
-    if (no_log) return; // 006o
-    int bi = command_byte_index; // 006p
-    fprintf(out, "%04u: %03u %03u %03u %03u %03u %03u %03u %03u %03u %03u %03u (byte%d=%03u)\n", // 006q
-            size, data[0], data[1], data[2], data[3], data[4], // 006r
-            data[5], data[6], data[7], data[8], data[9], data[10], // 006s
-            bi, bi < size ? data[bi] : 0); // 006t
-    fflush(out); // 006u
-} // 006v
-
-// <DEL> get_packet_time перенесена в time_utils.c </DEL> // 006w-006y
-
-static const char* get_system_state(void) { // 006z
-    if (timecode_count == 0) return "ОЖИДАНИЕ_ФАЙЛА"; // 0070
-    if (!timecode_active) return "ОЖИДАНИЕ_ПЕРВОГО_ТАЙМКОДА"; // 0071
-    if (current_timecode_index >= 0 && current_timecode_index < timecode_count) { // 0072
-        static char state_buf[64]; // 0073
-        snprintf(state_buf, sizeof(state_buf), "ТАЙМКОД_%s", timecodes[current_timecode_index].name); // 0074
-        return state_buf; // 0075
-    } // 0076
-    return "ОЖИДАНИЕ_ПЕРВОГО_ТАЙМКОДА"; // 0077
-} // 0078
+// <DEL> log_bytes и get_system_state перенесены в log_utils.c </DEL> // 006n-0078
 
 static void log_packet_received(void) { // 0079
     uint64_t elapsed_packets = packet_counter - journal_start_packet; // 007a
@@ -209,13 +150,7 @@ static void log_packet_received(void) { // 0079
 
 // <DEL> format_time, save_time_offset, load_time_offset перенесены в time_utils.c </DEL> // 007m-008a
 
-void log_event(const char* msg) { // <DEL> static убран для межмодульного доступа </DEL> // 008b
-    char tbuf[16]; // 008c
-    format_time(current_trigger_tact, tbuf, sizeof(tbuf)); // 008d
-    fprintf(log_file, "[%s] %s\n", tbuf, msg); // 008e
-    fflush(log_file); // 008f
-    printf("[%s] %s\n", tbuf, msg); // 008g
-} // 008h
+// <DEL> log_event перенесена в log_utils.c </DEL> // 008b-008h
 
 // ==== Самотест: проверка компонентов // 008i
 // тесты 1 и 2 - проверка пироцепей по средствам отправления маски с командой 1/2 соответсенно // 008j
@@ -228,32 +163,7 @@ void log_event(const char* msg) { // <DEL> static убран для межмод
 uint32_t last_test_packet = 0; // <DEL> static убран </DEL> // 008q
 int current_test_state = 0; // <DEL> static убран </DEL> // 008r
 
-static void print_countdown(void) { // 008s
-    char tbuf[16]; // 008t
-    format_time(current_trigger_tact, tbuf, sizeof(tbuf)); // 008u
-    int64_t to_first = first_timecode_packet - packet_counter; // 008v
-    int64_t to_start = schedule_packet - packet_counter; // 008w
-    printf("[%s] Время до первой команды: %lld сек. Время до старта: %lld сек\n", // 008x
-           tbuf, (to_first + 99) / 100, (to_start + 99) / 100); // 008y
-} // 008z
-
-// <DEL> get_current_command_name перенесена в timecode_data.c </DEL> // 0090-009d
-
-static void print_flight_countdown(void) { // 009e
-    char tbuf[16]; // 009f
-    format_time(current_trigger_tact, tbuf, sizeof(tbuf)); // 009g
-    int64_t to_start = schedule_packet - packet_counter; // 009h
-    const char* cmd = get_current_command_name(); // 009i
-    int64_t diff = (to_start + 99) / 100; // 009j
-    if (stop_activated) { // 009k
-        diff = -diff; // 009l
-    } // 009m
-    if (diff >= 0) { // 009n
-        printf("[%s] Команда %s. Время до старта: %lld сек\n", tbuf, cmd, diff); // 009o
-    } else { // 009p
-        printf("[%s] Команда %s. Время полёта: %lld сек\n", tbuf, cmd, -diff); // 009q
-    } // 009r
-} // 009s
+// <DEL> print_countdown и print_flight_countdown перенесены в log_utils.c </DEL> // 008s-009s
 
 // <DEL> static декларации удалены — функции перенесены в timecode.c </DEL> // 009t
 // <DEL> static декларации удалены — функции перенесены в timecode.c </DEL> // 009u

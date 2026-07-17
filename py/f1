@@ -9,4 +9,6 @@
 ../mvp/timecode_data.h
 ../mvp/timecode_data.с
 ../mvp/time_utils.h
-../mvp/time_utils.с
+../mvp/time_utils.c
+../mvp/log_utils.h
+../mvp/log_utils.c
