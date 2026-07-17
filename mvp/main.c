@@ -503,6 +503,40 @@ static int process_yls_response(struct sockaddr_in from_addr) {
     return fresh;
 }
 
+static void check_start_conditions(void) {
+    if (scheduled_start && packet_counter >= first_timecode_packet) {
+        send_enabled = 1;
+        scheduled_start = 0;
+        countdown_mode = 0;
+        flight_countdown_mode = 1;
+        last_countdown_print = 0;
+        pattern_phase = 0;
+        pattern_packet_count = 0;
+        timecode_active = 1;
+        timecode_start_packet = packet_counter;
+        timecode_elapsed_packets = first_timecode_offset_packets;
+        current_timecode_index = -1;
+        msb_set = 0;
+        active_timecode_count = 0;
+    }
+    if (!send_enabled && !scheduled_start && !countdown_mode && (packet_counter - last_idle_print) >= 100) {
+        char tbuf[16];
+        format_time(current_trigger_tact, tbuf, sizeof(tbuf));
+        printf("[%s] Ожидание команды\n", tbuf);
+        last_idle_print = packet_counter;
+    }
+    if (stop_activated && (packet_counter - last_idle_print) >= 100) {
+        char tbuf[16];
+        format_time(current_trigger_tact, tbuf, sizeof(tbuf));
+        printf("[%s] Ожидание команды\n", tbuf);
+        last_idle_print = packet_counter;
+    }
+    if (countdown_mode && (packet_counter - last_countdown_print) >= 100) {
+        print_countdown();
+        last_countdown_print = packet_counter;
+    }
+}
+
 static int parse_args(int argc, char* argv[]) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
@@ -629,44 +663,8 @@ int main(int argc, char* argv[]) {
     YlsRequestPacket last_response_pkt; // 00po
     int has_last_pkt = 0; // 00pp
 
-    while (running) { // 00pq
-        if (scheduled_start && packet_counter >= first_timecode_packet) { // 00pr
-            send_enabled = 1; // 00ps
-            scheduled_start = 0; // 00pt
-            countdown_mode = 0; // 00pu
-            flight_countdown_mode = 1; // 00pv
-            last_countdown_print = 0; // 00pw
-            pattern_phase = 0; // 00px
-            pattern_packet_count = 0; // 00py
-            timecode_active = 1; // 00pz
-            timecode_start_packet = packet_counter; // 00q0
-            timecode_elapsed_packets = first_timecode_offset_packets; // 00q1
-            current_timecode_index = -1; // 00q2
-            msb_set = 0; // 00q3
-            active_timecode_count = 0; // 00q4
-        } // 00q5
-
-        if (!send_enabled && !scheduled_start && !countdown_mode && (packet_counter - last_idle_print) >= 100) { // 00q6
-            char tbuf[16]; // 00q7
-            format_time(current_trigger_tact, tbuf, sizeof(tbuf)); // 00q8
-            printf("[%s] Ожидание команды\n", tbuf); // 00q9
-            last_idle_print = packet_counter; // 00qa
-        } // 00qb
-
-        if (stop_activated && (packet_counter - last_idle_print) >= 100) { // 00qc
-            char tbuf[16]; // 00qd
-            format_time(current_trigger_tact, tbuf, sizeof(tbuf)); // 00qe
-            printf("[%s] Ожидание команды\n", tbuf); // 00qf
-            last_idle_print = packet_counter; // 00qg
-        } // 00qh
-
-        if (countdown_mode && (packet_counter - last_countdown_print) >= 100) { // 00qi
-            print_countdown(); // 00qj
-            last_countdown_print = packet_counter; // 00qk
-        } // 00ql
-
-        int ret = poll(fds, nfds, 10); // 00qm
-        if (ret < 0) continue; // 00qn
+        check_start_conditions();
+        if (poll(fds, nfds, 10) < 0) continue;
 
 
         if (process_trigger(buffer, &from_addr, &last_response_pkt, &has_last_pkt)) goto skip_trigger;
