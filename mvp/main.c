@@ -2,19 +2,19 @@
 // UDP trigger handler with dynamic source filtering, scheduled start, timecode file, and alternating byte7 pattern // 0001
 
 #include <arpa/inet.h>              // htonl, ntohl, inet_ntop, inet_pton // 0002
-#include <stdint.h>                 // uint8_t, uint16_t, uint32_t, int32_t, int16_t // 0003
-#include <string.h>                 // memset, strcmp, strncpy, strtok // 0004
+// <DEL> stdint.h удалён: типы uint8_t и др. включены через timecode_engine.h </DEL>
+// <DEL> string.h удалён: memcpy, strcmp, strlen включены через timecode_engine.h </DEL>
 #include <signal.h>                 // signal, sig_atomic_t, SIGINT, SIGTERM // 0005
 #include <sys/socket.h>             // sendto, struct sockaddr_in (для диагностики и control_sock) // 0006
 #include <unistd.h>                 // close, usleep // 0007
 #include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf // 0008
 #include <poll.h>                   // pollfd, poll, POLLIN // 0009
-#include <stdlib.h>                 // abs // 000a
-#include <fcntl.h>                  // O_RDONLY // 000b
+// <DEL> stdlib.h удалён: abs() больше не используется в main.c </DEL>
+// <DEL> fcntl.h удалён: O_RDONLY не используется в main.c </DEL>
 #include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK // 000c
-// <DEL> удалено: sys/ioctl.h теперь в char_dev_transport.c </DEL>
-#include <libgen.h>                 // basename // 000d
-#include <time.h>                   // clock_gettime, CLOCK_MONOTONIC (самотест по wall-clock) // 000e
+// <DEL> sys/ioctl.h удалён ранее: теперь в char_dev_transport.c </DEL>
+// <DEL> libgen.h удалён: basename() не используется в main.c </DEL>
+// <DEL> time.h удалён: clock_gettime не используется в main.c </DEL>
 
 #include "yls_packet.h" // 000f
 #include "timecode_engine.h"     // Timecode, TimecodeCommand, get_timecode_byte7, parse_timecode_data, process_timecodes и др.
@@ -23,7 +23,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.34" // фикс: обновление вызовов load_timecodes, print_countdown, print_flight_countdown с callback | da5g // 000h
+#define BCVM_VERSION "1.17.0.35" // фикс: удаление неиспользуемых инклудов из main.c | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
