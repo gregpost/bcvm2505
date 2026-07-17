@@ -21,6 +21,7 @@
 #include "config.h"                    // все дефайны, структуры, extern-переменные проекта
 #include "timecode.h"                  // parse_timecode_data, load_timecodes, process_timecodes, update_active_timecodes, calc_active_byte7
 #include "io_interface.h"              // send_to_230, recv_from_230, recv_from_240, init_udp_sockets, init_control_sock, init_char_dev, setup_poll_fds
+#include "yanp.h"                      // process_trigger
 #include "kasu_handler.h"              // kasu_process_incoming, kasu_send_diag_if_fresh, kasu_update_step_and_flags, init_kasu_sock, cleanup
 #include "tftp.h"                      // init_tftp_sock, process_tftp_packet
 #include "timecode_data.h"             // get_current_command_name, timecodes, timecode_commands, default_timecodes
