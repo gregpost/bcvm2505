@@ -69,20 +69,7 @@ static uint64_t schedule_packet = 0; // 0040
 static uint64_t timecode_start_packet = 0; // 0041
 static uint64_t program_start_packet = 0; // 0042
 
-static struct Timecode timecodes[MAX_TIMECODES]; // 0043
-static int timecode_count = 0; // 0044
-static int timecode_active = 0; // 0045
-static int32_t timecode_elapsed_packets = 0; // 0046
-static int current_timecode_index = -1; // 0047
-static const char* timecode_file = NULL; // 0048
-static const char* commands_file = NULL; // 0049
-static int64_t start_delay_packets = -1; // 004a
-static int64_t schedule_delay_packets = 0; // 004b
-static int start_time_h = -1, start_time_m = -1, start_time_s = -1; // 004c
-static int timecode_sending = 0; // 004d
-static int msb_set = 0; // 004e
-static int64_t first_timecode_offset_packets = 0; // 004f
-static uint64_t first_timecode_packet = 0; // 004g
+// timecodes, timecode_count и др. переменные таймкодов — перенесены в timecode.c // 0043_del
 static uint64_t journal_start_packet = 0; // 004h
 static uint32_t packet_counter = 0; // 004i
 static uint32_t current_trigger_tact = 0; // 004j
@@ -101,16 +88,8 @@ static int debug_full = 0; // 004v
 static int save_timecodes_enabled = 0; // 004w
 static const char* save_timecodes_file = NULL; // 004x
 static int no_accumulate = 0; // 004y
-#define MAX_ACTIVE_TIMECODES 64 // 004z
-static struct { // 0050
-    const char* name; // 0051
-    int32_t lifetime_packets; // 0052
-    uint8_t byte7; // 0053
-} active_timecodes[MAX_ACTIVE_TIMECODES]; // 0054
-static int active_timecode_count = 0; // 0055
-static uint64_t last_debug_print = 0; // 0056
-static uint64_t last_active_debug_print = 0; // 0057
-static int last_debug_byte7_tick = 0; // 0058
+// active_timecodes, active_timecode_count — перенесены в timecode.c // 0050_del
+// last_debug_print и др. — не используются, удалены // 0056_del
 static int trigger_skip_count = 1; // 0059
 static uint32_t trigger_skip_counter = 0; // 005a
 static int send_repeat_count = 1; // 005b
@@ -294,47 +273,9 @@ static void print_flight_countdown(void) { // 009e
 static uint8_t get_timecode_byte7(const char* name); // 009t
 static int timecode_commands_has_cmd(const char* name); // 009u
 
-static const struct Timecode default_timecodes[] = { // 009v
-    {"TIMECODE_1", -500}, // 009w
-    {"TIMECODE_2", -400}, // 009x
-    {"TIMECODE_3", -300}, // 009y
-    {"TIMECODE_4", -200}, // 009z
-    {"TIMECODE_5", -100}, // 00a0
-    {"TIMECODE_6", 0}, // 00a1
-    {"TIMECODE_7", 100}, // 00a2
-    {"TIMECODE_8", 200}, // 00a3
-    {"TIMECODE_9", 300}, // 00a4
-    {"TIMECODE_10", 400}, // 00a5
-    {"TIMECODE_11", 500}, // 00a6
-    {"TIMECODE_12", 600}, // 00a7
-    {"TIMECODE_13", 700}, // 00a8
-    {"TIMECODE_14", 800}, // 00a9
-    {"TIMECODE_15", 900}, // 00aa
-    {"TIMECODE_16", 1000}, // 00ab
-    {"TIMECODE_17", 1100}, // 00ac
-    {"TIMECODE_18", 1200}, // 00ad
-    {"TIMECODE_19", 1300}, // 00ae
-    {"TIMECODE_20", 1400}, // 00af
-    {"TIMECODE_21", 1500}, // 00ag
-    {"TIMECODE_22", 1600}, // 00ah
-    {"TIMECODE_23", 1700}, // 00ai
-    {"TIMECODE_24", 1800}, // 00aj
-    {"TIMECODE_25", 1900}, // 00ak
-    {"TIMECODE_26", 2000}, // 00al
-    {"TIMECODE_27", 2100}, // 00am
-    {"TIMECODE_28", 2200}, // 00an
-    {"TIMECODE_29", 2300}, // 00ao
-    {"TIMECODE_30", 2400}, // 00ap
-    {"TIMECODE_31", 2500}, // 00aq
-    {"TIMECODE_32", 2600}, // 00ar
-    {"TIMECODE_33", 2700} // 00as
-}; // 00at
-static const int default_timecode_count = sizeof(default_timecodes) / sizeof(default_timecodes[0]); // 00au
-
-static void load_commands_from_file(const char* filename); // 00av
-static void parse_timecode_data(const char* data, ssize_t len); // 00aw
-
-static void parse_timecode_data(const char* data, ssize_t len) { // 00ax
+// parse_timecode_data и load_timecodes — перенесены в timecode.c // 00aw_del
+void load_timecodes(void); // объявление из timecode.h | 00aw_new
+static void parse_timecode_data(const char* data, ssize_t len) { // 00ax — остаётся для обратной совместимости вызова из main
     timecode_count = 0; // 00ay
     first_timecode_offset_packets = 0; // 00az
     start_delay_packets = -1; // 00b0
