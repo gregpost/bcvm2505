@@ -23,7 +23,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.33" // фикс: перенос load_timecodes, print_countdown, print_flight_countdown в timecode_engine | da5g // 000h
+#define BCVM_VERSION "1.17.0.34" // фикс: обновление вызовов load_timecodes, print_countdown, print_flight_countdown с callback | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -432,7 +432,7 @@ int main(int argc, char* argv[]) { // 00h8
         } // 00kj
     } // 00kk
 
-    load_timecodes(); // 00kl
+    load_timecodes(log_file, commands_file); // 00kl — инициализация команд и сброс таймкодов с передачей параметров | da5g
     if (timecode_count > 0) { // 00km
         if (start_time_h >= 0 && start_time_m >= 0 && start_time_s >= 0) { // 00kn
             int32_t target_sec = start_time_h * 3600 + start_time_m * 60 + start_time_s; // 00ko
@@ -626,7 +626,7 @@ int main(int argc, char* argv[]) { // 00h8
         } // 00qh
 
         if (countdown_mode && (packet_counter - last_countdown_print) >= 100) { // 00qi
-            print_countdown(); // 00qj
+            print_countdown(current_trigger_tact, first_timecode_packet, schedule_packet, packet_counter, format_time); // 00qj — вызов с callback форматирования времени | da5g
             last_countdown_print = packet_counter; // 00qk
         } // 00ql
 
@@ -1168,7 +1168,7 @@ int main(int argc, char* argv[]) { // 00h8
             if (timecode_active && active_timecode_count == 0 && current_timecode_index + 1 >= timecode_count) { // 014c
                 flight_countdown_mode = 0; // 014d
             } else { // 014e
-                print_flight_countdown(); // 014f
+                print_flight_countdown(current_trigger_tact, schedule_packet, packet_counter, format_time); // 014f — вызов с callback форматирования времени | da5g
             } // 014g
             last_countdown_print = packet_counter; // 014h
         } // 014i
