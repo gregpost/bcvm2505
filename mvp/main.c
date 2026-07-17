@@ -203,6 +203,52 @@ static void print_help(void) {
     printf("  -cd, --char-dev      Обмен с ЯЛС/ЯНП через символьное устройство /dev/yav\n");
 }
 
+static int init_char_dev(int control_sock) {
+    char_dev_fd = open(CHAR_DEV_PATH, O_RDWR | O_NONBLOCK);
+    if (char_dev_fd < 0) {
+        fprintf(stderr, "Cannot open %s: %s\n", CHAR_DEV_PATH, strerror(errno));
+        close(recv_sock); close(send_sock); close(control_sock);
+        if (tftp_sock >= 0) close(tftp_sock);
+        fclose(log_file);
+        return 1;
+    }
+    printf("Символьное устройство %s открыто (fd=%d)\n", CHAR_DEV_PATH, char_dev_fd);
+    return 0;
+}
+
+static int init_udp_sockets(void) {
+    int rcvbuf = 1024 * 1024;
+    recv_sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (recv_sock < 0) { fprintf(stderr, "recv socket() failed\n"); return 1; }
+    setsockopt(recv_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
+    struct sockaddr_in trigger_addr;
+    memset(&trigger_addr, 0, sizeof(trigger_addr));
+    trigger_addr.sin_family = AF_INET;
+    trigger_addr.sin_port = htons(LOCAL_TRIGGER_PORT);
+    trigger_addr.sin_addr.s_addr = INADDR_ANY;
+    if (bind(recv_sock, (struct sockaddr*)&trigger_addr, sizeof(trigger_addr)) < 0) {
+        fprintf(stderr, "bind() failed on port %d\n", LOCAL_TRIGGER_PORT);
+        close(recv_sock); return 1;
+    }
+    send_sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (send_sock < 0) { fprintf(stderr, "send socket() failed\n"); close(recv_sock); return 1; }
+    setsockopt(send_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
+    struct sockaddr_in target_addr;
+    memset(&target_addr, 0, sizeof(target_addr));
+    target_addr.sin_family = AF_INET;
+    target_addr.sin_port = htons(LOCAL_TARGET_PORT);
+    target_addr.sin_addr.s_addr = INADDR_ANY;
+    if (bind(send_sock, (struct sockaddr*)&target_addr, sizeof(target_addr)) < 0) {
+        fprintf(stderr, "bind() failed on port %d\n", LOCAL_TARGET_PORT);
+        close(recv_sock); close(send_sock); return 1;
+    }
+    memset(&target_remote_addr, 0, sizeof(target_remote_addr));
+    target_remote_addr.sin_family = AF_INET;
+    target_remote_addr.sin_port = htons(REMOTE_TARGET_PORT);
+    inet_pton(AF_INET, TARGET_IP, &target_remote_addr.sin_addr);
+    return 0;
+}
+
 static int parse_args(int argc, char* argv[]) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
@@ -301,55 +347,7 @@ int main(int argc, char* argv[]) {
 
     init_timecodes_and_schedule();
 
-    if (!use_char_dev) { // UDP-сокеты не нужны в режиме СУ | 00lx0
-        recv_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00ly
-        if (recv_sock < 0) { // 00lz
-            fprintf(stderr, "recv socket() failed\n"); // 00m0
-            return 1; // 00m1
-        } // 00m2
-
-        int rcvbuf = 1024 * 1024; // 00m3
-        setsockopt(recv_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf)); // 00m4
-
-        struct sockaddr_in trigger_addr; // 00m5
-        memset(&trigger_addr, 0, sizeof(trigger_addr)); // 00m6
-        trigger_addr.sin_family = AF_INET; // 00m7
-        trigger_addr.sin_port = htons(LOCAL_TRIGGER_PORT); // 00m8
-        trigger_addr.sin_addr.s_addr = INADDR_ANY; // 00m9
-
-        if (bind(recv_sock, (struct sockaddr*)&trigger_addr, sizeof(trigger_addr)) < 0) { // 00ma
-            fprintf(stderr, "bind() failed on port %d\n", LOCAL_TRIGGER_PORT); // 00mb
-            close(recv_sock); // 00mc
-            return 1; // 00md
-        } // 00me
-
-        send_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00mf
-        if (send_sock < 0) { // 00mg
-            fprintf(stderr, "send socket() failed\n"); // 00mh
-            close(recv_sock); // 00mi
-            return 1; // 00mj
-        } // 00mk
-
-        setsockopt(send_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf)); // 00ml
-
-        struct sockaddr_in target_addr; // 00mm
-        memset(&target_addr, 0, sizeof(target_addr)); // 00mn
-        target_addr.sin_family = AF_INET; // 00mo
-        target_addr.sin_port = htons(LOCAL_TARGET_PORT); // 00mp
-        target_addr.sin_addr.s_addr = INADDR_ANY; // 00mq
-
-        if (bind(send_sock, (struct sockaddr*)&target_addr, sizeof(target_addr)) < 0) { // 00mr
-            fprintf(stderr, "bind() failed on port %d\n", LOCAL_TARGET_PORT); // 00ms
-            close(recv_sock); // 00mt
-            close(send_sock); // 00mu
-            return 1; // 00mv
-        } // 00mw
-
-        memset(&target_remote_addr, 0, sizeof(target_remote_addr)); // 00mx
-        target_remote_addr.sin_family = AF_INET; // 00my
-        target_remote_addr.sin_port = htons(REMOTE_TARGET_PORT); // 00mz
-        inet_pton(AF_INET, TARGET_IP, &target_remote_addr.sin_addr); // 00n0
-    } // 00n0a — конец if (!use_char_dev)
+    if (init_udp_sockets() != 0) return 1;
 
     signal(SIGINT, signal_handler); // 00n1
     signal(SIGTERM, signal_handler); // 00n2
@@ -452,18 +450,7 @@ int main(int argc, char* argv[]) {
                LOCAL_CONTROL_PORT); // 00pl
     } // 00pm
 
-    // ---- Открытие символьного устройства при use_char_dev ---- // 00pn0
-    if (use_char_dev) { // 00pn1
-        char_dev_fd = open(CHAR_DEV_PATH, O_RDWR | O_NONBLOCK); // неблокирующее открытие СУ | 00pn2
-        if (char_dev_fd < 0) { // 00pn3
-            fprintf(stderr, "Cannot open %s: %s\n", CHAR_DEV_PATH, strerror(errno)); // 00pn4
-            close(recv_sock); close(send_sock); close(control_sock); // 00pn5
-            if (tftp_sock >= 0) close(tftp_sock); // 00pn6
-            fclose(log_file); // 00pn7
-            return 1; // 00pn8
-        } // 00pn9
-        printf("Символьное устройство %s открыто (fd=%d)\n", CHAR_DEV_PATH, char_dev_fd); // 00pna
-    } // 00pnb
+    if (init_char_dev(control_sock) != 0) return 1;
 
     uint32_t trigger_counter = 0; // 00pn
     YlsRequestPacket last_response_pkt; // 00po
