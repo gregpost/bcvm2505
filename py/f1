@@ -1,7 +1,1 @@
 ../mvp/main.c
-../mvp/timecode_engine.c
-../mvp/timecode_engine.h
-../mvp/udp_transport.c
-../mvp/udp_transport.h
-../mvp/char_dev_transport.c
-../mvp/char_dev_transport.h
