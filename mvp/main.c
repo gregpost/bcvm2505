@@ -1,5 +1,4 @@
-// file: main_new.c // 0000
-// UDP trigger handler with dynamic source filtering, scheduled start, timecode file, and alternating byte7 pattern // 0001
+// <DEL> config.h создан отдельным файлом </DEL> // 0000
 
 #include <arpa/inet.h>              // htonl, ntohl, inet_ntop, inet_pton // 0002
 #include <stdint.h>                 // uint8_t, uint16_t, uint32_t, int32_t, int16_t // 0003
@@ -19,10 +18,10 @@
 #include "yls_packet.h" // 000f
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
-
+#include "config.h"                    // все дефайны, структуры, extern-переменные проекта | da5g // 000h0
 // <DEL> дефайны, структуры и выбор маршрута перенесены в config.h </DEL> // 000h
 
-static struct TimecodeCommand timecode_commands[] = { // 001u
+struct TimecodeCommand timecode_commands[] = { // <DEL> static убран, extern в config.h </DEL> | da5g // 001u
     {"TIMECODE_1",  0x00}, // 001v
     {"TIMECODE_2",  0x01}, // 001w
     {"TIMECODE_3",  0x02}, // 001x
