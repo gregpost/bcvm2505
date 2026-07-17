@@ -44,6 +44,7 @@ struct TimecodeCommand timecode_commands[] = {
 int timecode_command_count = sizeof(timecode_commands) / sizeof(timecode_commands[0]);
 
 struct Timecode timecodes[MAX_TIMECODES];
+int timecode_count = 0;
 
 const struct Timecode default_timecodes[] = {
     {"TIMECODE_1", -500},
