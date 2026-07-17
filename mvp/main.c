@@ -453,6 +453,56 @@ static void setup_poll_fds(int* nfds, struct pollfd* fds, int control_sock) {
     }
 }
 
+static void process_freq_send(YlsRequestPacket* pkt, int* has_pkt) {
+    if (!send_enabled || freq_interval_us <= 0 || !*has_pkt) return;
+    for (int r = 0; r < send_repeat_count; r++) {
+        if (send_to_230(pkt) == 0) sent_to_230++;
+        log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)pkt);
+        if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)pkt);
+    }
+    *has_pkt = 0;
+}
+
+static int process_yls_response(struct sockaddr_in from_addr) {
+    int fresh = 0;
+    if (!use_char_dev && !(fds_yls_revents)) return 0; // заглушка, fds доступен в main
+    int recvd = recv_from_230(yls_buffer, sizeof(yls_buffer));
+    if (recvd <= 0) return 0;
+    if (!use_char_dev) {
+        char from_ip[INET_ADDRSTRLEN];
+        inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
+        if (strcmp(from_ip, TARGET_IP) != 0) return 0;
+    }
+    received_from_230++;
+    #ifdef ROUTE_DIAG
+    if (!use_char_dev && recvd >= KASU_CMD_V3_FRAME_LEN) {
+        uint16_t magic = ((uint16_t)yls_buffer[0] << 8) | yls_buffer[1];
+        uint16_t version = ((uint16_t)yls_buffer[2] << 8) | yls_buffer[3];
+        if (magic == KASU_CMD_MAGIC && version == KASU_CMD_VERSION_AUTH) {
+            uint8_t cmd_seq, desired_fuse;
+            int res = kasu_process_cmd_frame(yls_buffer, recvd, &last_op_seq, &cmd_seq, &desired_fuse);
+            if (res == 1) {
+                if (desired_fuse == 0) { flags |= KASU_FLAG_FUSE_ARMED; log_event("КАСУ (через ЯЛС): ВЗВЕСТИ"); }
+                else if (!(flags & KASU_FLAG_AUTO_ABORT) && !(flags & KASU_FLAG_IRREVERSIBLE)) {
+                    flags &= ~KASU_FLAG_FUSE_ARMED; log_event("КАСУ (через ЯЛС): СНЯТЬ (разрешено)");
+                } else { log_event("КАСУ (через ЯЛС): СНЯТЬ ОТКЛОНЕНО"); }
+                last_cmd_seq_echo = cmd_seq;
+            } else if (res == -1) { log_event("Ошибка команды от КАСУ (через ЯЛС)"); }
+            return 0;
+        }
+    }
+    #endif
+    yls_len = recvd;
+    yls_last_seen_packet = packet_counter;
+    yls_ever_seen = 1;
+    fresh = 1;
+    if (recvd >= 4) {
+        log_bytes(log_file, recvd, yls_buffer);
+        if (log_to_console) log_bytes(stdout, recvd, yls_buffer);
+    }
+    return fresh;
+}
+
 static int parse_args(int argc, char* argv[]) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
@@ -622,81 +672,13 @@ int main(int argc, char* argv[]) {
         if (process_trigger(buffer, &from_addr, &last_response_pkt, &has_last_pkt)) goto skip_trigger;
         skip_trigger: ;
 
-        // ---- ОТПРАВКА ПО ЧАСТОТЕ (если задана) ---- // 00uf
-        if (send_enabled && freq_interval_us > 0 && has_last_pkt) { // 00ug
-            for (int r = 0; r < send_repeat_count; r++) { // 00uh
-                if (send_to_230(&last_response_pkt) == 0) sent_to_230++; // отправка через обёртку | 00uiuj
-                log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt); // 00ul
-                if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&last_response_pkt); // 00um
-            } // 00un
-            has_last_pkt = 0; // 00uo
-        } // 00up
+        process_freq_send(&last_response_pkt, &has_last_pkt);
 
-        // ---- ОТВЕТ ОТ ЯЛС ---- // 00uq
-        int yls_fresh_this_tact = 0; // 00ur
-        // В режиме UDP приём через poll (fds[1].revents), в режиме СУ — каждый такт через ioctl // 00ur0
-        if (use_char_dev || (fds[1].revents & POLLIN)) { // 00ur1
-            int recvd = recv_from_230(yls_buffer, sizeof(yls_buffer)); // приём через обёртку | 00ur2
-            if (recvd > 0) { // 00uv — внешний if
-                if (!use_char_dev) { // проверка IP только для UDP | 00ur3
-                    char from_ip[INET_ADDRSTRLEN]; // 00uw
-                    inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip)); // 00ux
-                    if (strcmp(from_ip, TARGET_IP) != 0) recvd = -1; // отбросить если не от 230 | 00ur4
-                } // 00ur5
-                if (recvd > 0) { // если пакет валиден (внутренний if) | 00ur6
-                    received_from_230++; // 00uz
-                    int is_kasu_cmd = 0; // 00v0
-        #ifdef ROUTE_DIAG // 00v1
-                    // Проверяем, не командный ли это кадр (только UDP) // 00v2
-                    if (!use_char_dev && recvd >= KASU_CMD_V3_FRAME_LEN) { // 00v3
-                        uint16_t magic = ((uint16_t)yls_buffer[0] << 8) | yls_buffer[1]; // 00v4
-                        uint16_t version = ((uint16_t)yls_buffer[2] << 8) | yls_buffer[3]; // 00v5
-                        if (magic == KASU_CMD_MAGIC && version == KASU_CMD_VERSION_AUTH) { // 00v6
-                            uint8_t cmd_seq, desired_fuse; // 00v7
-                            int res = kasu_process_cmd_frame(yls_buffer, recvd, &last_op_seq, // 00v8
-                                                     &cmd_seq, &desired_fuse); // 00v9
-                            if (res == 1) { // 00va
-                                if (desired_fuse == 0) { // 00vb
-                                    flags |= KASU_FLAG_FUSE_ARMED; // 00vc
-                                    log_event("КАСУ (через ЯЛС): ВЗВЕСТИ"); // 00vd
-                                } else { // 00ve
-                                    if (!(flags & KASU_FLAG_AUTO_ABORT) && !(flags & KASU_FLAG_IRREVERSIBLE)) { // 00vf
-                                        flags &= ~KASU_FLAG_FUSE_ARMED; // 00vg
-                                        log_event("КАСУ (через ЯЛС): СНЯТЬ (разрешено)"); // 00vh
-                                    } else { // 00vi
-                                        log_event("КАСУ (через ЯЛС): СНЯТЬ ОТКЛОНЕНО"); // 00vj
-                                    } // 00vk
-                                } // 00vl
-                                last_cmd_seq_echo = cmd_seq; // 00vm
-                            } else if (res == -1) { // 00vn
-                                log_event("Ошибка команды от КАСУ (через ЯЛС)"); // 00vo
-                            } // 00vp
-                            is_kasu_cmd = 1; // это команда – не сохраняем как данные ЯЛС | da5g // 00vq
-                        } // 00vr
-                    } // 00vs
-        #endif // 00vt
-                    // Если это не команда (или STRAIGHT_DIAG) – сохраняем как данные ЯЛС // 00vu
-                    if (!is_kasu_cmd) { // 00vv
-                        yls_len = recvd; // 00vw
-                        yls_last_seen_packet = packet_counter; // 00vx
-                        yls_ever_seen = 1; // 00vy
-                        yls_fresh_this_tact = 1; // 00vz
-                        if (recvd >= 4) { // 00w0
-                            log_bytes(log_file, recvd, yls_buffer); // 00w1
-                            if (log_to_console) log_bytes(stdout, recvd, yls_buffer); // 00w2
-                        } // 00w3
-                    } // 00w4
-                } // 00w5 — конец if (recvd > 0) внутреннего
-            } // 00w6 — конец if (recvd > 0) внешнего
-        } // 00w7 — конец if (use_char_dev || POLLIN)
+        int yls_fresh_this_tact = process_yls_response(from_addr);
 
-        // ---- ПРИЁМ КОМАНД ОТ КАСУ ---- // 00w8
-        kasu_process_incoming(); // <DEL> вызов перенесён в kasu_handler.c </DEL> // 00w8a
-        // ---- ДИАГНОСТИКА НА КАСУ ---- // 00x9
-        kasu_send_diag_if_fresh(yls_fresh_this_tact, last_response_pkt.data.command); // <DEL> вызов перенесён в kasu_handler.c </DEL> // 00x9a
-
-        // ---- ОБНОВЛЕНИЕ bcvm_step И ФЛАГОВ ---- // 00y3
-        kasu_update_step_and_flags(); // <DEL> вызов перенесён в kasu_handler.c </DEL> // 00y3a
+        kasu_process_incoming();
+        kasu_send_diag_if_fresh(yls_fresh_this_tact, last_response_pkt.data.command);
+        kasu_update_step_and_flags();
 
         // ---- СТАРЫЙ КОД ДЛЯ CONTROL И TFTP ---- // 00yb
         // Обработка fds[2] – control_sock // 00yc
