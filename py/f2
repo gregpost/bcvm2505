@@ -4,8 +4,8 @@
 ../mvp/timecode.c
 ../mvp/deploy.sh
 ../mvp/build.sh
-../mvp/udp_io.h
-../mvp/udp_io.c
+../mvp/io_interface.h
+../mvp/io_interface.c
 ../mvp/kasu_handler.h
 ../mvp/kasu_handler.c
 ../mvp/timecode_data.h

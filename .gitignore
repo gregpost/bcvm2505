@@ -29,3 +29,4 @@ yav_driver
 gpio_pulse
 bcvm_arm
 bcvm*-*-*
+bcvm

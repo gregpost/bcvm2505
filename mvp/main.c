@@ -20,7 +20,7 @@
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432
 #include "config.h"                    // все дефайны, структуры, extern-переменные проекта
 #include "timecode.h"                  // parse_timecode_data, load_timecodes, process_timecodes, update_active_timecodes, calc_active_byte7
-#include "udp_io.h"                    // send_to_230, recv_from_230, recv_from_240
+#include "io_interface.h"              // send_to_230, recv_from_230, recv_from_240, init_udp_sockets, init_control_sock, init_char_dev, setup_poll_fds
 #include "kasu_handler.h"              // kasu_process_incoming, kasu_send_diag_if_fresh, kasu_update_step_and_flags
 #include "timecode_data.h"             // get_current_command_name, timecodes, timecode_commands, default_timecodes
 #include "time_utils.h"                // format_time, save_time_offset, load_time_offset, get_packet_time
@@ -203,66 +203,7 @@ static void print_help(void) {
     printf("  -cd, --char-dev      Обмен с ЯЛС/ЯНП через символьное устройство /dev/yav\n");
 }
 
-static int init_char_dev(int control_sock) {
-    char_dev_fd = open(CHAR_DEV_PATH, O_RDWR | O_NONBLOCK);
-    if (char_dev_fd < 0) {
-        fprintf(stderr, "Cannot open %s: %s\n", CHAR_DEV_PATH, strerror(errno));
-        close(recv_sock); close(send_sock); close(control_sock);
-        if (tftp_sock >= 0) close(tftp_sock);
-        fclose(log_file);
-        return 1;
-    }
-    printf("Символьное устройство %s открыто (fd=%d)\n", CHAR_DEV_PATH, char_dev_fd);
-    return 0;
-}
-
-static int init_udp_sockets(void) {
-    int rcvbuf = 1024 * 1024;
-    recv_sock = socket(AF_INET, SOCK_DGRAM, 0);
-    if (recv_sock < 0) { fprintf(stderr, "recv socket() failed\n"); return 1; }
-    setsockopt(recv_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
-    struct sockaddr_in trigger_addr;
-    memset(&trigger_addr, 0, sizeof(trigger_addr));
-    trigger_addr.sin_family = AF_INET;
-    trigger_addr.sin_port = htons(LOCAL_TRIGGER_PORT);
-    trigger_addr.sin_addr.s_addr = INADDR_ANY;
-    if (bind(recv_sock, (struct sockaddr*)&trigger_addr, sizeof(trigger_addr)) < 0) {
-        fprintf(stderr, "bind() failed on port %d\n", LOCAL_TRIGGER_PORT);
-        close(recv_sock); return 1;
-    }
-    send_sock = socket(AF_INET, SOCK_DGRAM, 0);
-    if (send_sock < 0) { fprintf(stderr, "send socket() failed\n"); close(recv_sock); return 1; }
-    setsockopt(send_sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
-    struct sockaddr_in target_addr;
-    memset(&target_addr, 0, sizeof(target_addr));
-    target_addr.sin_family = AF_INET;
-    target_addr.sin_port = htons(LOCAL_TARGET_PORT);
-    target_addr.sin_addr.s_addr = INADDR_ANY;
-    if (bind(send_sock, (struct sockaddr*)&target_addr, sizeof(target_addr)) < 0) {
-        fprintf(stderr, "bind() failed on port %d\n", LOCAL_TARGET_PORT);
-        close(recv_sock); close(send_sock); return 1;
-    }
-    memset(&target_remote_addr, 0, sizeof(target_remote_addr));
-    target_remote_addr.sin_family = AF_INET;
-    target_remote_addr.sin_port = htons(REMOTE_TARGET_PORT);
-    inet_pton(AF_INET, TARGET_IP, &target_remote_addr.sin_addr);
-    return 0;
-}
-
-static int init_control_sock(void) {
-    int sock = socket(AF_INET, SOCK_DGRAM, 0);
-    if (sock < 0) { fprintf(stderr, "control socket() failed\n"); close(recv_sock); close(send_sock); return -1; }
-    struct sockaddr_in control_addr;
-    memset(&control_addr, 0, sizeof(control_addr));
-    control_addr.sin_family = AF_INET;
-    control_addr.sin_port = htons(LOCAL_CONTROL_PORT);
-    control_addr.sin_addr.s_addr = INADDR_ANY;
-    if (bind(sock, (struct sockaddr*)&control_addr, sizeof(control_addr)) < 0) {
-        fprintf(stderr, "bind() failed on port %d\n", LOCAL_CONTROL_PORT);
-        close(recv_sock); close(send_sock); close(sock); return -1;
-    }
-    return sock;
-}
+// init_char_dev, init_udp_sockets, init_control_sock перенесены в io_interface.c
 
 static void init_tftp_sock(void) {
     tftp_sock = socket(AF_INET, SOCK_DGRAM, 0);
@@ -429,29 +370,7 @@ static int process_trigger(uint8_t* buffer, struct sockaddr_in* from_addr,
     return 0;
 }
 
-static void setup_poll_fds(int* nfds, struct pollfd* fds, int control_sock) {
-    *nfds = 3 + (tftp_sock >= 0 ? 1 : 0);
-    fds[0].fd = use_char_dev ? -1 : recv_sock;
-    fds[0].events = POLLIN;
-    fds[1].fd = use_char_dev ? -1 : send_sock;
-    fds[1].events = POLLIN;
-    fds[2].fd = control_sock;
-    fds[2].events = POLLIN;
-    if (tftp_sock >= 0) {
-        fds[3].fd = tftp_sock;
-        fds[3].events = POLLIN;
-    }
-    fprintf(log_file, "Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n",
-            TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT,
-            LOCAL_TARGET_PORT, TARGET_IP, REMOTE_TARGET_PORT,
-            LOCAL_CONTROL_PORT);
-    if (log_to_console) {
-        printf("Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n",
-               TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT,
-               LOCAL_TARGET_PORT, TARGET_IP, REMOTE_TARGET_PORT,
-               LOCAL_CONTROL_PORT);
-    }
-}
+// setup_poll_fds перенесена в io_interface.c
 
 static void process_freq_send(YlsRequestPacket* pkt, int* has_pkt) {
     if (!send_enabled || freq_interval_us <= 0 || !*has_pkt) return;

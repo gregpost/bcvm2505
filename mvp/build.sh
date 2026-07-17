@@ -6,7 +6,7 @@
 set -e
 cd "$(dirname "$0")"
 
-SOURCES="main.c timecode.c timecode_data.c time_utils.c log_utils.c udp_io.c kasu_handler.c kasu_protocol.c yls_packet.c streebog.c hmac_streebog.c"
+SOURCES="main.c timecode.c timecode_data.c time_utils.c log_utils.c io_interface.c kasu_handler.c kasu_protocol.c yls_packet.c streebog.c hmac_streebog.c"
 CFLAGS="-Wall -Wextra -O2"
 VERSION=$(grep -oP '#define BCVM_VERSION "\K[^"]+' main.c | tr '.' '-')
 
