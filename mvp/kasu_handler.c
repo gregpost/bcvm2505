@@ -4,7 +4,9 @@
 #include <stdio.h>         // printf, fprintf
 #include <stdint.h>        // uint8_t, uint32_t
 #include <string.h>        // strstr
-#include <sys/socket.h>    // sendto, recvfrom, struct sockaddr_in, pollfd, poll, POLLIN
+#include <sys/socket.h>    // sendto, recvfrom, struct sockaddr_in
+#include <poll.h>          // pollfd, poll, POLLIN
+#include <netinet/in.h>    // struct sockaddr_in (полное определение)
 #include <arpa/inet.h>     // inet_ntop
 #include "config.h"        // kasu_cmd_sock, flags, bcvm_tick, bcvm_step, last_cmd_seq_echo, ...
 #include "kasu_protocol.h" // KASU_FLAG_*, kasu_process_cmd_frame, kasu_build_diag_frame, KASU_SCHEMA_VERSION

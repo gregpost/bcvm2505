@@ -10,7 +10,7 @@
 #include <sys/socket.h>  // struct sockaddr_in
 #include "yls_packet.h"  // YlsRequestPacket
 
-#define BCVM_VERSION "1.17.0.05"
+#define BCVM_VERSION "1.17.0.06"
 
 #define BUFFER_SIZE 65536
 #define TRIGGER_IP "192.168.17.240"
@@ -149,5 +149,13 @@ extern int tftp_sock;
 extern uint32_t sent_to_230;
 extern uint32_t received_from_230;
 extern uint64_t last_loss_print;
+extern struct TimecodeCommand timecode_commands[];
+extern int timecode_command_count;
+extern int active_timecode_count;
+extern struct {
+    const char* name;
+    int32_t lifetime_packets;
+    uint8_t byte7;
+} active_timecodes[MAX_ACTIVE_TIMECODES];
 
 #endif // CONFIG_H

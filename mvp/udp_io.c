@@ -5,6 +5,8 @@
 #include <stdint.h>      // uint8_t, size_t
 #include <errno.h>       // errno, EAGAIN
 #include <sys/socket.h>  // sendto, recvfrom, MSG_DONTWAIT, struct sockaddr_in
+#include <netinet/in.h>  // struct sockaddr_in (полное определение)
+#include <poll.h>        // pollfd, poll, POLLIN
 #include <sys/ioctl.h>   // ioctl
 #include "config.h"      // use_char_dev, char_dev_fd, send_sock, recv_sock, target_remote_addr
 #include "yav_ioctl.h"   // YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, YAV_IOCTL_READ_100, RCV_BUF_1432, RCV_BUF_100
