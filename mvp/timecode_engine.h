@@ -50,12 +50,15 @@ extern int start_time_h, start_time_m, start_time_s;
 extern uint64_t timecode_start_packet; // приведено к uint64_t как в main
 
 // Прототипы публичных функций
-uint8_t get_timecode_byte7(const char* name);
-int timecode_commands_has_cmd(const char* name);
-void parse_timecode_data(const char* data, ssize_t len);
-void load_commands_from_file(const char* filename);
-void process_timecodes(int32_t elapsed_packets);
-void update_active_timecodes(void);
-uint8_t calc_active_byte7(void);
+uint8_t get_timecode_byte7(const char* name);                 // получить byte7 по имени таймкода из словаря | da5g
+int timecode_commands_has_cmd(const char* name);              // проверка наличия команды в словаре | da5g
+int has_timecode_commands(void);                              // проверка: есть ли команды среди загруженных таймкодов | da5g
+void parse_timecode_data(const char* data, ssize_t len);      // парсинг файла таймкодов из буфера | da5g
+void load_commands_from_file(const char* filename);           // загрузка словаря команд из файла | da5g
+void process_timecodes(int32_t elapsed_packets);              // обработка таймкодов по истекшим пакетам | da5g
+void update_active_timecodes(void);                           // обновление времени жизни активных таймкодов | da5g
+uint8_t calc_active_byte7(void);                              // вычисление суммарной маски активных команд | da5g
+const char* get_system_state(void);                           // возвращает текстовое состояние системы | da5g
+const char* get_current_command_name(void);                   // возвращает имя текущей активной команды | da5g
 
 #endif // TIMECODE_ENGINE_H

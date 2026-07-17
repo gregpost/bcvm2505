@@ -250,3 +250,36 @@ uint8_t calc_active_byte7(void) {
     result &= ~stop_mask;
     return result;
 }
+
+int has_timecode_commands(void) {                              // проверяет, есть ли хотя бы одна команда в загруженных таймкодах | da5g
+    for (int i = 0; i < timecode_count; i++) {                 // перебор всех загруженных таймкодов | da5g
+        if (timecode_commands_has_cmd(timecodes[i].name)) return 1; // нашли команду — возвращаем истину | da5g
+    }                                                          // | da5g
+    return 0;                                                  // команд не найдено | da5g
+}                                                              // | da5g
+
+const char* get_system_state(void) {                           // возвращает строку состояния для журналирования | da5g
+    if (timecode_count == 0) return "ОЖИДАНИЕ_ФАЙЛА";          // таймкоды ещё не загружены | da5g
+    if (!timecode_active) return "ОЖИДАНИЕ_ПЕРВОГО_ТАЙМКОДА";  // таймкоды загружены, но старт ещё не произошёл | da5g
+    if (current_timecode_index >= 0 && current_timecode_index < timecode_count) { // есть активный таймкод | da5g
+        static char state_buf[64];                             // статический буфер для возврата строки | da5g
+        snprintf(state_buf, sizeof(state_buf), "ТАЙМКОД_%s", timecodes[current_timecode_index].name); // форматируем имя | da5g
+        return state_buf;                                      // возвращаем указатель на статический буфер | da5g
+    }                                                          // | da5g
+    return "ОЖИДАНИЕ_ПЕРВОГО_ТАЙМКОДА";                        // состояние по умолчанию | da5g
+}                                                              // | da5g
+
+const char* get_current_command_name(void) {                   // возвращает имя текущей выполняемой команды | da5g
+    if (active_timecode_count > 0) {                           // есть активные таймкоды с ненулевым временем жизни | da5g
+        for (int i = active_timecode_count - 1; i >= 0; i--) { // ищем с конца, чтобы найти последнюю добавленную команду | da5g
+            if (active_timecodes[i].byte7 != 0 || strcmp(active_timecodes[i].name, "START_BIT7") != 0) { // исключаем START_BIT7 | da5g
+                return active_timecodes[i].name;               // возвращаем имя найденной команды | da5g
+            }                                                  // | da5g
+        }                                                      // | da5g
+        return active_timecodes[active_timecode_count - 1].name; // если все START_BIT7, возвращаем последнее имя | da5g
+    }                                                          // | da5g
+    if (current_timecode_index >= 0 && current_timecode_index < timecode_count) { // нет активных, но есть текущий таймкод | da5g
+        return timecodes[current_timecode_index].name;         // возвращаем имя текущего таймкода | da5g
+    }                                                          // | da5g
+    return "—";                                                // нет ни активных, ни текущего — прочерк | da5g
+}                                                              // | da5g
