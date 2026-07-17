@@ -23,7 +23,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.31" // фикс: перенос default_timecodes и has_timecode_commands в timecode_engine | da5g // 000h
+#define BCVM_VERSION "1.17.0.32" // фикс: перенос get_system_state и get_current_command_name в timecode_engine | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -232,16 +232,7 @@ static uint64_t get_packet_time(void) { // 006w
     return packet_counter; // 006x
 } // 006y
 
-static const char* get_system_state(void) { // 006z
-    if (timecode_count == 0) return "ОЖИДАНИЕ_ФАЙЛА"; // 0070
-    if (!timecode_active) return "ОЖИДАНИЕ_ПЕРВОГО_ТАЙМКОДА"; // 0071
-    if (current_timecode_index >= 0 && current_timecode_index < timecode_count) { // 0072
-        static char state_buf[64]; // 0073
-        snprintf(state_buf, sizeof(state_buf), "ТАЙМКОД_%s", timecodes[current_timecode_index].name); // 0074
-        return state_buf; // 0075
-    } // 0076
-    return "ОЖИДАНИЕ_ПЕРВОГО_ТАЙМКОДА"; // 0077
-} // 0078
+
 
 static void log_packet_received(void) { // 0079
     uint64_t elapsed_packets = packet_counter - journal_start_packet; // 007a
@@ -313,20 +304,7 @@ static void print_countdown(void) { // 008s
            tbuf, (to_first + 99) / 100, (to_start + 99) / 100); // 008y
 } // 008z
 
-static const char* get_current_command_name(void) { // 0090
-    if (active_timecode_count > 0) { // 0091
-        for (int i = active_timecode_count - 1; i >= 0; i--) { // 0092
-            if (active_timecodes[i].byte7 != 0 || strcmp(active_timecodes[i].name, "START_BIT7") != 0) { // 0093
-                return active_timecodes[i].name; // 0094
-            } // 0095
-        } // 0096
-        return active_timecodes[active_timecode_count - 1].name; // 0097
-    } // 0098
-    if (current_timecode_index >= 0 && current_timecode_index < timecode_count) { // 0099
-        return timecodes[current_timecode_index].name; // 009a
-    } // 009b
-    return "—"; // 009c
-} // 009d
+
 
 static void print_flight_countdown(void) { // 009e
     char tbuf[16]; // 009f
