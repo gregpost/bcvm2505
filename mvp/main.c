@@ -249,6 +249,81 @@ static int init_udp_sockets(void) {
     return 0;
 }
 
+static int init_control_sock(void) {
+    int sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (sock < 0) { fprintf(stderr, "control socket() failed\n"); close(recv_sock); close(send_sock); return -1; }
+    struct sockaddr_in control_addr;
+    memset(&control_addr, 0, sizeof(control_addr));
+    control_addr.sin_family = AF_INET;
+    control_addr.sin_port = htons(LOCAL_CONTROL_PORT);
+    control_addr.sin_addr.s_addr = INADDR_ANY;
+    if (bind(sock, (struct sockaddr*)&control_addr, sizeof(control_addr)) < 0) {
+        fprintf(stderr, "bind() failed on port %d\n", LOCAL_CONTROL_PORT);
+        close(recv_sock); close(send_sock); close(sock); return -1;
+    }
+    return sock;
+}
+
+static void init_tftp_sock(void) {
+    tftp_sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (tftp_sock >= 0) {
+        int opt_tftp = 1;
+        setsockopt(tftp_sock, SOL_SOCKET, SO_REUSEADDR, &opt_tftp, sizeof(opt_tftp));
+        struct sockaddr_in tftp_addr;
+        memset(&tftp_addr, 0, sizeof(tftp_addr));
+        tftp_addr.sin_family = AF_INET;
+        tftp_addr.sin_port = htons(TFTP_PORT);
+        tftp_addr.sin_addr.s_addr = INADDR_ANY;
+        if (bind(tftp_sock, (struct sockaddr*)&tftp_addr, sizeof(tftp_addr)) < 0) {
+            close(tftp_sock); tftp_sock = -1;
+        } else {
+            struct timeval tv_tftp = {2, 0};
+            setsockopt(tftp_sock, SOL_SOCKET, SO_RCVTIMEO, &tv_tftp, sizeof(tv_tftp));
+            printf("TFTP сервер запущен на порту %d\n", TFTP_PORT);
+            fprintf(log_file, "TFTP сервер запущен на порту %d\n", TFTP_PORT);
+            fflush(log_file);
+        }
+    } else {
+        fprintf(stderr, "TFTP socket() failed\n");
+    }
+}
+
+#ifdef STRAIGHT_DIAG
+static void cleanup(int control_sock) {
+    if (char_dev_fd >= 0) close(char_dev_fd);
+    if (kasu_cmd_sock >= 0) close(kasu_cmd_sock);
+    printf("Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n",
+           TARGET_IP, sent_to_230, TARGET_IP, received_from_230,
+           sent_to_230 - received_from_230);
+    fprintf(log_file, "Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n",
+            TARGET_IP, sent_to_230, TARGET_IP, received_from_230,
+            sent_to_230 - received_from_230);
+    fclose(log_file);
+    if (recv_sock >= 0) close(recv_sock);
+    if (send_sock >= 0) close(send_sock);
+    close(control_sock);
+    if (tftp_sock >= 0) close(tftp_sock);
+}
+
+static void init_kasu_sock(void) {
+    kasu_cmd_sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (kasu_cmd_sock < 0) {
+        fprintf(stderr, "kasu cmd socket() failed\n");
+    } else {
+        struct sockaddr_in cmd_addr = {
+            .sin_family = AF_INET,
+            .sin_port = htons(15001),
+            .sin_addr.s_addr = INADDR_ANY
+        };
+        if (bind(kasu_cmd_sock, (struct sockaddr*)&cmd_addr, sizeof(cmd_addr)) < 0) {
+            fprintf(stderr, "kasu cmd bind() failed\n");
+            close(kasu_cmd_sock);
+            kasu_cmd_sock = -1;
+        }
+    }
+}
+#endif
+
 static int parse_args(int argc, char* argv[]) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
@@ -349,77 +424,17 @@ int main(int argc, char* argv[]) {
 
     if (init_udp_sockets() != 0) return 1;
 
-    signal(SIGINT, signal_handler); // 00n1
-    signal(SIGTERM, signal_handler); // 00n2
+    signal(SIGINT, signal_handler);
+    signal(SIGTERM, signal_handler);
 
-    int control_sock = -1; // 00n3
-    { // 00n4
-        control_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00n5
-        if (control_sock < 0) { // 00n6
-            fprintf(stderr, "control socket() failed\n"); // 00n7
-            close(recv_sock); // 00n8
-            close(send_sock); // 00n9
-            return 1; // 00na
-        } // 00nb
-        struct sockaddr_in control_addr; // 00nc
-        memset(&control_addr, 0, sizeof(control_addr)); // 00nd
-        control_addr.sin_family = AF_INET; // 00ne
-        control_addr.sin_port = htons(LOCAL_CONTROL_PORT); // 00nf
-        control_addr.sin_addr.s_addr = INADDR_ANY; // 00ng
-        if (bind(control_sock, (struct sockaddr*)&control_addr, sizeof(control_addr)) < 0) { // 00nh
-            fprintf(stderr, "bind() failed on port %d\n", LOCAL_CONTROL_PORT); // 00ni
-            close(recv_sock); // 00nj
-            close(send_sock); // 00nk
-            close(control_sock); // 00nl
-            return 1; // 00nm
-        } // 00nn
-    } // 00no
+    int control_sock = init_control_sock();
+    if (control_sock < 0) return 1;
 
-    tftp_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00np
-    if (tftp_sock >= 0) { // 00nq
-        int opt_tftp = 1; // 00nr
-        setsockopt(tftp_sock, SOL_SOCKET, SO_REUSEADDR, &opt_tftp, sizeof(opt_tftp)); // 00ns
-        struct sockaddr_in tftp_addr; // 00nt
-        memset(&tftp_addr, 0, sizeof(tftp_addr)); // 00nu
-        tftp_addr.sin_family = AF_INET; // 00nv
-        tftp_addr.sin_port = htons(TFTP_PORT); // 00nw
-        tftp_addr.sin_addr.s_addr = INADDR_ANY; // 00nx
-        if (bind(tftp_sock, (struct sockaddr*)&tftp_addr, sizeof(tftp_addr)) < 0) { // 00ny
-            fprintf(stderr, "TFTP bind() failed on port %d\n", TFTP_PORT); // 00nz
-            close(tftp_sock); // 00o0
-            tftp_sock = -1; // 00o1
-        } else { // 00o2
-            struct timeval tv_tftp = {2, 0}; // 00o3
-            setsockopt(tftp_sock, SOL_SOCKET, SO_RCVTIMEO, &tv_tftp, sizeof(tv_tftp)); // 00o4
-            printf("TFTP сервер запущен на порту %d\n", TFTP_PORT); // 00o5
-            fprintf(log_file, "TFTP сервер запущен на порту %d\n", TFTP_PORT); // 00o6
-            fflush(log_file); // 00o7
-        } // 00o8
-    } else { // 00o9
-        fprintf(stderr, "TFTP socket() failed\n"); // 00oa
-    } // 00ob
+    init_tftp_sock();
 
-    // ---- Сокет для приёма команд КАСУ ---- // 00oc
-    // Диагностика на КАСУ теперь идёт через send_sock на адрес ЯЛС (см. ниже, // 00od
-    // общение с КАСУ не напрямую — ЯЛС ретранслирует), отдельный сокет не нужен. // 00oe
-    #ifdef STRAIGHT_DIAG // 00of
-        kasu_cmd_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00og
-        if (kasu_cmd_sock < 0) { // 00oh
-            fprintf(stderr, "kasu cmd socket() failed\n"); // 00oi
-            } else { // 00oj
-                struct sockaddr_in cmd_addr = { // 00ok
-                    .sin_family = AF_INET, // 00ol
-                    .sin_port = htons(15001), // 00om
-                    .sin_addr.s_addr = INADDR_ANY // 00on
-                }; // 00oo
-            if (bind(kasu_cmd_sock, (struct sockaddr*)&cmd_addr, sizeof(cmd_addr)) < 0) { // 00op
-                fprintf(stderr, "kasu cmd bind() failed\n"); // 00oq
-                close(kasu_cmd_sock); // 00or
-                kasu_cmd_sock = -1; // 00os
-            }   // 00ot
-        } // 00ou
-    #endif // 00ov
-    // -------------------------------------------- // 00ow
+    #ifdef STRAIGHT_DIAG
+        init_kasu_sock();
+    #endif
 
     uint8_t buffer[BUFFER_SIZE]; // 00ox
     struct sockaddr_in from_addr; // 00oy
@@ -966,19 +981,6 @@ int main(int argc, char* argv[]) {
         } // 014i
     } // 014j
 
-    // ---- ЗАКРЫТИЕ СОКЕТОВ И СУ ---- // 014k
-    if (char_dev_fd >= 0) close(char_dev_fd); // закрываем /dev/yav если был открыт | 014k0
-    if (kasu_cmd_sock >= 0) close(kasu_cmd_sock); // 014l
-    printf("Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n", // 014m
-           TARGET_IP, sent_to_230, TARGET_IP, received_from_230, // 014n
-           sent_to_230 - received_from_230); // 014o
-    fprintf(log_file, "Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n", // 014p
-            TARGET_IP, sent_to_230, TARGET_IP, received_from_230, // 014q
-            sent_to_230 - received_from_230); // 014r
-    fclose(log_file); // 014s
-    if (recv_sock >= 0) close(recv_sock); // 014t — закрываем только если создавались
-    if (send_sock >= 0) close(send_sock); // 014u
-    close(control_sock); // 014v
-    if (tftp_sock >= 0) close(tftp_sock); // 014w
-    return 0; // 014x
-} // 014y
+    cleanup(control_sock);
+    return 0;
+}
