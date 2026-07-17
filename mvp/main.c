@@ -324,6 +324,135 @@ static void init_kasu_sock(void) {
 }
 #endif
 
+static int process_trigger(uint8_t* buffer, struct sockaddr_in* from_addr,
+                           YlsRequestPacket* last_response_pkt, int* has_last_pkt) {
+    int recvd = recv_from_240(buffer, BUFFER_SIZE);
+    if (recvd <= 0) return 1;
+
+    if (!use_char_dev) {
+        char from_ip[INET_ADDRSTRLEN];
+        inet_ntop(AF_INET, &from_addr->sin_addr, from_ip, sizeof(from_ip));
+        if (strcmp(from_ip, TRIGGER_IP) != 0) return 1;
+    }
+
+    if (recvd >= 100) {
+        trigger_skip_counter++;
+        if (trigger_skip_counter < (uint32_t)trigger_skip_count) return 0;
+        trigger_skip_counter = 0;
+        packet_counter++;
+        if (!timecode_active) {
+            flags &= ~KASU_FLAG_SELFTEST_OK;
+            if (packet_counter - last_test_packet >= TEST_INTERVAL_PACKETS) {
+                last_test_packet = packet_counter;
+                current_test_state = (current_test_state % 2) + 1;
+                log_event(current_test_state == 1 ? "САМОТЕСТ: Запуск Теста 1 (Процессор 1)" : "САМОТЕСТ: Запуск Теста 2 (Процессор 2)");
+            }
+        } else {
+            if (current_test_state != 0) {
+                current_test_state = 0;
+                flags |= KASU_FLAG_SELFTEST_OK;
+                log_event("САМОТЕСТ ЗАВЕРШЁН: переход в боевой режим");
+            } else {
+                flags |= KASU_FLAG_SELFTEST_OK;
+            }
+        }
+        log_packet_received();
+
+        ynp_len = 100;
+        memcpy(ynp_buffer, buffer, 100);
+        ynp_last_seen_packet = packet_counter;
+        ynp_ever_seen = 1;
+
+        uint32_t trigger_tact = (uint32_t)buffer[0] | ((uint32_t)buffer[1] << 8) | ((uint32_t)buffer[2] << 16) | ((uint32_t)buffer[3] << 24);
+        bcvm_tick = trigger_tact;
+        current_trigger_tact = trigger_tact;
+        if (prev_trigger_tact > 0 && trigger_tact < prev_trigger_tact && (prev_trigger_tact - trigger_tact) > UINT32_MAX / 2) {
+            overflow_compensation += (int32_t)((uint64_t)UINT32_MAX / 100) + 1;
+            printf("Обнаружено переполнение счётчика пакетов, компенсация: +%d сек\n",
+                   (int32_t)((uint64_t)UINT32_MAX / 100) + 1);
+        }
+        prev_trigger_tact = trigger_tact;
+
+        if (pending_target_sec >= 0) {
+            int64_t abs_sec = (int64_t)(trigger_tact / 100) + overflow_compensation;
+            time_offset_sec = (int32_t)(pending_target_sec - (abs_sec % 86400));
+            pending_target_sec = -1;
+            save_time_offset();
+            printf("Привязка времени установлена: пакет %u, смещение: %d сек\n", trigger_tact, time_offset_sec);
+        }
+
+        update_active_timecodes();
+        if (timecode_active) {
+            int32_t elapsed = first_timecode_offset_packets + (int32_t)(packet_counter - timecode_start_packet);
+            process_timecodes(elapsed);
+        }
+
+        if (send_enabled || !timecode_active) {
+            if (timecode_active && timecode_elapsed_packets >= 0) msb_set = 1;
+            YlsRequestPacket req;
+            yls_init_request(&req);
+            if (!timecode_active && current_test_state > 0) {
+                req.data.command = (current_test_state == 1) ? YV_COMMAND_TEST1 : YV_COMMAND_TEST2;
+                req.data.yps_mask_BKHO_A = 0xFF;
+                for (int i = 0; i < 12; i++) req.data.yps_mask[i] = 0xFF;
+            } else {
+                req.data.command = YV_COMMAND_;
+                uint8_t active_mask = calc_active_byte7();
+                if (active_mask != 0) {
+                    if (!(flags & KASU_FLAG_FUSE_ARMED)) {
+                        flags |= KASU_FLAG_IRREVERSIBLE;
+                    } else {
+                        active_mask = 0;
+                        if ((packet_counter % 100) == 0)
+                            log_event("БЛОКИРОВКА: Боевая маска подавлена (предохранитель взведён, ждём СНЯТЬ от КАСУ)");
+                    }
+                }
+                req.data.yps_mask_BKHO_A = active_mask;
+            }
+            *last_response_pkt = req;
+            *has_last_pkt = 1;
+            if (debug_full) {
+                int32_t elapsed = first_timecode_offset_packets + (int32_t)(packet_counter - timecode_start_packet);
+                printf("[DEBUG-FULL] SEND mask=0x%02X command=0x%02X at packet %u elapsed=%d packets\n",
+                       req.data.yps_mask_BKHO_A, req.data.command, packet_counter, elapsed);
+            }
+            if (freq_interval_us == 0) {
+                for (int r = 0; r < send_repeat_count; r++) {
+                    if (send_to_230(&req) == 0) sent_to_230++;
+                    log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&req);
+                    if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&req);
+                }
+                *has_last_pkt = 0;
+            }
+        }
+    }
+    return 0;
+}
+
+static void setup_poll_fds(int* nfds, struct pollfd* fds, int control_sock) {
+    *nfds = 3 + (tftp_sock >= 0 ? 1 : 0);
+    fds[0].fd = use_char_dev ? -1 : recv_sock;
+    fds[0].events = POLLIN;
+    fds[1].fd = use_char_dev ? -1 : send_sock;
+    fds[1].events = POLLIN;
+    fds[2].fd = control_sock;
+    fds[2].events = POLLIN;
+    if (tftp_sock >= 0) {
+        fds[3].fd = tftp_sock;
+        fds[3].events = POLLIN;
+    }
+    fprintf(log_file, "Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n",
+            TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT,
+            LOCAL_TARGET_PORT, TARGET_IP, REMOTE_TARGET_PORT,
+            LOCAL_CONTROL_PORT);
+    if (log_to_console) {
+        printf("Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n",
+               TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT,
+               LOCAL_TARGET_PORT, TARGET_IP, REMOTE_TARGET_PORT,
+               LOCAL_CONTROL_PORT);
+    }
+}
+
 static int parse_args(int argc, char* argv[]) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
@@ -436,34 +565,13 @@ int main(int argc, char* argv[]) {
         init_kasu_sock();
     #endif
 
-    uint8_t buffer[BUFFER_SIZE]; // 00ox
-    struct sockaddr_in from_addr; // 00oy
-    socklen_t from_len = sizeof(from_addr); // 00oz
+    uint8_t buffer[BUFFER_SIZE];
+    struct sockaddr_in from_addr;
+    socklen_t from_len = sizeof(from_addr);
 
-    int nfds = 3 + (tftp_sock >= 0 ? 1 : 0); // 00p0
-    struct pollfd fds[4]; // 00p1
-    fds[0].fd = use_char_dev ? -1 : recv_sock; // в режиме СУ не poll-им recv_sock | 00p2
-    fds[0].events = POLLIN; // 00p3
-    fds[1].fd = use_char_dev ? -1 : send_sock; // в режиме СУ не poll-им send_sock | 00p4
-    fds[1].events = POLLIN; // 00p5
-    fds[2].fd = control_sock; // 00p6
-    fds[2].events = POLLIN; // 00p7
-    if (tftp_sock >= 0) { // 00p8
-        int tftp_idx = 3; // 00p9
-        fds[tftp_idx].fd = tftp_sock; // 00pa
-        fds[tftp_idx].events = POLLIN; // 00pb
-    } // 00pc
-
-    fprintf(log_file, "Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n", // 00pd
-            TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT, // 00pe
-            LOCAL_TARGET_PORT, TARGET_IP, REMOTE_TARGET_PORT, // 00pf
-            LOCAL_CONTROL_PORT); // 00pg
-    if (log_to_console) { // 00ph
-        printf("Triggers: %s:%d -> :%d, Targets: :%d -> %s:%d, Commands: any -> :%d\n", // 00pi
-               TRIGGER_IP, REMOTE_TRIGGER_PORT, LOCAL_TRIGGER_PORT, // 00pj
-               LOCAL_TARGET_PORT, TARGET_IP, REMOTE_TARGET_PORT, // 00pk
-               LOCAL_CONTROL_PORT); // 00pl
-    } // 00pm
+    int nfds;
+    struct pollfd fds[4];
+    setup_poll_fds(&nfds, fds, control_sock);
 
     if (init_char_dev(control_sock) != 0) return 1;
 
@@ -511,156 +619,8 @@ int main(int argc, char* argv[]) {
         if (ret < 0) continue; // 00qn
 
 
-        // ---- ОБРАБОТКА ТРИГГЕРА (ЯНП) ---- // 00qo
-        // В режиме UDP приём через poll, в режиме СУ — каждый такт через ioctl | 00qo0
-        if (use_char_dev || (fds[0].revents & POLLIN)) { // 00qp
-            int recvd = recv_from_240(buffer, sizeof(buffer)); // приём через обёртку | 00qq0
-            if (recvd <= 0) goto skip_trigger; // нет данных — пропускаем | 00qs
-
-            if (!use_char_dev) { // проверка IP только для UDP | 00qt0
-                char from_ip[INET_ADDRSTRLEN]; // 00qt
-                inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip)); // 00qu
-                if (strcmp(from_ip, TRIGGER_IP) != 0) goto skip_trigger; // 00qv
-            } // 00qv0
-
-            if (recvd >= 100) { // 00qw (в СУ recv_from_240 всегда возвращает 100 при успехе)
-                trigger_skip_counter++; // 00qx
-                if (trigger_skip_counter < (uint32_t)trigger_skip_count) continue; // 00qy
-                trigger_skip_counter = 0; // 00qz
-                packet_counter++; // 00r0
-                if (!timecode_active) { // 00r1
-                    // Самотест не завершён (граница — первый таймкод циклограммы). // 00r2
-                    // По умолчанию бит не поднят (см. static uint8_t flags выше) — этот // 00r3
-                    // сброс нужен на случай повторного входа в самотест (например, // 00r4
-                    // загрузили новую циклограмму после предыдущего боевого цикла). // 00r5
-                    flags &= ~KASU_FLAG_SELFTEST_OK; // 00r6
-                    if (packet_counter - last_test_packet >= TEST_INTERVAL_PACKETS) { // 00r7
-                        last_test_packet = packet_counter; // 00r8
-                        // Чередуем тесты: 1 -> 2 -> 1 -> 2 // 00r9
-                        current_test_state = (current_test_state % 2) + 1; // 00ra
-                        log_event(current_test_state == 1 ? "САМОТЕСТ: Запуск Теста 1 (Процессор 1)" : "САМОТЕСТ: Запуск Теста 2 (Процессор 2)"); // 00rb
-                    } // 00rc
-                } else { // 00rd
-                    // Таймкоды активны — самотест завершён, БЦВМ в боевом режиме. // 00re
-                    // Сбрасываем состояние тестов и сообщаем КАСУ о завершении самотеста. // 00rf
-                    if (current_test_state != 0) { // 00rg
-                        current_test_state = 0; // 00rh
-                        flags |= KASU_FLAG_SELFTEST_OK; // 00ri
-                        log_event("САМОТЕСТ ЗАВЕРШЁН: переход в боевой режим"); // 00rj
-                    } else { // 00rk
-                        flags |= KASU_FLAG_SELFTEST_OK; // 00rl
-                    } // 00rm
-                } // 00rn
-                log_packet_received(); // 00ro
-
-                // Сохраняем данные ЯНП // 00rp
-                ynp_len = 100; // 00rq
-                memcpy(ynp_buffer, buffer, 100); // 00rr
-                ynp_last_seen_packet = packet_counter; // 00rs
-                ynp_ever_seen = 1; // 00rt
-
-                // Извлекаем такт // 00ru
-                uint32_t trigger_tact = (uint32_t)buffer[0] | ((uint32_t)buffer[1] << 8) | ((uint32_t)buffer[2] << 16) | ((uint32_t)buffer[3] << 24); // 00rv
-                bcvm_tick = trigger_tact; // 00rw
-                current_trigger_tact = trigger_tact; // 00rx
-                // обновление времени и компенсации (код пропущен для краткости) // 00ry
-                if (prev_trigger_tact > 0 && trigger_tact < prev_trigger_tact && (prev_trigger_tact - trigger_tact) > UINT32_MAX / 2) { // 00rz
-                    overflow_compensation += (int32_t)((uint64_t)UINT32_MAX / 100) + 1; // 00s0
-                    printf("Обнаружено переполнение счётчика пакетов, компенсация: +%d сек\n", // 00s1
-                           (int32_t)((uint64_t)UINT32_MAX / 100) + 1); // 00s2
-                } // 00s3
-                prev_trigger_tact = trigger_tact; // 00s4
-
-                if (pending_target_sec >= 0) { // 00s5
-                    int64_t abs_sec = (int64_t)(trigger_tact / 100) + overflow_compensation; // 00s6
-                    time_offset_sec = (int32_t)(pending_target_sec - (abs_sec % 86400)); // 00s7
-                    pending_target_sec = -1; // 00s8
-                    save_time_offset(); // 00s9
-                    printf("Привязка времени установлена: пакет %u, смещение: %d сек\n", // 00sa
-                           trigger_tact, time_offset_sec); // 00sb
-                } // 00sc
-                trigger_counter++; // 00sd
-
-                // Обработка таймкодов (старая логика) // 00se
-                update_active_timecodes(); // 00sf
-                if (timecode_active) { // 00sg
-                    int32_t elapsed = first_timecode_offset_packets + (int32_t)(packet_counter - timecode_start_packet); // 00sh
-                    process_timecodes(elapsed); // 00si
-                } // 00sj
-
-                // ---- ОТПРАВКА 80-БАЙТОВОГО ЗАПРОСА НА ЯЛС ---- // 00sk
-                // Разрешаем отправку, если либо включен боевой режим (send_enabled), // 00sl
-                // либо циклограмма еще не стартовала (!timecode_active).  // 00sm
-                // Это нужно, чтобы БЦВМ могла фоново опрашивать ЯЛС и гонять самотесты  // 00sn
-                // до начала полета, даже если файл команд еще не загружен. // 00so
-                if (send_enabled || !timecode_active) { // 00sp
-                    if (timecode_active && timecode_elapsed_packets >= 0) { // 00sq
-                        msb_set = 1; // 00sr
-                    } // 00ss
-
-                    YlsRequestPacket req; // 00st
-                    yls_init_request(&req); // 00su
-                    if (!timecode_active && current_test_state > 0) { // 00sv
-                        // РЕЖИМ ТЕСТИРОВАНИЯ // 00sw
-                        req.data.command = (current_test_state == 1) ? YV_COMMAND_TEST1 : YV_COMMAND_TEST2; // 00sx
-                        // Для тестов ставим маски, как было в старом send_selftest_pyro_check // 00sy
-                        req.data.yps_mask_BKHO_A = 0xFF; // 00sz
-                        for (int i = 0; i < 12; i++) req.data.yps_mask[i] = 0xFF; // 00t0
-                            } else { // 00t1
-                                // ОБЫЧНЫЙ РЕЖИМ (или ожидание) // 00t2
-                                req.data.command = YV_COMMAND_;  // 00t3
-    
-                                uint8_t active_mask = calc_active_byte7(); // 00t4
-    
-                                // === БЛОКИРОВКА НЕОБРАТИМЫХ ОПЕРАЦИЙ (Safety Interlock) === // 00t5
-                                // Если БЦВМ хочет отправить не нулевую маску (необратимая операция), // 00t6
-                                // мы обязаны проверить, дала ли КАСУ разрешение. FUSE_ARMED=1 значит // 00t7
-                                // «предохранитель ВЗВЕДЁН, необратимые ЗАПРЕЩЕНЫ» (см. определение флага // 00t8
-                                // и обработку команды КАСУ ниже: desired_fuse=1/«СНЯТЬ» -> flags &= ~FUSE_ARMED). // 00t9
-                                // Разрешение на выстрел — это СНЯТЫЙ бит, а не поставленный. // 00ta
-                                if (active_mask != 0) { // 00tb
-                                    if (!(flags & KASU_FLAG_FUSE_ARMED)) { // 00tc
-                                        // Предохранитель снят — КАСУ разрешила. Отправляем маску. // 00td
-                                        // И СРАЗУ ЖЕ ставим флаг "Точка невозврата", чтобы КАСУ не смогла это отменить // 00te
-                                        flags |= KASU_FLAG_IRREVERSIBLE; // 00tf
-                                } else { // 00tg
-                                        // Предохранитель взведён — необратимые запрещены. БЦВМ умная, она не будет стрелять. // 00th
-                                        active_mask = 0; // Принудительно гасим маску | da5g // 00ti
-                                        // Логируем раз в секунду (100 пакетов), чтобы не спамить консоль // 00tj
-                                        if ((packet_counter % 100) == 0) { // 00tk
-                                            log_event("БЛОКИРОВКА: Боевая маска подавлена (предохранитель взведён, ждём СНЯТЬ от КАСУ)"); // 00tl
-                                        } // 00tm
-                                    } // 00tn
-                                } // 00to
-    
-                                req.data.yps_mask_BKHO_A = active_mask; // 00tp
-    
-                                // Здесь же можно копировать углы и другие маски, если они появятся // 00tq
-                                // memcpy(req.data.yps_mask, global_masks, 12); // 00tr
-                            } // 00ts
-                    // Сохраняем для возможной повторной отправки по частоте // 00tt
-                    last_response_pkt = req; // 00tu
-                    has_last_pkt = 1; // 00tv
-
-                    if (debug_full) { // 00tw
-                        int32_t elapsed = first_timecode_offset_packets + (int32_t)(packet_counter - timecode_start_packet); // 00tx
-                        printf("[DEBUG-FULL] SEND mask=0x%02X command=0x%02X at packet %u elapsed=%d packets\n", // 00ty
-                               req.data.yps_mask_BKHO_A, req.data.command, packet_counter, elapsed); // 00tz
-                    } // 00u0
-
-                    // Отправка при нулевой частоте (по триггеру) // 00u1
-                    if (freq_interval_us == 0) { // 00u2
-                        for (int r = 0; r < send_repeat_count; r++) { // 00u3
-                            if (send_to_230(&req) == 0) sent_to_230++; // отправка через обёртку | 00u4u5
-                            log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&req); // 00u7
-                            if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&req); // 00u8
-                        } // 00u9
-                        has_last_pkt = 0; // сбросим, чтобы не дублировать при частоте | da5g // 00ua
-                    } // 00ub
-                } // 00uc
-            } // 00ud
-        } // 00ue
-        skip_trigger: ; // метка для пропуска такта при отсутствии данных | 00ue0
+        if (process_trigger(buffer, &from_addr, &last_response_pkt, &has_last_pkt)) goto skip_trigger;
+        skip_trigger: ;
 
         // ---- ОТПРАВКА ПО ЧАСТОТЕ (если задана) ---- // 00uf
         if (send_enabled && freq_interval_us > 0 && has_last_pkt) { // 00ug
