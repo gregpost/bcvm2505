@@ -463,9 +463,9 @@ static void process_freq_send(YlsRequestPacket* pkt, int* has_pkt) {
     *has_pkt = 0;
 }
 
-static int process_yls_response(struct sockaddr_in from_addr) {
+static int process_yls_response(struct sockaddr_in from_addr, struct pollfd* fds_yls) {
     int fresh = 0;
-    if (!use_char_dev && !(fds_yls_revents)) return 0; // заглушка, fds доступен в main
+    if (!use_char_dev && !(fds_yls->revents & POLLIN)) return 0;
     int recvd = recv_from_230(yls_buffer, sizeof(yls_buffer));
     if (recvd <= 0) return 0;
     if (!use_char_dev) {
@@ -501,6 +501,101 @@ static int process_yls_response(struct sockaddr_in from_addr) {
         if (log_to_console) log_bytes(stdout, recvd, yls_buffer);
     }
     return fresh;
+}
+
+static void process_control_packet(int control_sock, uint8_t* buffer,
+                                   struct sockaddr_in* from_addr, socklen_t* from_len) {
+    ssize_t recvd = recvfrom(control_sock, buffer, BUFFER_SIZE, 0,
+                              (struct sockaddr*)from_addr, from_len);
+    if (recvd <= 0) return;
+    if (allowed_control_ip != 0 && from_addr->sin_addr.s_addr != allowed_control_ip) return;
+    printf("\n=== Принятый файл таймкодов (UDP) ===\n");
+    fwrite(buffer, 1, recvd, stdout);
+    printf("\n=== Конец файла ===\n\n");
+    parse_timecode_data((const char*)buffer, recvd);
+    if (timecode_count > 0) {
+        journal_start_packet = packet_counter;
+        printf("Принято таймкодов по UDP: %d\n", timecode_count);
+        init_timecodes_and_schedule();
+    }
+}
+
+static void process_tftp_packet(void) {
+    if (tftp_sock < 0) return;
+    static unsigned char tftp_buf[TFTP_BUF_SIZE];
+    static struct sockaddr_in tftp_client;
+    static socklen_t tftp_client_len = sizeof(tftp_client);
+    memset(tftp_buf, 0, sizeof(tftp_buf));
+    int tftp_n = recvfrom(tftp_sock, tftp_buf, sizeof(tftp_buf), MSG_DONTWAIT,
+                         (struct sockaddr*)&tftp_client, &tftp_client_len);
+    if (tftp_n < 4) return;
+    int tftp_op = (tftp_buf[0] << 8) | tftp_buf[1];
+    if (tftp_op != OP_WRQ) return;
+    char* tftp_filename = (char*)(tftp_buf + 2);
+    char tftp_local_name[256];
+    memset(tftp_local_name, 0, sizeof(tftp_local_name));
+    char* tftp_slash = strrchr(tftp_filename, '/');
+    if (tftp_slash) strncpy(tftp_local_name, tftp_slash + 1, sizeof(tftp_local_name) - 1);
+    else strncpy(tftp_local_name, tftp_filename, sizeof(tftp_local_name) - 1);
+    FILE* tftp_file = fopen(tftp_local_name, "wb");
+    if (!tftp_file) {
+        memset(tftp_buf, 0, sizeof(tftp_buf));
+        tftp_buf[1] = OP_ERROR; tftp_buf[3] = 2;
+        strcpy((char*)(tftp_buf + 4), "Access violation");
+        sendto(tftp_sock, tftp_buf, 21, 0, (struct sockaddr*)&tftp_client, tftp_client_len);
+        return;
+    }
+    static unsigned char tftp_ack[4];
+    memset(tftp_ack, 0, 4); tftp_ack[1] = OP_ACK;
+    sendto(tftp_sock, tftp_ack, 4, 0, (struct sockaddr*)&tftp_client, tftp_client_len);
+    int tftp_expected_block = 1;
+    while (1) {
+        memset(tftp_buf, 0, sizeof(tftp_buf));
+        tftp_n = recvfrom(tftp_sock, tftp_buf, sizeof(tftp_buf), 0,
+                         (struct sockaddr*)&tftp_client, &tftp_client_len);
+        if (tftp_n < 4) break;
+        tftp_op = (tftp_buf[0] << 8) | tftp_buf[1];
+        int tftp_block = (tftp_buf[2] << 8) | tftp_buf[3];
+        if (tftp_op == OP_DATA && tftp_block == tftp_expected_block) {
+            int data_len = tftp_n - 4;
+            fwrite(tftp_buf + 4, 1, data_len, tftp_file);
+            tftp_expected_block++;
+            memset(tftp_ack, 0, 4); tftp_ack[1] = OP_ACK;
+            tftp_ack[2] = (tftp_block >> 8) & 0xFF; tftp_ack[3] = tftp_block & 0xFF;
+            sendto(tftp_sock, tftp_ack, 4, 0, (struct sockaddr*)&tftp_client, tftp_client_len);
+            if (data_len < TFTP_DATA_SIZE) {
+                fclose(tftp_file);
+                printf("TFTP: '%s' принят\n", tftp_local_name);
+                fprintf(log_file, "TFTP: '%s' принят\n", tftp_local_name);
+                printf("\n=== Принятый файл таймкодов (TFTP) ===\n");
+                FILE* tftp_rb = fopen(tftp_local_name, "rb");
+                if (tftp_rb) {
+                    fseek(tftp_rb, 0, SEEK_END);
+                    long fsize = ftell(tftp_rb);
+                    rewind(tftp_rb);
+                    if (fsize > 0 && fsize < 65536) {
+                        char* tftp_data = (char*)malloc(fsize + 1);
+                        if (tftp_data) {
+                            fread(tftp_data, 1, fsize, tftp_rb);
+                            tftp_data[fsize] = '\0';
+                            printf("%s", tftp_data);
+                            printf("\n=== Конец файла ===\n\n");
+                            parse_timecode_data(tftp_data, fsize);
+                            if (timecode_count > 0) {
+                                journal_start_packet = packet_counter;
+                                printf("Принято таймкодов по TFTP: %d\n", timecode_count);
+                                init_timecodes_and_schedule();
+                            }
+                            free(tftp_data);
+                        }
+                    }
+                    fclose(tftp_rb);
+                }
+                fflush(log_file);
+                break;
+            }
+        }
+    }
 }
 
 static void print_loss_stats(void) {
@@ -693,234 +788,14 @@ int main(int argc, char* argv[]) {
 
         process_freq_send(&last_response_pkt, &has_last_pkt);
 
-        int yls_fresh_this_tact = process_yls_response(from_addr);
+        int yls_fresh_this_tact = process_yls_response(from_addr, &fds[1]);
 
         kasu_process_incoming();
         kasu_send_diag_if_fresh(yls_fresh_this_tact, last_response_pkt.data.command);
         kasu_update_step_and_flags();
 
-        // ---- СТАРЫЙ КОД ДЛЯ CONTROL И TFTP ---- // 00yb
-        // Обработка fds[2] – control_sock // 00yc
-        if (fds[2].revents & POLLIN) { // 00yd
-            ssize_t recvd = recvfrom(control_sock, buffer, sizeof(buffer), 0, // 00ye
-                                      (struct sockaddr*)&from_addr, &from_len); // 00yf
-            if (recvd <= 0) continue; // 00yg
-            if (allowed_control_ip != 0 && from_addr.sin_addr.s_addr != allowed_control_ip) continue; // 00yh
-
-            if (recvd > 0) { // 00yi
-                printf("\n=== Принятый файл таймкодов (UDP) ===\n"); // 00yj
-                fwrite(buffer, 1, recvd, stdout); // 00yk
-                printf("\n=== Конец файла ===\n\n"); // 00yl
-                parse_timecode_data((const char*)buffer, recvd); // 00ym
-                if (timecode_count > 0) { // 00yn
-                    journal_start_packet = packet_counter; // 00yo
-                    printf("Принято таймкодов по UDP: %d\n", timecode_count); // 00yp
-                    if (start_time_h >= 0 && start_time_m >= 0 && start_time_s >= 0) { // 00yq
-                        int32_t target_sec = start_time_h * 3600 + start_time_m * 60 + start_time_s; // 00yr
-                        int64_t abs_sec = (int64_t)(current_trigger_tact / 100) + time_offset_sec + overflow_compensation; // 00ys
-                        int32_t current_sec = (int32_t)(abs_sec % 86400); // 00yt
-                        int32_t diff_sec = target_sec - current_sec; // 00yu
-                        if (diff_sec < 0) diff_sec += 86400; // 00yv
-                        if (diff_sec >= 0 && diff_sec < 86400) { // 00yw
-                            schedule_packet = packet_counter + diff_sec * 100; // 00yx
-                            schedule_delay_packets = diff_sec * 100; // 00yy
-                            first_timecode_packet = schedule_packet + first_timecode_offset_packets; // 00yz
-                            scheduled_start = 1; // 00z0
-                            countdown_mode = 1; // 00z1
-                            last_countdown_print = 0; // 00z2
-                            send_enabled = 0; // 00z3
-                            timecode_active = 0; // 00z4
-                            msb_set = 0; // 00z5
-                            active_timecode_count = 0; // 00z6
-                            stop_activated = 0; // 00z7
-                            char tbuf[16]; // 00z8
-                            format_time(current_trigger_tact, tbuf, sizeof(tbuf)); // 00z9
-                            printf("[%s] Запланирован старт (таймкод 0) на %02d:%02d:%02d (через %d сек), первая команда через %lld сек\n", // 00za
-                                   tbuf, start_time_h, start_time_m, start_time_s, diff_sec, // 00zb
-                                   (first_timecode_packet - packet_counter + 99) / 100); // 00zc
-                        } else { // 00zd
-                            printf("\033[31mОшибка: время старта %02d:%02d:%02d уже прошло, пакет игнорирован\033[0m\n", // 00ze
-                                   start_time_h, start_time_m, start_time_s); // 00zf
-                        } // 00zg
-                    } else if (start_delay_packets >= 0) { // 00zh
-                        printf("Задержка старта: %lld пакетов (%lld мс)\n", start_delay_packets, start_delay_packets * 10); // 00zi
-                        schedule_packet = packet_counter + start_delay_packets; // 00zj
-                        schedule_delay_packets = start_delay_packets; // 00zk
-                        first_timecode_packet = schedule_packet + first_timecode_offset_packets; // 00zl
-                        scheduled_start = 1; // 00zm
-                        countdown_mode = 1; // 00zn
-                        last_countdown_print = 0; // 00zo
-                        send_enabled = 0; // 00zp
-                        timecode_active = 0; // 00zq
-                        msb_set = 0; // 00zr
-                        active_timecode_count = 0; // 00zs
-                        stop_activated = 0; // 00zt
-                        char tbuf[16]; // 00zu
-                        format_time(current_trigger_tact, tbuf, sizeof(tbuf)); // 00zv
-                        printf("[%s] Запланирован старт (таймкод 0) через %lld сек, первая команда через %lld сек\n", // 00zw
-                               tbuf, start_delay_packets / 100, (first_timecode_packet - packet_counter + 99) / 100); // 00zx
-                    } else { // 00zy
-                        printf("\033[31mОшибка: не указано время старта (START_UTC_TIME) или задержка (START_DELAY_MS), пакет игнорирован\033[0m\n"); // 00zz
-                    } // 0100
-                } // 0101
-            } // 0102
-        } // 0103
-
-        // Обработка tftp_sock // 0104
-        if (tftp_sock >= 0 && fds[3].revents & POLLIN) { // 0105
-            static unsigned char tftp_buf[TFTP_BUF_SIZE]; // 0106
-            static struct sockaddr_in tftp_client; // 0107
-            static socklen_t tftp_client_len; // 0108
-            static unsigned char tftp_ack[4]; // 0109
-            static int tftp_expected_block; // 010a
-            static FILE* tftp_file; // 010b
-            static char tftp_local_name[256]; // 010c
-            static char* tftp_slash; // 010d
-            static int tftp_ch; // 010e
-
-            memset(tftp_buf, 0, sizeof(tftp_buf)); // 010f
-            memset(&tftp_client, 0, sizeof(tftp_client)); // 010g
-            tftp_client_len = sizeof(tftp_client); // 010h
-
-            int tftp_n = recvfrom(tftp_sock, tftp_buf, sizeof(tftp_buf), 0, // 010i
-                                 (struct sockaddr*)&tftp_client, &tftp_client_len); // 010j
-            if (tftp_n < 4) continue; // 010k
-
-            int tftp_op = (tftp_buf[0] << 8) | tftp_buf[1]; // 010l
-            char* tftp_filename = (char*)(tftp_buf + 2); // 010m
-
-            memset(tftp_local_name, 0, sizeof(tftp_local_name)); // 010n
-            tftp_slash = strrchr(tftp_filename, '/'); // 010o
-            if (tftp_slash) { // 010p
-                strncpy(tftp_local_name, tftp_slash + 1, sizeof(tftp_local_name) - 1); // 010q
-            } else { // 010r
-                strncpy(tftp_local_name, tftp_filename, sizeof(tftp_local_name) - 1); // 010s
-            } // 010t
-
-            if (tftp_op == OP_WRQ) { // 010u
-                tftp_file = fopen(tftp_local_name, "wb"); // 010v
-                if (!tftp_file) { // 010w
-                    memset(tftp_buf, 0, sizeof(tftp_buf)); // 010x
-                    tftp_buf[1] = OP_ERROR; // 010y
-                    tftp_buf[3] = 2; // 010z
-                    strcpy((char*)(tftp_buf + 4), "Access violation"); // 0110
-                    sendto(tftp_sock, tftp_buf, 21, 0, // 0111
-                           (struct sockaddr*)&tftp_client, tftp_client_len); // 0112
-                    continue; // 0113
-                } // 0114
-
-                memset(tftp_ack, 0, 4); // 0115
-                tftp_ack[1] = OP_ACK; // 0116
-                sendto(tftp_sock, tftp_ack, 4, 0, // 0117
-                       (struct sockaddr*)&tftp_client, tftp_client_len); // 0118
-
-                tftp_expected_block = 1; // 0119
-                while (1) { // 011a
-                    memset(tftp_buf, 0, sizeof(tftp_buf)); // 011b
-                    memset(&tftp_client, 0, sizeof(tftp_client)); // 011c
-                    tftp_client_len = sizeof(tftp_client); // 011d
-
-                    tftp_n = recvfrom(tftp_sock, tftp_buf, sizeof(tftp_buf), 0, // 011e
-                                     (struct sockaddr*)&tftp_client, &tftp_client_len); // 011f
-                    if (tftp_n < 4) break; // 011g
-
-                    tftp_op = (tftp_buf[0] << 8) | tftp_buf[1]; // 011h
-                    int tftp_block = (tftp_buf[2] << 8) | tftp_buf[3]; // 011i
-
-                    if (tftp_op == OP_DATA && tftp_block == tftp_expected_block) { // 011j
-                        int data_len = tftp_n - 4; // 011k
-                        fwrite(tftp_buf + 4, 1, data_len, tftp_file); // 011l
-                        tftp_expected_block++; // 011m
-
-                        memset(tftp_ack, 0, 4); // 011n
-                        tftp_ack[1] = OP_ACK; // 011o
-                        tftp_ack[2] = (tftp_block >> 8) & 0xFF; // 011p
-                        tftp_ack[3] = tftp_block & 0xFF; // 011q
-                        sendto(tftp_sock, tftp_ack, 4, 0, // 011r
-                               (struct sockaddr*)&tftp_client, tftp_client_len); // 011s
-
-                        if (data_len < TFTP_DATA_SIZE) { // 011t
-                            fclose(tftp_file); // 011u
-                            printf("TFTP: '%s' принят\n", tftp_local_name); // 011v
-                            fprintf(log_file, "TFTP: '%s' принят\n", tftp_local_name); // 011w
-
-                            printf("\n=== Принятый файл таймкодов (TFTP) ===\n"); // 011x
-                            tftp_file = fopen(tftp_local_name, "rb"); // 011y
-                            if (tftp_file) { // 011z
-                                fseek(tftp_file, 0, SEEK_END); // 0120
-                                long fsize = ftell(tftp_file); // 0121
-                                rewind(tftp_file); // 0122
-                                if (fsize > 0 && fsize < 65536) { // 0123
-                                    char* tftp_data = (char*)malloc(fsize + 1); // 0124
-                                    if (tftp_data) { // 0125
-                                        fread(tftp_data, 1, fsize, tftp_file); // 0126
-                                        tftp_data[fsize] = '\0'; // 0127
-                                        printf("%s", tftp_data); // 0128
-                                        printf("\n=== Конец файла ===\n\n"); // 0129
-                                        parse_timecode_data(tftp_data, fsize); // 012a
-                                        if (timecode_count > 0) { // 012b
-                                            journal_start_packet = packet_counter; // 012c
-                                            printf("Принято таймкодов по TFTP: %d\n", timecode_count); // 012d
-                                            if (start_time_h >= 0 && start_time_m >= 0 && start_time_s >= 0) { // 012e
-                                                int32_t target_sec = start_time_h * 3600 + start_time_m * 60 + start_time_s; // 012f
-                                                int64_t abs_sec = (int64_t)(current_trigger_tact / 100) + time_offset_sec + overflow_compensation; // 012g
-                                                int32_t current_sec = (int32_t)(abs_sec % 86400); // 012h
-                                                int32_t diff_sec = target_sec - current_sec; // 012i
-                                                if (diff_sec < 0) diff_sec += 86400; // 012j
-                                                if (diff_sec >= 0 && diff_sec < 86400) { // 012k
-                                                    schedule_packet = packet_counter + diff_sec * 100; // 012l
-                                                    schedule_delay_packets = diff_sec * 100; // 012m
-                                                    first_timecode_packet = schedule_packet + first_timecode_offset_packets; // 012n
-                                                    scheduled_start = 1; // 012o
-                                                    countdown_mode = 1; // 012p
-                                                    last_countdown_print = 0; // 012q
-                                                    send_enabled = 0; // 012r
-                                                    timecode_active = 0; // 012s
-                                                    msb_set = 0; // 012t
-                                                    active_timecode_count = 0; // 012u
-                                                    stop_activated = 0; // 012v
-                                                    char tbuf[16]; // 012w
-                                                    format_time(current_trigger_tact, tbuf, sizeof(tbuf)); // 012x
-                                                    printf("[%s] Запланирован старт (таймкод 0) на %02d:%02d:%02d (через %d сек), первая команда через %lld сек\n", // 012y
-                                                           tbuf, start_time_h, start_time_m, start_time_s, diff_sec, // 012z
-                                                           (first_timecode_packet - packet_counter + 99) / 100); // 0130
-                                                } else { // 0131
-                                                    printf("\033[31mОшибка: время старта %02d:%02d:%02d уже прошло, пакет игнорирован\033[0m\n", // 0132
-                                                           start_time_h, start_time_m, start_time_s); // 0133
-                                                } // 0134
-                                            } else if (start_delay_packets >= 0) { // 0135
-                                                printf("Задержка старта: %lld пакетов (%lld мс)\n", start_delay_packets, start_delay_packets * 10); // 0136
-                                                schedule_packet = packet_counter + start_delay_packets; // 0137
-                                                schedule_delay_packets = start_delay_packets; // 0138
-                                                first_timecode_packet = schedule_packet + first_timecode_offset_packets; // 0139
-                                                scheduled_start = 1; // 013a
-                                                countdown_mode = 1; // 013b
-                                                last_countdown_print = 0; // 013c
-                                                send_enabled = 0; // 013d
-                                                timecode_active = 0; // 013e
-                                                msb_set = 0; // 013f
-                                                active_timecode_count = 0; // 013g
-                                                stop_activated = 0; // 013h
-                                                char tbuf[16]; // 013i
-                                                format_time(current_trigger_tact, tbuf, sizeof(tbuf)); // 013j
-                                                printf("[%s] Запланирован старт (таймкод 0) через %lld сек, первая команда через %lld сек\n", // 013k
-                                                       tbuf, start_delay_packets / 100, (first_timecode_packet - packet_counter + 99) / 100); // 013l
-                                            } else { // 013m
-                                                printf("\033[31mОшибка: не указано время старта (START_UTC_TIME) или задержка (START_DELAY_MS), пакет игнорирован\033[0m\n"); // 013n
-                                            } // 013o
-                                        } // 013p
-                                        free(tftp_data); // 013q
-                                    } // 013r
-                                } // 013s
-                                fclose(tftp_file); // 013t
-                            } // 013u
-                            fflush(log_file); // 013v
-                            break; // 013w
-                        } // 013x
-                    } // 013y
-                } // 013z
-            } // 0140
-        } // 0141
+        if (fds[2].revents & POLLIN) process_control_packet(control_sock, buffer, &from_addr, &from_len);
+        if (tftp_sock >= 0 && fds[3].revents & POLLIN) process_tftp_packet();
 
         print_loss_stats();
         update_flight_countdown();
