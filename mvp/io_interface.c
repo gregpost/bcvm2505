@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <errno.h>
+#include <unistd.h>        // close
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <poll.h>

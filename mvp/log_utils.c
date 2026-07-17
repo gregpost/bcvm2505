@@ -190,10 +190,10 @@ void print_loss_stats(void) {
 }
 
 void check_start_conditions(void) {
-    extern int scheduled_start;
+    extern volatile sig_atomic_t scheduled_start;
     extern uint32_t packet_counter;
     extern uint64_t first_timecode_packet;
-    extern int send_enabled;
+    extern volatile sig_atomic_t send_enabled;
     extern int countdown_mode;
     extern int flight_countdown_mode;
     extern uint64_t last_countdown_print;

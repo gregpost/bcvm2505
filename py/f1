@@ -3,7 +3,7 @@
 ../mvp/timecode.h
 ../mvp/timecode.c
 ../mvp/io_interface.h
-../mvp/io_interface.с
+../mvp/io_interface.c
 ../mvp/kasu_handler.h
 ../mvp/kasu_handler.c
 ../mvp/timecode_data.h

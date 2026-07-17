@@ -5,6 +5,7 @@
 #include <stdint.h>         // uint8_t, uint32_t, uint64_t
 #include <string.h>         // NULL
 #include <sys/socket.h>     // recvfrom, struct sockaddr_in, socklen_t
+#include <netinet/in.h>     // struct sockaddr_in (полное определение)
 #include "config.h"         // BUFFER_SIZE, allowed_control_ip, packet_counter, journal_start_packet, timecode_count
 #include "control.h"        // собственный заголовок
 

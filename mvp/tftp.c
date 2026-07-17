@@ -115,7 +115,6 @@ void process_tftp_packet(void) {
                     }
                     fclose(tftp_rb);
                 }
-                extern void fflush(FILE*);
                 fflush(log_file);
                 break;
             }
