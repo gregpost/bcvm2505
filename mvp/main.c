@@ -23,6 +23,7 @@
 #include "udp_io.h"                    // send_to_230, recv_from_230, recv_from_240 | da5g // 000h2
 #include "kasu_handler.h"              // kasu_process_incoming, kasu_send_diag_if_fresh, kasu_update_step_and_flags | da5g // 000h3
 #include "timecode_data.h"             // get_current_command_name, timecodes, timecode_commands, default_timecodes | da5g // 000h4
+#include "time_utils.h"                // format_time, save_time_offset, load_time_offset, get_packet_time | da5g // 000h5
 // <DEL> дефайны, структуры и выбор маршрута перенесены в config.h </DEL> // 000h
 
 // <DEL> timecode_commands и timecode_command_count перенесены в timecode_data.c </DEL> // 001u-002t
@@ -179,9 +180,7 @@ static inline void log_bytes(FILE* out, uint16_t size, const uint8_t* data) { //
     fflush(out); // 006u
 } // 006v
 
-static uint64_t get_packet_time(void) { // 006w
-    return packet_counter; // 006x
-} // 006y
+// <DEL> get_packet_time перенесена в time_utils.c </DEL> // 006w-006y
 
 static const char* get_system_state(void) { // 006z
     if (timecode_count == 0) return "ОЖИДАНИЕ_ФАЙЛА"; // 0070
@@ -208,33 +207,7 @@ static void log_packet_received(void) { // 0079
     if (log_to_console) printf("%s\n", msg); // 007k
 } // 007l
 
-static void format_time(uint32_t packet_no, char* buf, size_t bufsz) { // 007m
-    int64_t abs_sec = (int64_t)(packet_no / 100) + time_offset_sec + overflow_compensation; // 007n
-    while (abs_sec < 0) abs_sec += 86400; // 007o
-    uint32_t sec = (uint32_t)(abs_sec % 86400); // 007p
-    snprintf(buf, bufsz, "%02u:%02u:%02u", sec / 3600, (sec / 60) % 60, sec % 60); // 007q
-} // 007r
-
-void save_time_offset(void) { // <DEL> static убран для межмодульного доступа </DEL> // 007s
-    FILE* f = fopen(time_offset_file, "w"); // 007t
-    if (f) { // 007u
-        int32_t sec = (time_offset_sec % 86400 + 86400) % 86400; // 007v
-        fprintf(f, "%02d:%02d:%02d\n", sec / 3600, (sec / 60) % 60, sec % 60); // 007w
-        fclose(f); // 007x
-    } // 007y
-} // 007z
-
-static void load_time_offset(void) { // 0080
-    FILE* f = fopen(time_offset_file, "r"); // 0081
-    if (f) { // 0082
-        int h = 0, m = 0, s = 0; // 0083
-        if (fscanf(f, "%d:%d:%d", &h, &m, &s) == 3) { // 0084
-            time_offset_sec = h * 3600 + m * 60 + s; // 0085
-            printf("Загружено смещение времени: %02d:%02d:%02d (%d сек)\n", h, m, s, time_offset_sec); // 0086
-        } // 0087
-        fclose(f); // 0088
-    } // 0089
-} // 008a
+// <DEL> format_time, save_time_offset, load_time_offset перенесены в time_utils.c </DEL> // 007m-008a
 
 void log_event(const char* msg) { // <DEL> static убран для межмодульного доступа </DEL> // 008b
     char tbuf[16]; // 008c

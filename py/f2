@@ -10,3 +10,5 @@
 ../mvp/kasu_handler.c
 ../mvp/timecode_data.h
 ../mvp/timecode_data.с
+../mvp/time_utils.h
+../mvp/time_utils.с
