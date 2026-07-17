@@ -89,3 +89,46 @@ void kasu_update_step_and_flags(void) {
         }
     }
 }
+
+void init_kasu_sock(void) {
+    extern int kasu_cmd_sock;
+    kasu_cmd_sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (kasu_cmd_sock < 0) {
+        fprintf(stderr, "kasu cmd socket() failed\n");
+    } else {
+        struct sockaddr_in cmd_addr = {
+            .sin_family = AF_INET,
+            .sin_port = htons(15001),
+            .sin_addr.s_addr = INADDR_ANY
+        };
+        if (bind(kasu_cmd_sock, (struct sockaddr*)&cmd_addr, sizeof(cmd_addr)) < 0) {
+            fprintf(stderr, "kasu cmd bind() failed\n");
+            close(kasu_cmd_sock);
+            kasu_cmd_sock = -1;
+        }
+    }
+}
+
+void cleanup(int control_sock) {
+    extern int char_dev_fd;
+    extern int kasu_cmd_sock;
+    extern int recv_sock;
+    extern int send_sock;
+    extern int tftp_sock;
+    extern FILE* log_file;
+    extern uint32_t sent_to_230;
+    extern uint32_t received_from_230;
+    if (char_dev_fd >= 0) close(char_dev_fd);
+    if (kasu_cmd_sock >= 0) close(kasu_cmd_sock);
+    printf("Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n",
+           TARGET_IP, sent_to_230, TARGET_IP, received_from_230,
+           sent_to_230 - received_from_230);
+    fprintf(log_file, "Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n",
+            TARGET_IP, sent_to_230, TARGET_IP, received_from_230,
+            sent_to_230 - received_from_230);
+    fclose(log_file);
+    if (recv_sock >= 0) close(recv_sock);
+    if (send_sock >= 0) close(send_sock);
+    close(control_sock);
+    if (tftp_sock >= 0) close(tftp_sock);
+}

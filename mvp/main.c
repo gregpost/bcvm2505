@@ -21,7 +21,8 @@
 #include "config.h"                    // все дефайны, структуры, extern-переменные проекта
 #include "timecode.h"                  // parse_timecode_data, load_timecodes, process_timecodes, update_active_timecodes, calc_active_byte7
 #include "io_interface.h"              // send_to_230, recv_from_230, recv_from_240, init_udp_sockets, init_control_sock, init_char_dev, setup_poll_fds
-#include "kasu_handler.h"              // kasu_process_incoming, kasu_send_diag_if_fresh, kasu_update_step_and_flags
+#include "kasu_handler.h"              // kasu_process_incoming, kasu_send_diag_if_fresh, kasu_update_step_and_flags, init_kasu_sock, cleanup
+#include "tftp.h"                      // init_tftp_sock, process_tftp_packet
 #include "timecode_data.h"             // get_current_command_name, timecodes, timecode_commands, default_timecodes
 #include "time_utils.h"                // format_time, save_time_offset, load_time_offset, get_packet_time
 #include "log_utils.h"                 // log_bytes, log_event, log_packet_received, print_countdown, print_flight_countdown, get_system_state, signal_handler
@@ -133,65 +134,9 @@ int current_test_state = 0;
 
 // init_char_dev, init_udp_sockets, init_control_sock перенесены в io_interface.c
 
-static void init_tftp_sock(void) {
-    tftp_sock = socket(AF_INET, SOCK_DGRAM, 0);
-    if (tftp_sock >= 0) {
-        int opt_tftp = 1;
-        setsockopt(tftp_sock, SOL_SOCKET, SO_REUSEADDR, &opt_tftp, sizeof(opt_tftp));
-        struct sockaddr_in tftp_addr;
-        memset(&tftp_addr, 0, sizeof(tftp_addr));
-        tftp_addr.sin_family = AF_INET;
-        tftp_addr.sin_port = htons(TFTP_PORT);
-        tftp_addr.sin_addr.s_addr = INADDR_ANY;
-        if (bind(tftp_sock, (struct sockaddr*)&tftp_addr, sizeof(tftp_addr)) < 0) {
-            close(tftp_sock); tftp_sock = -1;
-        } else {
-            struct timeval tv_tftp = {2, 0};
-            setsockopt(tftp_sock, SOL_SOCKET, SO_RCVTIMEO, &tv_tftp, sizeof(tv_tftp));
-            printf("TFTP сервер запущен на порту %d\n", TFTP_PORT);
-            fprintf(log_file, "TFTP сервер запущен на порту %d\n", TFTP_PORT);
-            fflush(log_file);
-        }
-    } else {
-        fprintf(stderr, "TFTP socket() failed\n");
-    }
-}
+// init_tftp_sock перенесена в tftp.c
 
-#ifdef STRAIGHT_DIAG
-static void cleanup(int control_sock) {
-    if (char_dev_fd >= 0) close(char_dev_fd);
-    if (kasu_cmd_sock >= 0) close(kasu_cmd_sock);
-    printf("Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n",
-           TARGET_IP, sent_to_230, TARGET_IP, received_from_230,
-           sent_to_230 - received_from_230);
-    fprintf(log_file, "Отправлено на %s: %u, принято от %s: %u, потеряно: %u\n",
-            TARGET_IP, sent_to_230, TARGET_IP, received_from_230,
-            sent_to_230 - received_from_230);
-    fclose(log_file);
-    if (recv_sock >= 0) close(recv_sock);
-    if (send_sock >= 0) close(send_sock);
-    close(control_sock);
-    if (tftp_sock >= 0) close(tftp_sock);
-}
-
-static void init_kasu_sock(void) {
-    kasu_cmd_sock = socket(AF_INET, SOCK_DGRAM, 0);
-    if (kasu_cmd_sock < 0) {
-        fprintf(stderr, "kasu cmd socket() failed\n");
-    } else {
-        struct sockaddr_in cmd_addr = {
-            .sin_family = AF_INET,
-            .sin_port = htons(15001),
-            .sin_addr.s_addr = INADDR_ANY
-        };
-        if (bind(kasu_cmd_sock, (struct sockaddr*)&cmd_addr, sizeof(cmd_addr)) < 0) {
-            fprintf(stderr, "kasu cmd bind() failed\n");
-            close(kasu_cmd_sock);
-            kasu_cmd_sock = -1;
-        }
-    }
-}
-#endif
+// cleanup, init_kasu_sock перенесены в kasu_handler.c
 
 static int process_trigger(uint8_t* buffer, struct sockaddr_in* from_addr,
                            YlsRequestPacket* last_response_pkt, int* has_last_pkt) {
@@ -352,83 +297,7 @@ static int process_yls_response(struct sockaddr_in from_addr, struct pollfd* fds
 
 // process_control_packet перенесена в log_utils.c
 
-static void process_tftp_packet(void) {
-    if (tftp_sock < 0) return;
-    static unsigned char tftp_buf[TFTP_BUF_SIZE];
-    static struct sockaddr_in tftp_client;
-    static socklen_t tftp_client_len = sizeof(tftp_client);
-    memset(tftp_buf, 0, sizeof(tftp_buf));
-    int tftp_n = recvfrom(tftp_sock, tftp_buf, sizeof(tftp_buf), MSG_DONTWAIT,
-                         (struct sockaddr*)&tftp_client, &tftp_client_len);
-    if (tftp_n < 4) return;
-    int tftp_op = (tftp_buf[0] << 8) | tftp_buf[1];
-    if (tftp_op != OP_WRQ) return;
-    char* tftp_filename = (char*)(tftp_buf + 2);
-    char tftp_local_name[256];
-    memset(tftp_local_name, 0, sizeof(tftp_local_name));
-    char* tftp_slash = strrchr(tftp_filename, '/');
-    if (tftp_slash) strncpy(tftp_local_name, tftp_slash + 1, sizeof(tftp_local_name) - 1);
-    else strncpy(tftp_local_name, tftp_filename, sizeof(tftp_local_name) - 1);
-    FILE* tftp_file = fopen(tftp_local_name, "wb");
-    if (!tftp_file) {
-        memset(tftp_buf, 0, sizeof(tftp_buf));
-        tftp_buf[1] = OP_ERROR; tftp_buf[3] = 2;
-        strcpy((char*)(tftp_buf + 4), "Access violation");
-        sendto(tftp_sock, tftp_buf, 21, 0, (struct sockaddr*)&tftp_client, tftp_client_len);
-        return;
-    }
-    static unsigned char tftp_ack[4];
-    memset(tftp_ack, 0, 4); tftp_ack[1] = OP_ACK;
-    sendto(tftp_sock, tftp_ack, 4, 0, (struct sockaddr*)&tftp_client, tftp_client_len);
-    int tftp_expected_block = 1;
-    while (1) {
-        memset(tftp_buf, 0, sizeof(tftp_buf));
-        tftp_n = recvfrom(tftp_sock, tftp_buf, sizeof(tftp_buf), 0,
-                         (struct sockaddr*)&tftp_client, &tftp_client_len);
-        if (tftp_n < 4) break;
-        tftp_op = (tftp_buf[0] << 8) | tftp_buf[1];
-        int tftp_block = (tftp_buf[2] << 8) | tftp_buf[3];
-        if (tftp_op == OP_DATA && tftp_block == tftp_expected_block) {
-            int data_len = tftp_n - 4;
-            fwrite(tftp_buf + 4, 1, data_len, tftp_file);
-            tftp_expected_block++;
-            memset(tftp_ack, 0, 4); tftp_ack[1] = OP_ACK;
-            tftp_ack[2] = (tftp_block >> 8) & 0xFF; tftp_ack[3] = tftp_block & 0xFF;
-            sendto(tftp_sock, tftp_ack, 4, 0, (struct sockaddr*)&tftp_client, tftp_client_len);
-            if (data_len < TFTP_DATA_SIZE) {
-                fclose(tftp_file);
-                printf("TFTP: '%s' принят\n", tftp_local_name);
-                fprintf(log_file, "TFTP: '%s' принят\n", tftp_local_name);
-                printf("\n=== Принятый файл таймкодов (TFTP) ===\n");
-                FILE* tftp_rb = fopen(tftp_local_name, "rb");
-                if (tftp_rb) {
-                    fseek(tftp_rb, 0, SEEK_END);
-                    long fsize = ftell(tftp_rb);
-                    rewind(tftp_rb);
-                    if (fsize > 0 && fsize < 65536) {
-                        char* tftp_data = (char*)malloc(fsize + 1);
-                        if (tftp_data) {
-                            fread(tftp_data, 1, fsize, tftp_rb);
-                            tftp_data[fsize] = '\0';
-                            printf("%s", tftp_data);
-                            printf("\n=== Конец файла ===\n\n");
-                            parse_timecode_data(tftp_data, fsize);
-                            if (timecode_count > 0) {
-                                journal_start_packet = packet_counter;
-                                printf("Принято таймкодов по TFTP: %d\n", timecode_count);
-                                init_timecodes_and_schedule();
-                            }
-                            free(tftp_data);
-                        }
-                    }
-                    fclose(tftp_rb);
-                }
-                fflush(log_file);
-                break;
-            }
-        }
-    }
-}
+// process_tftp_packet перенесена в tftp.c
 
 // print_loss_stats, update_flight_countdown, check_start_conditions перенесены в log_utils.c
 

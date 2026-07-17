@@ -9,5 +9,7 @@
 void kasu_process_incoming(void);
 void kasu_send_diag_if_fresh(int yls_fresh_this_tact, uint8_t last_command);
 void kasu_update_step_and_flags(void);
+void init_kasu_sock(void);
+void cleanup(int control_sock);
 
 #endif
