@@ -127,24 +127,76 @@ uint64_t last_loss_print = 0;
 uint32_t last_test_packet = 0;
 int current_test_state = 0;
 
-int main(int argc, char* argv[]) { // 00h8
-    int i; // 00h9
+static void init_timecodes_and_schedule(void) { // планирование старта по таймкодам
+    load_timecodes();
+    if (timecode_count > 0) {
+        if (start_time_h >= 0 && start_time_m >= 0 && start_time_s >= 0) {
+            int32_t target_sec = start_time_h * 3600 + start_time_m * 60 + start_time_s;
+            int64_t abs_sec = (int64_t)(current_trigger_tact / 100) + time_offset_sec + overflow_compensation;
+            int32_t current_sec = (int32_t)(abs_sec % 86400);
+            int32_t diff_sec = target_sec - current_sec;
+            if (diff_sec < 0) diff_sec += 86400;
+            schedule_packet = packet_counter + diff_sec * 100;
+            schedule_delay_packets = diff_sec * 100;
+            first_timecode_packet = schedule_packet + first_timecode_offset_packets;
+            scheduled_start = 1;
+            countdown_mode = 1;
+            last_countdown_print = 0;
+            send_enabled = 0;
+            timecode_active = 0;
+            char tbuf[16];
+            format_time(current_trigger_tact, tbuf, sizeof(tbuf));
+            printf("[%s] Запланирован старт (таймкод 0) на %02d:%02d:%02d (через %d сек), первая команда через %lld сек\n",
+                   tbuf, start_time_h, start_time_m, start_time_s, diff_sec,
+                   (first_timecode_packet - packet_counter + 99) / 100);
+        } else if (start_delay_packets >= 0) {
+            schedule_packet = packet_counter + start_delay_packets;
+            schedule_delay_packets = start_delay_packets;
+            first_timecode_packet = schedule_packet + first_timecode_offset_packets;
+            scheduled_start = 1;
+            countdown_mode = 1;
+            last_countdown_print = 0;
+            send_enabled = 0;
+            timecode_active = 0;
+            char tbuf[16];
+            format_time(current_trigger_tact, tbuf, sizeof(tbuf));
+            printf("[%s] Запланирован старт (таймкод 0) через %lld сек, первая команда через %lld сек\n",
+                   tbuf, start_delay_packets / 100, (first_timecode_packet - packet_counter + 99) / 100);
+        } else {
+            schedule_packet = packet_counter + 1000;
+            schedule_delay_packets = 1000;
+            first_timecode_packet = schedule_packet + first_timecode_offset_packets;
+            scheduled_start = 1;
+            countdown_mode = 1;
+            last_countdown_print = 0;
+            send_enabled = 0;
+            timecode_active = 0;
+            char tbuf[16];
+            format_time(current_trigger_tact, tbuf, sizeof(tbuf));
+            printf("[%s] Запланирован старт (таймкод 0) через %lld сек, первая команда через %lld сек\n",
+                   tbuf, (int64_t)10, (first_timecode_packet - packet_counter + 99) / 100);
+        }
+    }
+}
 
-    printf("yav_client v%s\n", BCVM_VERSION); // 00ha
+int main(int argc, char* argv[]) {
+    int i;
 
-    #ifdef STRAIGHT_DIAG // 00hb
-        extern struct sockaddr_in kasu_diag_addr; // <DEL> extern-декларация, определение ниже </DEL> // 00hc0
-    #endif // 00hh
+    printf("yav_client v%s\n", BCVM_VERSION);
 
-    program_start_packet = 0; // 00hi
-    journal_start_packet = 0; // 00hj
-    load_time_offset(); // 00hk
-    log_file = fopen("log.txt", "w"); // 00hl
-    if (!log_file) { // 00hm
-        fprintf(stderr, "Cannot open log.txt for writing\n"); // 00hn
-        return 1; // 00ho
-    } // 00hp
-    setvbuf(log_file, NULL, _IONBF, 0); // 00hq
+    #ifdef STRAIGHT_DIAG
+        extern struct sockaddr_in kasu_diag_addr;
+    #endif
+
+    program_start_packet = 0;
+    journal_start_packet = 0;
+    load_time_offset();
+    log_file = fopen("log.txt", "w");
+    if (!log_file) {
+        fprintf(stderr, "Cannot open log.txt for writing\n");
+        return 1;
+    }
+    setvbuf(log_file, NULL, _IONBF, 0);
 
     for (i = 1; i < argc; i++) { // 00hr
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) { // 00hs
@@ -252,55 +304,7 @@ int main(int argc, char* argv[]) { // 00h8
         } // 00kj
     } // 00kk
 
-    load_timecodes(); // 00kl
-    if (timecode_count > 0) { // 00km
-        if (start_time_h >= 0 && start_time_m >= 0 && start_time_s >= 0) { // 00kn
-            int32_t target_sec = start_time_h * 3600 + start_time_m * 60 + start_time_s; // 00ko
-            int64_t abs_sec = (int64_t)(current_trigger_tact / 100) + time_offset_sec + overflow_compensation; // 00kp
-            int32_t current_sec = (int32_t)(abs_sec % 86400); // 00kq
-            int32_t diff_sec = target_sec - current_sec; // 00kr
-            if (diff_sec < 0) diff_sec += 86400; // 00ks
-            schedule_packet = packet_counter + diff_sec * 100; // 00kt
-            schedule_delay_packets = diff_sec * 100; // 00ku
-            first_timecode_packet = schedule_packet + first_timecode_offset_packets; // 00kv
-            scheduled_start = 1; // 00kw
-            countdown_mode = 1; // 00kx
-            last_countdown_print = 0; // 00ky
-            send_enabled = 0; // 00kz
-            timecode_active = 0; // 00l0
-            char tbuf[16]; // 00l1
-            format_time(current_trigger_tact, tbuf, sizeof(tbuf)); // 00l2
-            printf("[%s] Запланирован старт (таймкод 0) на %02d:%02d:%02d (через %d сек), первая команда через %lld сек\n", // 00l3
-                   tbuf, start_time_h, start_time_m, start_time_s, diff_sec, // 00l4
-                   (first_timecode_packet - packet_counter + 99) / 100); // 00l5
-        } else if (start_delay_packets >= 0) { // 00l6
-            schedule_packet = packet_counter + start_delay_packets; // 00l7
-            schedule_delay_packets = start_delay_packets; // 00l8
-            first_timecode_packet = schedule_packet + first_timecode_offset_packets; // 00l9
-            scheduled_start = 1; // 00la
-            countdown_mode = 1; // 00lb
-            last_countdown_print = 0; // 00lc
-            send_enabled = 0; // 00ld
-            timecode_active = 0; // 00le
-            char tbuf[16]; // 00lf
-            format_time(current_trigger_tact, tbuf, sizeof(tbuf)); // 00lg
-            printf("[%s] Запланирован старт (таймкод 0) через %lld сек, первая команда через %lld сек\n", // 00lh
-                   tbuf, start_delay_packets / 100, (first_timecode_packet - packet_counter + 99) / 100); // 00li
-        } else { // 00lj
-            schedule_packet = packet_counter + 1000; // 00lk
-            schedule_delay_packets = 1000; // 00ll
-            first_timecode_packet = schedule_packet + first_timecode_offset_packets; // 00lm
-            scheduled_start = 1; // 00ln
-            countdown_mode = 1; // 00lo
-            last_countdown_print = 0; // 00lp
-            send_enabled = 0; // 00lq
-            timecode_active = 0; // 00lr
-            char tbuf[16]; // 00ls
-            format_time(current_trigger_tact, tbuf, sizeof(tbuf)); // 00lt
-            printf("[%s] Запланирован старт (таймкод 0) через %lld сек, первая команда через %lld сек\n", // 00lu
-                   tbuf, (int64_t)10, (first_timecode_packet - packet_counter + 99) / 100); // 00lv
-        } // 00lw
-    } // 00lx
+    init_timecodes_and_schedule();
 
     if (!use_char_dev) { // UDP-сокеты не нужны в режиме СУ | 00lx0
         recv_sock = socket(AF_INET, SOCK_DGRAM, 0); // 00ly
