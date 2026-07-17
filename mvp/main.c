@@ -63,6 +63,9 @@ struct TimecodeCommand timecode_commands[] = { // <DEL> static убран, exter
 int timecode_command_count = sizeof(timecode_commands) / sizeof(timecode_commands[0]); // <DEL> static убран </DEL> // 002t
 
 volatile sig_atomic_t running = 1; // <DEL> static убран </DEL> // 002u
+#ifdef STRAIGHT_DIAG
+struct sockaddr_in kasu_diag_addr; // глобальная переменная для kasu_handler.c | da5g // 002u0
+#endif
 int use_char_dev = 0;             // <DEL> static убран </DEL> // 002u1
 int char_dev_fd = -1;             // <DEL> static убран </DEL> // 002u2
 // ---- НОВЫЕ ПЕРЕМЕННЫЕ ДЛЯ КАСУ ---- // 002v
@@ -248,7 +251,7 @@ static void format_time(uint32_t packet_no, char* buf, size_t bufsz) { // 007m
     snprintf(buf, bufsz, "%02u:%02u:%02u", sec / 3600, (sec / 60) % 60, sec % 60); // 007q
 } // 007r
 
-static void save_time_offset(void) { // 007s
+void save_time_offset(void) { // <DEL> static убран для межмодульного доступа </DEL> // 007s
     FILE* f = fopen(time_offset_file, "w"); // 007t
     if (f) { // 007u
         int32_t sec = (time_offset_sec % 86400 + 86400) % 86400; // 007v
@@ -269,7 +272,7 @@ static void load_time_offset(void) { // 0080
     } // 0089
 } // 008a
 
-static void log_event(const char* msg) { // 008b
+void log_event(const char* msg) { // <DEL> static убран для межмодульного доступа </DEL> // 008b
     char tbuf[16]; // 008c
     format_time(current_trigger_tact, tbuf, sizeof(tbuf)); // 008d
     fprintf(log_file, "[%s] %s\n", tbuf, msg); // 008e
@@ -383,11 +386,7 @@ int main(int argc, char* argv[]) { // 00h8
     printf("yav_client v%s\n", BCVM_VERSION); // 00ha
 
     #ifdef STRAIGHT_DIAG // 00hb
-        struct sockaddr_in kasu_diag_addr; // 00hc
-        memset(&kasu_diag_addr, 0, sizeof(kasu_diag_addr)); // 00hd
-        kasu_diag_addr.sin_family = AF_INET; // 00he
-        kasu_diag_addr.sin_port = htons(KASU_DIAG_PORT); // 00hf
-        inet_pton(AF_INET, KASU_DIAG_IP, &kasu_diag_addr.sin_addr); // 00hg
+        extern struct sockaddr_in kasu_diag_addr; // <DEL> extern-декларация, определение ниже </DEL> // 00hc0
     #endif // 00hh
 
     program_start_packet = 0; // 00hi

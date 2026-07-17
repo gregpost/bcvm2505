@@ -13,21 +13,7 @@
 #include "kasu_handler.h"  // собственные декларации
 #include "yls_packet.h"    // YlsRequestPacket (для last_command)
 
-extern void log_event(const char* msg);
-extern int use_char_dev;
-extern int send_sock;
-extern struct sockaddr_in target_remote_addr;
-extern uint32_t packet_counter;
-extern uint32_t ynp_last_seen_packet;
-extern uint32_t yls_last_seen_packet;
-extern int ynp_ever_seen;
-extern int yls_ever_seen;
-extern uint8_t ynp_buffer[100];
-extern uint8_t yls_buffer[8192];
-extern size_t ynp_len;
-extern size_t yls_len;
-extern int current_timecode_index;
-extern struct Timecode timecodes[];
+// <DEL> extern-декларации удалены — уже есть в config.h </DEL>
 
 void kasu_process_incoming(void) {
 #ifdef STRAIGHT_DIAG
@@ -86,7 +72,6 @@ void kasu_send_diag_if_fresh(int yls_fresh_this_tact, uint8_t last_command) {
         0xC0A811F0, 0xC0A811E6, last_command);
     if (ret == 0) {
 #ifdef STRAIGHT_DIAG
-        extern struct sockaddr_in kasu_diag_addr;
         sendto(send_sock, diag_buf, diag_len, 0,
                (struct sockaddr*)&kasu_diag_addr, sizeof(kasu_diag_addr));
 #else
