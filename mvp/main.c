@@ -20,6 +20,8 @@
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 #include "config.h"                    // все дефайны, структуры, extern-переменные проекта | da5g // 000h0
 #include "timecode.h"                  // parse_timecode_data, load_timecodes, process_timecodes, update_active_timecodes, calc_active_byte7 | da5g // 000h1
+#include "udp_io.h"                    // send_to_230, recv_from_230, recv_from_240 | da5g // 000h2
+#include "kasu_handler.h"              // kasu_process_incoming, kasu_send_diag_if_fresh, kasu_update_step_and_flags | da5g // 000h3
 // <DEL> дефайны, структуры и выбор маршрута перенесены в config.h </DEL> // 000h
 
 struct TimecodeCommand timecode_commands[] = { // <DEL> static убран, extern в config.h </DEL> | da5g // 001u
@@ -159,58 +161,7 @@ uint32_t sent_to_230 = 0; // <DEL> static убран </DEL> // 005e
 uint32_t received_from_230 = 0; // <DEL> static убран </DEL> // 005f
 uint64_t last_loss_print = 0; // <DEL> static убран </DEL> // 005g
 
-// === Методы-обёртки для обмена с ЯЛС (230) === // 005g1
-static int send_to_230(const YlsRequestPacket* req);   // отправка 80-байтного пакета на ЯЛС | 005g2
-static int recv_from_230(uint8_t* buf, size_t buf_size); // приём данных от ЯЛС (1432 байт) | 005g3
-static int recv_from_240(uint8_t* buf, size_t buf_size); // приём данных от ЯНП (100 байт) | 005g3a
-
-// === Реализация методов-обёрток === // 005g4
-static int send_to_230(const YlsRequestPacket* req) { // отправка 80-байтного пакета | 005g5
-    if (use_char_dev) { // режим символьного устройства | 005g6
-        if (ioctl(char_dev_fd, YAV_IOCTL_WRITE_80, req) < 0) { // отправка через ioctl | 005g7
-            perror("ioctl YAV_IOCTL_WRITE_80 failed"); // 005g8
-            return -1; // 005g9
-        } // 005ga
-        return 0; // успех | 005gb
-    } else { // режим UDP | 005gc
-        ssize_t sent = sendto(send_sock, req, sizeof(*req), 0, // 005gd
-               (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 005ge
-        return (sent == sizeof(*req)) ? 0 : -1; // проверка что отправлено 80 байт | 005gf
-    } // 005gg
-} // 005gh
-
-static int recv_from_230(uint8_t* buf, size_t buf_size) { // приём данных от ЯЛС | 005gi
-    if (use_char_dev) { // режим символьного устройства | 005gj
-        if (ioctl(char_dev_fd, YAV_IOCTL_READ_1432, buf) < 0) { // приём через ioctl | 005gk
-            if (errno != EAGAIN) perror("ioctl YAV_IOCTL_READ_1432 failed"); // 005gl
-            return -1; // 005gm
-        } // 005gn
-        return RCV_BUF_1432; // всегда 1432 байт в режиме СУ | 005go
-    } else { // режим UDP | 005gp
-        struct sockaddr_in from; // 005gq
-        socklen_t from_len = sizeof(from); // 005gr
-        ssize_t recvd = recvfrom(send_sock, buf, buf_size, MSG_DONTWAIT, // неблокирующий приём | 005gs
-                          (struct sockaddr*)&from, &from_len); // 005gt
-        return (recvd > 0) ? (int)recvd : -1; // возвращаем размер или -1 при ошибке | 005gu
-    } // 005gv
-} // 005gw
-
-static int recv_from_240(uint8_t* buf, size_t buf_size) { // неблокирующий приём от ЯНП | 005gx
-    if (use_char_dev) { // режим СУ — ioctl с O_NONBLOCK | 005gy
-        if (ioctl(char_dev_fd, YAV_IOCTL_READ_100, buf) < 0) { // 005gz
-            if (errno == EAGAIN) return -1; // нет данных — не ошибка | 005h0
-            perror("ioctl YAV_IOCTL_READ_100 failed"); // 005h1
-            return -1; // 005h2
-        } // 005h3
-        return RCV_BUF_100; // всегда 100 байт | 005h4
-    } else { // режим UDP | 005h5
-        struct sockaddr_in from; // 005h6
-        socklen_t from_len = sizeof(from); // 005h7
-        ssize_t recvd = recvfrom(recv_sock, buf, buf_size, MSG_DONTWAIT, // 005h8
-                          (struct sockaddr*)&from, &from_len); // 005h9
-        return (recvd > 0) ? (int)recvd : -1; // 005ha
-    } // 005hb
-} // 005hc
+// <DEL> send_to_230, recv_from_230, recv_from_240 перенесены в udp_io.c </DEL> // 005g1-005hc
 
 void signal_handler(int sig) { // 005h
     (void)sig; // 005i
@@ -1037,82 +988,12 @@ int main(int argc, char* argv[]) { // 00h8
         } // 00w7 — конец if (use_char_dev || POLLIN)
 
         // ---- ПРИЁМ КОМАНД ОТ КАСУ ---- // 00w8
-    #ifdef STRAIGHT_DIAG // 00w9
-        if (kasu_cmd_sock >= 0) { // 00wa
-            struct pollfd pfd_cmd; // 00wb
-            pfd_cmd.fd = kasu_cmd_sock; // 00wc
-            pfd_cmd.events = POLLIN; // 00wd
-            int ret_cmd = poll(&pfd_cmd, 1, 0); // 00we
-            if (ret_cmd > 0 && (pfd_cmd.revents & POLLIN)) { // 00wf
-                uint8_t cmd_buf[64]; // 00wg
-                struct sockaddr_in from; // 00wh
-                socklen_t from_len = sizeof(from); // 00wi
-                ssize_t n = recvfrom(kasu_cmd_sock, cmd_buf, sizeof(cmd_buf), 0, // 00wj
-                                     (struct sockaddr*)&from, &from_len); // 00wk
-                if (n > 0) { // 00wl
-                    uint8_t cmd_seq, desired_fuse; // 00wm
-                    int res = kasu_process_cmd_frame(cmd_buf, n, &last_op_seq, // 00wn
-                                                     &cmd_seq, &desired_fuse); // 00wo
-                    if (res == 1) { // 00wp
-                        if (desired_fuse == 0) { // 00wq
-                            flags |= KASU_FLAG_FUSE_ARMED; // 00wr
-                            log_event("КАСУ: ВЗВЕСТИ"); // 00ws
-                        } else { // 00wt
-                            if (!(flags & KASU_FLAG_AUTO_ABORT) && !(flags & KASU_FLAG_IRREVERSIBLE)) { // 00wu
-                                flags &= ~KASU_FLAG_FUSE_ARMED; // 00wv
-                                log_event("КАСУ: СНЯТЬ (разрешено)"); // 00ww
-                            } else { // 00wx
-                                log_event("КАСУ: СНЯТЬ ОТКЛОНЕНО (AUTO_ABORT или IRREVERSIBLE)"); // 00wy
-                            } // 00wz
-                        } // 00x0
-                        last_cmd_seq_echo = cmd_seq; // 00x1
-                    } else if (res == -1) { // 00x2
-                        log_event("Ошибка команды от КАСУ"); // 00x3
-                    } // 00x4
-                } // 00x5
-            } // 00x6
-        } // 00x7
-    #endif // 00x8
-        // ---- ДИАГНОСТИКА НА КАСУ, В ТОМ ЖЕ ТАКТЕ, ЧТО И ОТВЕТ ЯЛС ---- // 00x9
-        // Правка: общение с КАСУ не напрямую — адресат тот же, что у 80-байтного // 00xa
-        // запроса (ЯЛС, target_remote_addr), она ретранслирует кадр на КАСУ. // 00xb
-        if (yls_fresh_this_tact && (ynp_len > 0 || yls_len > 0)) { // 00xc
-            uint8_t ynp_health = (ynp_ever_seen && // 00xd
-                (packet_counter - ynp_last_seen_packet) <= KASU_NODE_TIMEOUT_TACTS) ? 1 : 0; // 00xe
-            uint8_t yls_health = (yls_ever_seen && // 00xf
-                (packet_counter - yls_last_seen_packet) <= KASU_NODE_TIMEOUT_TACTS) ? 1 : 0; // 00xg
+        kasu_process_incoming(); // <DEL> вызов перенесён в kasu_handler.c </DEL> // 00w8a
+        // ---- ДИАГНОСТИКА НА КАСУ ---- // 00x9
+        kasu_send_diag_if_fresh(yls_fresh_this_tact, last_response_pkt.data.command); // <DEL> вызов перенесён в kasu_handler.c </DEL> // 00x9a
 
-            uint8_t diag_buf[2048]; // 00xh
-            size_t diag_len; // 00xi
-            int ret = kasu_build_diag_frame( // 00xj
-                diag_buf, &diag_len, // 00xk
-                bcvm_tick, bcvm_step, flags, last_cmd_seq_echo, // 00xl
-                KASU_SCHEMA_VERSION, // 00xm
-                ynp_len ? ynp_buffer : NULL, ynp_len, ynp_health, // 00xn
-                yls_len ? yls_buffer : NULL, yls_len, yls_health, // 00xo
-                0xC0A811F0,  // ЯНП IP | da5g // 00xp
-                0xC0A811E6,  // ЯЛС IP | da5g // 00xq
-                last_response_pkt.data.command // команда, посланная на ЯЛС в этом такте (last_response_pkt пишется каждый такт до этой точки) | da5g // 00xr
-            ); // 00xs
-            if (ret == 0) { // 00xt
-                #ifdef STRAIGHT_DIAG // 00xu
-                    sendto(send_sock, diag_buf, diag_len, 0, // 00xv
-                    (struct sockaddr*)&kasu_diag_addr, sizeof(kasu_diag_addr)); // 00xw
-                #else // 00xx
-                    sendto(send_sock, diag_buf, diag_len, 0, // 00xy
-                    (struct sockaddr*)&target_remote_addr, sizeof(target_remote_addr)); // 00xz
-                #endif // 00y0
-            } // 00y1
-        } // 00y2
-
-        // ---- ОБНОВЛЕНИЕ bcvm_step И ФЛАГОВ ИЗ ТАЙМКОДОВ ---- // 00y3
-        if (current_timecode_index >= 0) { // 00y4
-            bcvm_step = current_timecode_index; // 00y5
-            if (strstr(timecodes[current_timecode_index].name, "LIFT_OFF") != NULL) { // 00y6
-                flags |= KASU_FLAG_KP_CONTACT; // 00y7
-            } // 00y8
-            // AUTO_ABORT: автоматика ещё не реализована, бит всегда 0. // 00y9
-        } // 00ya
+        // ---- ОБНОВЛЕНИЕ bcvm_step И ФЛАГОВ ---- // 00y3
+        kasu_update_step_and_flags(); // <DEL> вызов перенесён в kasu_handler.c </DEL> // 00y3a
 
         // ---- СТАРЫЙ КОД ДЛЯ CONTROL И TFTP ---- // 00yb
         // Обработка fds[2] – control_sock // 00yc
