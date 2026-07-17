@@ -1,6 +1,3 @@
 ../mvp/main.c
-../mvp/config.h
-../mvp/network.c
-../mvp/network.h
 ../mvp/deploy.sh
 ../mvp/build.sh
