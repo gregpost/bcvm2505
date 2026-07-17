@@ -23,7 +23,7 @@
 #include "kasu_protocol.h" // 000g
 #include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
 
-#define BCVM_VERSION "1.17.0.32" // фикс: перенос get_system_state и get_current_command_name в timecode_engine | da5g // 000h
+#define BCVM_VERSION "1.17.0.33" // фикс: перенос load_timecodes, print_countdown, print_flight_countdown в timecode_engine | da5g // 000h
 #define BUFFER_SIZE 65536 // 000i
 #define TRIGGER_IP "192.168.17.240" // 000j
 #define LOCAL_TRIGGER_PORT 100 // 000k
@@ -295,97 +295,11 @@ static void log_event(const char* msg) { // 008b
 static uint32_t last_test_packet = 0; // 008q
 static int current_test_state = 0; // 0 - нет теста, 1 - TEST1, 2 - TEST2 | da5g // 008r
 
-static void print_countdown(void) { // 008s
-    char tbuf[16]; // 008t
-    format_time(current_trigger_tact, tbuf, sizeof(tbuf)); // 008u
-    int64_t to_first = first_timecode_packet - packet_counter; // 008v
-    int64_t to_start = schedule_packet - packet_counter; // 008w
-    printf("[%s] Время до первой команды: %lld сек. Время до старта: %lld сек\n", // 008x
-           tbuf, (to_first + 99) / 100, (to_start + 99) / 100); // 008y
-} // 008z
-
-
-
-static void print_flight_countdown(void) { // 009e
-    char tbuf[16]; // 009f
-    format_time(current_trigger_tact, tbuf, sizeof(tbuf)); // 009g
-    int64_t to_start = schedule_packet - packet_counter; // 009h
-    const char* cmd = get_current_command_name(); // 009i
-    int64_t diff = (to_start + 99) / 100; // 009j
-    if (stop_activated) { // 009k
-        diff = -diff; // 009l
-    } // 009m
-    if (diff >= 0) { // 009n
-        printf("[%s] Команда %s. Время до старта: %lld сек\n", tbuf, cmd, diff); // 009o
-    } else { // 009p
-        printf("[%s] Команда %s. Время полёта: %lld сек\n", tbuf, cmd, -diff); // 009q
-    } // 009r
-} // 009s
-
 // <DEL> удалено: объявления теперь в timecode_engine.h </DEL>
-
-
 
 // <DEL> удалено: объявления теперь в timecode_engine.h </DEL>
 
 // <DEL> удалено: parse_timecode_data перенесена в timecode_engine.c </DEL>
-
-void load_timecodes(void) { // 00cc
-    if (commands_file) { // 00cd
-        load_commands_from_file(commands_file); // 00ce
-    } else { // 00cf
-        load_commands_from_file("commands.ini"); // 00cg
-    } // 00ch
-    printf("Ожидание UDP пакета на порту %d\n", LOCAL_CONTROL_PORT); // 00ci
-    timecode_count = 0; // 00cj
-
-    if (timecode_count > 0) { // 00ck
-        printf("Загружено таймкодов: %d\n", timecode_count); // 00cl
-        if (log_file) { // 00cm
-            fprintf(log_file, "Загружено таймкодов: %d\n", timecode_count); // 00cn
-            fflush(log_file); // 00co
-        } // 00cp
-    } // 00cq
-    if (start_delay_packets >= 0) { // 00cr
-        printf("Задержка старта из конфига: %lld пакетов (%lld мс)\n", start_delay_packets, start_delay_packets * 10); // 00cs
-        if (log_file) fprintf(log_file, "Задержка старта из конфига: %lld пакетов (%lld мс)\n", start_delay_packets, start_delay_packets * 10); // 00ct
-    } // 00cu
-    if (timecode_count > 0) { // 00cv
-        printf("\n=== Полный список таймкодов ===\n"); // 00cw
-        if (log_file) fprintf(log_file, "\n=== Полный список таймкодов ===\n"); // 00cx
-        for (int i = 0; i < timecode_count; i++) { // 00cy
-            int32_t packets = timecodes[i].offset_ms; // 00cz
-            printf("  %2d. %s | %d пакетов (%d.%03d сек)\n", i + 1, timecodes[i].name, packets, packets / 100, abs(packets) % 100 * 10); // 00d0
-            if (log_file) fprintf(log_file, "  %2d. %s | %d пакетов (%d.%03d сек)\n", i + 1, timecodes[i].name, packets, packets / 100, abs(packets) % 100 * 10); // 00d1
-        } // 00d2
-
-        int32_t packets = timecodes[0].offset_ms; // 00d3
-        printf("Стартовый таймкод: %s | таймкод: %d пакетов (%d.%03d сек)\n", // 00d4
-               timecodes[0].name, packets, packets / 100, abs(packets) % 100 * 10); // 00d5
-        fprintf(log_file, "Стартовый таймкод: %s | таймкод: %d пакетов (%d.%03d сек)\n", // 00d6
-                timecodes[0].name, packets, packets / 100, abs(packets) % 100 * 10); // 00d7
-
-        int found_commands = 0; // 00d8
-        for (int i = 0; i < timecode_count; i++) { // 00d9
-            uint8_t byte7 = get_timecode_byte7(timecodes[i].name); // 00da
-            if (byte7 != 0) { // 00db
-                packets = timecodes[i].offset_ms; // 00dc
-                printf("Команда: %s | таймкод: %d пакетов (%d.%03d сек)\n", // 00dd
-                       timecodes[i].name, packets, packets / 100, abs(packets) % 100 * 10); // 00de
-                fprintf(log_file, "Команда: %s | таймкод: %d пакетов (%d.%03d сек)\n", // 00df
-                        timecodes[i].name, packets, packets / 100, abs(packets) % 100 * 10); // 00dg
-                found_commands = 1; // 00dh
-            } // 00di
-        } // 00dj
-        if (!found_commands) { // 00dk
-            fprintf(log_file, "В файле таймкодов не найдено ни одной команды из контейнера\n"); // 00dl
-            printf("В файле таймкодов не найдено ни одной команды из контейнера\n"); // 00dm
-        } // 00dn
-    } // 00do
-    fflush(log_file); // 00dp
-} // 00dq
-
-
 
 // <DEL> удалено: функции перенесены в timecode_engine.c </DEL>
 
