@@ -4,8 +4,10 @@
 #ifndef CONFIG_H
 #define CONFIG_H
 
-#include <stdint.h>                 // uint8_t, uint16_t, uint32_t, int32_t
-#include <signal.h>                 // sig_atomic_t
+#include <stdint.h>
+#include <signal.h>
+#include <stdio.h>
+#include <sys/socket.h>
 
 #define BCVM_VERSION "1.17.0.04"
 #define BUFFER_SIZE 65536
@@ -86,10 +88,6 @@ extern int no_log;
 extern FILE* log_file;
 extern int freq_interval_us;
 extern uint32_t allowed_control_ip;
-extern int immediate_start;
-extern int pattern_phase;
-extern int pattern_packet_count;
-extern int pattern_phase1_duration;
 extern int countdown_mode;
 extern int flight_countdown_mode;
 extern int stop_activated;
@@ -103,10 +101,8 @@ extern int timecode_count;
 extern int timecode_active;
 extern int32_t timecode_elapsed_packets;
 extern int current_timecode_index;
-extern const char* timecode_file;
 extern const char* commands_file;
 extern int64_t start_delay_packets;
-extern int64_t schedule_delay_packets;
 extern int start_time_h, start_time_m, start_time_s;
 extern int timecode_sending;
 extern int msb_set;
@@ -122,18 +118,13 @@ extern int32_t pending_target_sec;
 extern const char* time_offset_file;
 extern char journal[MAX_JOURNAL_ENTRIES][256];
 extern int journal_count;
-extern int cmd_sent_counter;
 extern int command_duration_packets;
 extern int debug_mode;
 extern int debug_full;
 extern int save_timecodes_enabled;
 extern const char* save_timecodes_file;
-extern int no_accumulate;
 extern struct { const char* name; int32_t lifetime_packets; uint8_t byte7; } active_timecodes[MAX_ACTIVE_TIMECODES];
 extern int active_timecode_count;
-extern uint64_t last_debug_print;
-extern uint64_t last_active_debug_print;
-extern int last_debug_byte7_tick;
 extern int trigger_skip_count;
 extern uint32_t trigger_skip_counter;
 extern int send_repeat_count;

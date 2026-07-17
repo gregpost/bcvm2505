@@ -1,1 +1,4 @@
 ../mvp/main.c
+../mvp/config.h
+../mvp/network.c
+../mvp/network.h

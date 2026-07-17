@@ -6,7 +6,7 @@
 set -e
 cd "$(dirname "$0")"
 
-SOURCES="main_new.c kasu_protocol.c yls_packet.c streebog.c hmac_streebog.c network.c timecode.c"
+SOURCES="main.c kasu_protocol.c yls_packet.c streebog.c hmac_streebog.c network.c timecode.c"
 CFLAGS="-Wall -Wextra -O2"
 VERSION=$(grep -oP '#define BCVM_VERSION "\K[^"]+' config.h | tr '.' '-')
 
