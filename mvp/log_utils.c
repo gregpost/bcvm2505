@@ -11,7 +11,7 @@
 #include "time_utils.h"  // format_time
 #include "io_interface.h"  // send_to_230
 #include "timecode_data.h" // get_current_command_name, timecodes
-#include "yls_packet.h"  // YlsRequestPacket, yls_init_request
+#include "yls_packet.h"    // YlsRequestPacket, yls_init_request
 
 void log_bytes(FILE* out, uint16_t size, const uint8_t* data) {
     extern int no_log;
@@ -257,28 +257,5 @@ void update_flight_countdown(void) {
             print_flight_countdown();
         }
         last_countdown_print = packet_counter;
-    }
-}
-
-void process_control_packet(int control_sock, uint8_t* buffer,
-                            struct sockaddr_in* from_addr, socklen_t* from_len) {
-    extern uint32_t allowed_control_ip;
-    extern uint32_t packet_counter;
-    extern uint64_t journal_start_packet;
-    ssize_t recvd = recvfrom(control_sock, buffer, BUFFER_SIZE, 0,
-                              (struct sockaddr*)from_addr, from_len);
-    if (recvd <= 0) return;
-    if (allowed_control_ip != 0 && from_addr->sin_addr.s_addr != allowed_control_ip) return;
-    printf("\n=== Принятый файл таймкодов (UDP) ===\n");
-    fwrite(buffer, 1, recvd, stdout);
-    printf("\n=== Конец файла ===\n\n");
-    extern void parse_timecode_data(const char* data, ssize_t len);
-    extern void init_timecodes_and_schedule(void);
-    extern int timecode_count;
-    parse_timecode_data((const char*)buffer, recvd);
-    if (timecode_count > 0) {
-        journal_start_packet = packet_counter;
-        printf("Принято таймкодов по UDP: %d\n", timecode_count);
-        init_timecodes_and_schedule();
     }
 }

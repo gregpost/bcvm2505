@@ -26,7 +26,9 @@
 #include "tftp.h"                      // init_tftp_sock, process_tftp_packet
 #include "timecode_data.h"             // get_current_command_name, timecodes, timecode_commands, default_timecodes
 #include "time_utils.h"                // format_time, save_time_offset, load_time_offset, get_packet_time
-#include "log_utils.h"                 // log_bytes, log_event, log_packet_received, print_countdown, print_flight_countdown, get_system_state, signal_handler
+#include "log_utils.h"                 // log_bytes, log_event, log_packet_received, print_countdown, print_flight_countdown, get_system_state, signal_handler, print_help, print_loss_stats, check_start_conditions, update_flight_countdown
+#include "yals.h"                      // process_freq_send, process_yls_response
+#include "control.h"                   // process_control_packet
 
 volatile sig_atomic_t running = 1;
 #ifdef STRAIGHT_DIAG
@@ -139,167 +141,11 @@ int current_test_state = 0;
 
 // cleanup, init_kasu_sock перенесены в kasu_handler.c
 
-static int process_trigger(uint8_t* buffer, struct sockaddr_in* from_addr,
-                           YlsRequestPacket* last_response_pkt, int* has_last_pkt) {
-    int recvd = recv_from_240(buffer, BUFFER_SIZE);
-    if (recvd <= 0) return 1;
-
-    if (!use_char_dev) {
-        char from_ip[INET_ADDRSTRLEN];
-        inet_ntop(AF_INET, &from_addr->sin_addr, from_ip, sizeof(from_ip));
-        if (strcmp(from_ip, TRIGGER_IP) != 0) return 1;
-    }
-
-    if (recvd >= 100) {
-        trigger_skip_counter++;
-        if (trigger_skip_counter < (uint32_t)trigger_skip_count) return 0;
-        trigger_skip_counter = 0;
-        packet_counter++;
-        if (!timecode_active) {
-            flags &= ~KASU_FLAG_SELFTEST_OK;
-            if (packet_counter - last_test_packet >= TEST_INTERVAL_PACKETS) {
-                last_test_packet = packet_counter;
-                current_test_state = (current_test_state % 2) + 1;
-                log_event(current_test_state == 1 ? "САМОТЕСТ: Запуск Теста 1 (Процессор 1)" : "САМОТЕСТ: Запуск Теста 2 (Процессор 2)");
-            }
-        } else {
-            if (current_test_state != 0) {
-                current_test_state = 0;
-                flags |= KASU_FLAG_SELFTEST_OK;
-                log_event("САМОТЕСТ ЗАВЕРШЁН: переход в боевой режим");
-            } else {
-                flags |= KASU_FLAG_SELFTEST_OK;
-            }
-        }
-        log_packet_received();
-
-        ynp_len = 100;
-        memcpy(ynp_buffer, buffer, 100);
-        ynp_last_seen_packet = packet_counter;
-        ynp_ever_seen = 1;
-
-        uint32_t trigger_tact = (uint32_t)buffer[0] | ((uint32_t)buffer[1] << 8) | ((uint32_t)buffer[2] << 16) | ((uint32_t)buffer[3] << 24);
-        bcvm_tick = trigger_tact;
-        current_trigger_tact = trigger_tact;
-        if (prev_trigger_tact > 0 && trigger_tact < prev_trigger_tact && (prev_trigger_tact - trigger_tact) > UINT32_MAX / 2) {
-            overflow_compensation += (int32_t)((uint64_t)UINT32_MAX / 100) + 1;
-            printf("Обнаружено переполнение счётчика пакетов, компенсация: +%d сек\n",
-                   (int32_t)((uint64_t)UINT32_MAX / 100) + 1);
-        }
-        prev_trigger_tact = trigger_tact;
-
-        if (pending_target_sec >= 0) {
-            int64_t abs_sec = (int64_t)(trigger_tact / 100) + overflow_compensation;
-            time_offset_sec = (int32_t)(pending_target_sec - (abs_sec % 86400));
-            pending_target_sec = -1;
-            save_time_offset();
-            printf("Привязка времени установлена: пакет %u, смещение: %d сек\n", trigger_tact, time_offset_sec);
-        }
-
-        update_active_timecodes();
-        if (timecode_active) {
-            int32_t elapsed = first_timecode_offset_packets + (int32_t)(packet_counter - timecode_start_packet);
-            process_timecodes(elapsed);
-        }
-
-        if (send_enabled || !timecode_active) {
-            if (timecode_active && timecode_elapsed_packets >= 0) msb_set = 1;
-            YlsRequestPacket req;
-            yls_init_request(&req);
-            if (!timecode_active && current_test_state > 0) {
-                req.data.command = (current_test_state == 1) ? YV_COMMAND_TEST1 : YV_COMMAND_TEST2;
-                req.data.yps_mask_BKHO_A = 0xFF;
-                for (int i = 0; i < 12; i++) req.data.yps_mask[i] = 0xFF;
-            } else {
-                req.data.command = YV_COMMAND_;
-                uint8_t active_mask = calc_active_byte7();
-                if (active_mask != 0) {
-                    if (!(flags & KASU_FLAG_FUSE_ARMED)) {
-                        flags |= KASU_FLAG_IRREVERSIBLE;
-                    } else {
-                        active_mask = 0;
-                        if ((packet_counter % 100) == 0)
-                            log_event("БЛОКИРОВКА: Боевая маска подавлена (предохранитель взведён, ждём СНЯТЬ от КАСУ)");
-                    }
-                }
-                req.data.yps_mask_BKHO_A = active_mask;
-            }
-            *last_response_pkt = req;
-            *has_last_pkt = 1;
-            if (debug_full) {
-                int32_t elapsed = first_timecode_offset_packets + (int32_t)(packet_counter - timecode_start_packet);
-                printf("[DEBUG-FULL] SEND mask=0x%02X command=0x%02X at packet %u elapsed=%d packets\n",
-                       req.data.yps_mask_BKHO_A, req.data.command, packet_counter, elapsed);
-            }
-            if (freq_interval_us == 0) {
-                for (int r = 0; r < send_repeat_count; r++) {
-                    if (send_to_230(&req) == 0) sent_to_230++;
-                    log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)&req);
-                    if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)&req);
-                }
-                *has_last_pkt = 0;
-            }
-        }
-    }
-    return 0;
-}
-
-// setup_poll_fds перенесена в io_interface.c
-
-static void process_freq_send(YlsRequestPacket* pkt, int* has_pkt) {
-    if (!send_enabled || freq_interval_us <= 0 || !*has_pkt) return;
-    for (int r = 0; r < send_repeat_count; r++) {
-        if (send_to_230(pkt) == 0) sent_to_230++;
-        log_bytes(log_file, PAYLOAD_SIZE, (const uint8_t*)pkt);
-        if (log_to_console) log_bytes(stdout, PAYLOAD_SIZE, (const uint8_t*)pkt);
-    }
-    *has_pkt = 0;
-}
-
-static int process_yls_response(struct sockaddr_in from_addr, struct pollfd* fds_yls) {
-    int fresh = 0;
-    if (!use_char_dev && !(fds_yls->revents & POLLIN)) return 0;
-    int recvd = recv_from_230(yls_buffer, sizeof(yls_buffer));
-    if (recvd <= 0) return 0;
-    if (!use_char_dev) {
-        char from_ip[INET_ADDRSTRLEN];
-        inet_ntop(AF_INET, &from_addr.sin_addr, from_ip, sizeof(from_ip));
-        if (strcmp(from_ip, TARGET_IP) != 0) return 0;
-    }
-    received_from_230++;
-    #ifdef ROUTE_DIAG
-    if (!use_char_dev && recvd >= KASU_CMD_V3_FRAME_LEN) {
-        uint16_t magic = ((uint16_t)yls_buffer[0] << 8) | yls_buffer[1];
-        uint16_t version = ((uint16_t)yls_buffer[2] << 8) | yls_buffer[3];
-        if (magic == KASU_CMD_MAGIC && version == KASU_CMD_VERSION_AUTH) {
-            uint8_t cmd_seq, desired_fuse;
-            int res = kasu_process_cmd_frame(yls_buffer, recvd, &last_op_seq, &cmd_seq, &desired_fuse);
-            if (res == 1) {
-                if (desired_fuse == 0) { flags |= KASU_FLAG_FUSE_ARMED; log_event("КАСУ (через ЯЛС): ВЗВЕСТИ"); }
-                else if (!(flags & KASU_FLAG_AUTO_ABORT) && !(flags & KASU_FLAG_IRREVERSIBLE)) {
-                    flags &= ~KASU_FLAG_FUSE_ARMED; log_event("КАСУ (через ЯЛС): СНЯТЬ (разрешено)");
-                } else { log_event("КАСУ (через ЯЛС): СНЯТЬ ОТКЛОНЕНО"); }
-                last_cmd_seq_echo = cmd_seq;
-            } else if (res == -1) { log_event("Ошибка команды от КАСУ (через ЯЛС)"); }
-            return 0;
-        }
-    }
-    #endif
-    yls_len = recvd;
-    yls_last_seen_packet = packet_counter;
-    yls_ever_seen = 1;
-    fresh = 1;
-    if (recvd >= 4) {
-        log_bytes(log_file, recvd, yls_buffer);
-        if (log_to_console) log_bytes(stdout, recvd, yls_buffer);
-    }
-    return fresh;
-}
-
-// process_control_packet перенесена в log_utils.c
-
+// process_trigger перенесена в yanp.c
+// process_freq_send перенесена в yals.c
+// process_yls_response перенесена в yals.c
+// process_control_packet перенесена в control.c
 // process_tftp_packet перенесена в tftp.c
-
 // print_loss_stats, update_flight_countdown, check_start_conditions перенесены в log_utils.c
 
 static int parse_args(int argc, char* argv[]) {

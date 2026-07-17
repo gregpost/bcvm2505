@@ -18,6 +18,5 @@ void print_help(void);
 void print_loss_stats(void);
 void check_start_conditions(void);
 void update_flight_countdown(void);
-void process_control_packet(int control_sock, uint8_t* buffer, struct sockaddr_in* from_addr, socklen_t* from_len);
 
 #endif
