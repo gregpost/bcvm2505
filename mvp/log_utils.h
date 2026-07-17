@@ -9,6 +9,7 @@
 
 void log_bytes(FILE* out, uint16_t size, const uint8_t* data);
 void log_event(const char* msg);
+void log_packet_received(void);
 void print_countdown(void);
 void print_flight_countdown(void);
 const char* get_system_state(void);

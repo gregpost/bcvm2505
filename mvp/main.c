@@ -1,183 +1,131 @@
-// <DEL> config.h создан отдельным файлом </DEL> // 0000
+// file: main.c
 
-#include <arpa/inet.h>              // htonl, ntohl, inet_ntop, inet_pton // 0002
-#include <stdint.h>                 // uint8_t, uint16_t, uint32_t, int32_t, int16_t // 0003
-#include <string.h>                 // memset, strcmp, strncpy, strtok // 0004
-#include <signal.h>                 // signal, sig_atomic_t, SIGINT, SIGTERM // 0005
-#include <sys/socket.h>             // socket, bind, sendto, recvfrom, setsockopt, SOL_SOCKET, SO_RCVBUF // 0006
-#include <unistd.h>                 // close, usleep // 0007
-#include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf // 0008
-#include <poll.h>                   // pollfd, poll, POLLIN // 0009
-#include <stdlib.h>                 // abs // 000a
-#include <fcntl.h>                  // O_RDONLY // 000b
-#include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK // 000c
-#include <sys/ioctl.h>              // ioctl // 000c1
-#include <libgen.h>                 // basename // 000d
-#include <time.h>                   // clock_gettime, CLOCK_MONOTONIC (самотест по wall-clock) // 000e
+#include <arpa/inet.h>              // htonl, ntohl, inet_ntop, inet_pton
+#include <stdint.h>                 // uint8_t, uint16_t, uint32_t, int32_t, int16_t
+#include <string.h>                 // memset, strcmp, strncpy, strtok
+#include <signal.h>                 // signal, sig_atomic_t, SIGINT, SIGTERM
+#include <sys/socket.h>             // socket, bind, sendto, recvfrom, setsockopt, SOL_SOCKET, SO_RCVBUF
+#include <unistd.h>                 // close, usleep
+#include <stdio.h>                  // printf, fprintf, stdout, stderr, fopen, fclose, sscanf
+#include <poll.h>                   // pollfd, poll, POLLIN
+#include <stdlib.h>                 // abs
+#include <fcntl.h>                  // O_RDONLY
+#include <errno.h>                  // errno, EAGAIN, EWOULDBLOCK
+#include <sys/ioctl.h>              // ioctl
+#include <libgen.h>                 // basename
+#include <time.h>                   // clock_gettime, CLOCK_MONOTONIC
 
-#include "yls_packet.h" // 000f
-#include "kasu_protocol.h" // 000g
-#include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432 // 000g1
-#include "config.h"                    // все дефайны, структуры, extern-переменные проекта | da5g // 000h0
-#include "timecode.h"                  // parse_timecode_data, load_timecodes, process_timecodes, update_active_timecodes, calc_active_byte7 | da5g // 000h1
-#include "udp_io.h"                    // send_to_230, recv_from_230, recv_from_240 | da5g // 000h2
-#include "kasu_handler.h"              // kasu_process_incoming, kasu_send_diag_if_fresh, kasu_update_step_and_flags | da5g // 000h3
-#include "timecode_data.h"             // get_current_command_name, timecodes, timecode_commands, default_timecodes | da5g // 000h4
-#include "time_utils.h"                // format_time, save_time_offset, load_time_offset, get_packet_time | da5g // 000h5
-#include "log_utils.h"                 // log_bytes, log_event, print_countdown, print_flight_countdown, get_system_state, signal_handler | da5g // 000h6
-// <DEL> дефайны, структуры и выбор маршрута перенесены в config.h </DEL> // 000h
+#include "yls_packet.h"
+#include "kasu_protocol.h"
+#include "yav_ioctl.h"                 // YAV_IOCTL_READ_100, YAV_IOCTL_WRITE_80, YAV_IOCTL_READ_1432, SND_BUF_80, RCV_BUF_1432
+#include "config.h"                    // все дефайны, структуры, extern-переменные проекта
+#include "timecode.h"                  // parse_timecode_data, load_timecodes, process_timecodes, update_active_timecodes, calc_active_byte7
+#include "udp_io.h"                    // send_to_230, recv_from_230, recv_from_240
+#include "kasu_handler.h"              // kasu_process_incoming, kasu_send_diag_if_fresh, kasu_update_step_and_flags
+#include "timecode_data.h"             // get_current_command_name, timecodes, timecode_commands, default_timecodes
+#include "time_utils.h"                // format_time, save_time_offset, load_time_offset, get_packet_time
+#include "log_utils.h"                 // log_bytes, log_event, log_packet_received, print_countdown, print_flight_countdown, get_system_state, signal_handler
 
-// <DEL> timecode_commands и timecode_command_count перенесены в timecode_data.c </DEL> // 001u-002t
-
-volatile sig_atomic_t running = 1; // <DEL> static убран </DEL> // 002u
+volatile sig_atomic_t running = 1;
 #ifdef STRAIGHT_DIAG
-struct sockaddr_in kasu_diag_addr; // глобальная переменная для kasu_handler.c | da5g // 002u0
+struct sockaddr_in kasu_diag_addr; // глобальная переменная для kasu_handler.c
 #endif
-int use_char_dev = 0;             // <DEL> static убран </DEL> // 002u1
-int char_dev_fd = -1;             // <DEL> static убран </DEL> // 002u2
-// ---- НОВЫЕ ПЕРЕМЕННЫЕ ДЛЯ КАСУ ---- // 002v
-uint8_t ynp_buffer[100]; // <DEL> static убран </DEL> // 002w
-uint8_t yls_buffer[8192]; // <DEL> static убран </DEL> // 002x
-size_t ynp_len = 0; // <DEL> static убран </DEL> // 002y
-size_t yls_len = 0; // <DEL> static убран </DEL> // 002z
-uint32_t bcvm_tick = 0; // <DEL> static убран </DEL> // 0030
-uint16_t bcvm_step = 0; // <DEL> static убран </DEL> // 0031
-// SELFTEST_OK не поднят по умолчанию: борт стартует в самотесте (по умолчанию // 0032
-// тестируемся, флаг поднимается только когда самотест завершён — см. основной // 0033
-// цикл, переход по timecode_active). // 0034
-uint8_t flags = KASU_FLAG_FUSE_ARMED; // <DEL> static убран </DEL> // 0035
-uint8_t last_cmd_seq_echo = 0; // <DEL> static убран </DEL> // 0036
-uint32_t last_op_seq = 0; // <DEL> static убран </DEL> // 0037
+int use_char_dev = 0;
+int char_dev_fd = -1;
+uint8_t ynp_buffer[100];
+uint8_t yls_buffer[8192];
+size_t ynp_len = 0;
+size_t yls_len = 0;
+uint32_t bcvm_tick = 0;
+uint16_t bcvm_step = 0;
+uint8_t flags = KASU_FLAG_FUSE_ARMED;
+uint8_t last_cmd_seq_echo = 0;
+uint32_t last_op_seq = 0;
 
-// Живость источников (для seg_health в диагностическом кадре КАСУ) — // 0038
-// по такту последнего реально принятого пакета от каждого абонента. // 0039
-#define KASU_NODE_TIMEOUT_TACTS 50  // такт борта = один пакет ЯНП (~10 мс по протоколу) | da5g // 003a
-uint32_t ynp_last_seen_packet = 0; // <DEL> static убран </DEL> // 003b
-uint32_t yls_last_seen_packet = 0; // <DEL> static убран </DEL> // 003c
-int ynp_ever_seen = 0; // <DEL> static убран </DEL> // 003d
-int yls_ever_seen = 0; // <DEL> static убран </DEL> // 003e
-int kasu_cmd_sock = -1; // <DEL> static убран </DEL> // 003f
-// ----------------------------------------- // 003g
-volatile sig_atomic_t send_enabled = 0; // <DEL> static убран </DEL> // 003h
-volatile sig_atomic_t scheduled_start = 0; // <DEL> static убран </DEL> // 003i
-volatile sig_atomic_t timecode_triggered = 0; // <DEL> static убран </DEL> // 003j
-int log_to_console = 0; // <DEL> static убран </DEL> // 003k
-int no_log = 0; // <DEL> static убран </DEL> // 003l
-FILE* log_file = NULL; // <DEL> static убран </DEL> // 003m
-int freq_interval_us = 0; // <DEL> static убран </DEL> // 003n
-uint32_t allowed_control_ip = 0; // <DEL> static убран </DEL> // 003o
-int immediate_start = 0; // <DEL> static убран </DEL> // 003p
-int pattern_phase = 0; // <DEL> static убран </DEL> // 003q
-int pattern_packet_count = 0; // <DEL> static убран </DEL> // 003r
-int pattern_phase1_duration = PATTERN_PHASE1_PACKETS_DEFAULT; // <DEL> static убран </DEL> // 003s
-int countdown_mode = 0; // <DEL> static убран </DEL> // 003t
-int flight_countdown_mode = 0; // <DEL> static убран </DEL> // 003u
-int stop_activated = 0; // <DEL> static убран </DEL> // 003v
-uint64_t last_countdown_print = 0; // <DEL> static убран </DEL> // 003w
-uint64_t last_idle_print = 0; // <DEL> static убран </DEL> // 003x
-int recv_sock = -1; // <DEL> static убран </DEL> // 003x0
-int send_sock = -1; // <DEL> static убран </DEL> // 003y
-struct sockaddr_in target_remote_addr; // <DEL> static убран </DEL> // 003z
-uint64_t schedule_packet = 0; // <DEL> static убран </DEL> // 0040
-uint64_t timecode_start_packet = 0; // <DEL> static убран </DEL> // 0041
-uint64_t program_start_packet = 0; // <DEL> static убран </DEL> // 0042
+#define KASU_NODE_TIMEOUT_TACTS 50
+uint32_t ynp_last_seen_packet = 0;
+uint32_t yls_last_seen_packet = 0;
+int ynp_ever_seen = 0;
+int yls_ever_seen = 0;
+int kasu_cmd_sock = -1;
+volatile sig_atomic_t send_enabled = 0;
+volatile sig_atomic_t scheduled_start = 0;
+volatile sig_atomic_t timecode_triggered = 0;
+int log_to_console = 0;
+int no_log = 0;
+FILE* log_file = NULL;
+int freq_interval_us = 0;
+uint32_t allowed_control_ip = 0;
+int immediate_start = 0;
+int pattern_phase = 0;
+int pattern_packet_count = 0;
+int pattern_phase1_duration = PATTERN_PHASE1_PACKETS_DEFAULT;
+int countdown_mode = 0;
+int flight_countdown_mode = 0;
+int stop_activated = 0;
+uint64_t last_countdown_print = 0;
+uint64_t last_idle_print = 0;
+int recv_sock = -1;
+int send_sock = -1;
+struct sockaddr_in target_remote_addr;
+uint64_t schedule_packet = 0;
+uint64_t timecode_start_packet = 0;
+uint64_t program_start_packet = 0;
 
-// <DEL> timecodes и timecode_count перенесены в timecode_data.c </DEL> // 0043-0044
-int timecode_active = 0; // <DEL> static убран </DEL> // 0045
-int32_t timecode_elapsed_packets = 0; // <DEL> static убран </DEL> // 0046
-int current_timecode_index = -1; // <DEL> static убран </DEL> // 0047
-const char* timecode_file = NULL; // <DEL> static убран </DEL> // 0048
-const char* commands_file = NULL; // <DEL> static убран </DEL> // 0049
-int64_t start_delay_packets = -1; // <DEL> static убран </DEL> // 004a
-int64_t schedule_delay_packets = 0; // <DEL> static убран </DEL> // 004b
-int start_time_h = -1, start_time_m = -1, start_time_s = -1; // <DEL> static убран </DEL> // 004c
-int timecode_sending = 0; // <DEL> static убран </DEL> // 004d
-int msb_set = 0; // <DEL> static убран </DEL> // 004e
-int64_t first_timecode_offset_packets = 0; // <DEL> static убран </DEL> // 004f
-uint64_t first_timecode_packet = 0; // <DEL> static убран </DEL> // 004g
-uint64_t journal_start_packet = 0; // <DEL> static убран </DEL> // 004h
-uint32_t packet_counter = 0; // <DEL> static убран </DEL> // 004i
-uint32_t current_trigger_tact = 0; // <DEL> static убран </DEL> // 004j
-uint32_t prev_trigger_tact = 0; // <DEL> static убран </DEL> // 004k
-int32_t time_offset_sec = 0; // <DEL> static убран </DEL> // 004l
-int32_t overflow_compensation = 0; // <DEL> static убран </DEL> // 004m
-int32_t pending_target_sec = -1; // <DEL> static убран </DEL> // 004n
-const char* time_offset_file = "time_offset.txt"; // <DEL> static убран </DEL> // 004o
-char journal[MAX_JOURNAL_ENTRIES][256]; // <DEL> static убран </DEL> // 004q
-int journal_count = 0; // <DEL> static убран </DEL> // 004r
-int cmd_sent_counter = 0; // <DEL> static убран </DEL> // 004s
-int command_duration_packets = COMMAND_DURATION_MS_DEFAULT / 10; // <DEL> static убран </DEL> // 004t
-int debug_mode = 0; // <DEL> static убран </DEL> // 004u
-int debug_full = 0; // <DEL> static убран </DEL> // 004v
-int save_timecodes_enabled = 0; // <DEL> static убран </DEL> // 004w
-const char* save_timecodes_file = NULL; // <DEL> static убран </DEL> // 004x
-int no_accumulate = 0; // <DEL> static убран </DEL> // 004y
-struct active_timecode_t active_timecodes[MAX_ACTIVE_TIMECODES]; // <DEL> static убран </DEL> // 0050-0054
-int active_timecode_count = 0; // <DEL> static убран </DEL> // 0055
-uint64_t last_debug_print = 0; // <DEL> static убран </DEL> // 0056
-uint64_t last_active_debug_print = 0; // <DEL> static убран </DEL> // 0057
-int last_debug_byte7_tick = 0; // <DEL> static убран </DEL> // 0058
-int trigger_skip_count = 1; // <DEL> static убран </DEL> // 0059
-uint32_t trigger_skip_counter = 0; // <DEL> static убран </DEL> // 005a
-int send_repeat_count = 1; // <DEL> static убран </DEL> // 005b
-int command_byte_index = COMMAND_BYTE_INDEX_DEFAULT; // <DEL> static убран </DEL> // 005c
-int tftp_sock = -1; // <DEL> static убран </DEL> // 005d
-uint32_t sent_to_230 = 0; // <DEL> static убран </DEL> // 005e
-uint32_t received_from_230 = 0; // <DEL> static убран </DEL> // 005f
-uint64_t last_loss_print = 0; // <DEL> static убран </DEL> // 005g
+int timecode_active = 0;
+int32_t timecode_elapsed_packets = 0;
+int current_timecode_index = -1;
+const char* timecode_file = NULL;
+const char* commands_file = NULL;
+int64_t start_delay_packets = -1;
+int64_t schedule_delay_packets = 0;
+int start_time_h = -1, start_time_m = -1, start_time_s = -1;
+int timecode_sending = 0;
+int msb_set = 0;
+int64_t first_timecode_offset_packets = 0;
+uint64_t first_timecode_packet = 0;
+uint64_t journal_start_packet = 0;
+uint32_t packet_counter = 0;
+uint32_t current_trigger_tact = 0;
+uint32_t prev_trigger_tact = 0;
+int32_t time_offset_sec = 0;
+int32_t overflow_compensation = 0;
+int32_t pending_target_sec = -1;
+const char* time_offset_file = "time_offset.txt";
+char journal[MAX_JOURNAL_ENTRIES][256];
+int journal_count = 0;
+int cmd_sent_counter = 0;
+int command_duration_packets = COMMAND_DURATION_MS_DEFAULT / 10;
+int debug_mode = 0;
+int debug_full = 0;
+int save_timecodes_enabled = 0;
+const char* save_timecodes_file = NULL;
+int no_accumulate = 0;
+struct active_timecode_t active_timecodes[MAX_ACTIVE_TIMECODES];
+int active_timecode_count = 0;
+uint64_t last_debug_print = 0;
+uint64_t last_active_debug_print = 0;
+int last_debug_byte7_tick = 0;
+int trigger_skip_count = 1;
+uint32_t trigger_skip_counter = 0;
+int send_repeat_count = 1;
+int command_byte_index = COMMAND_BYTE_INDEX_DEFAULT;
+int tftp_sock = -1;
+uint32_t sent_to_230 = 0;
+uint32_t received_from_230 = 0;
+uint64_t last_loss_print = 0;
 
-// <DEL> send_to_230, recv_from_230, recv_from_240 перенесены в udp_io.c </DEL> // 005g1-005hc
+// fill_response_packet удалена, заменена на работу с YlsRequestPacket
 
-// <DEL> signal_handler перенесён в log_utils.c </DEL> // 005h-006l
-
-// fill_response_packet удалена, заменена на работу с YlsRequestPacket // 006m
-
-// <DEL> log_bytes и get_system_state перенесены в log_utils.c </DEL> // 006n-0078
-
-static void log_packet_received(void) { // 0079
-    uint64_t elapsed_packets = packet_counter - journal_start_packet; // 007a
-    const char* state = get_system_state(); // 007b
-    char msg[256]; // 007c
-    snprintf(msg, sizeof(msg), "PACKET#%u Elapsed: %llu packets (%llu ms) State: %s", // 007d
-             current_trigger_tact, elapsed_packets, elapsed_packets * 10, state); // 007e
-    if (save_timecodes_enabled && journal_count < MAX_JOURNAL_ENTRIES) { // 007f
-        strncpy(journal[journal_count], msg, sizeof(journal[journal_count]) - 1); // 007g
-        journal[journal_count][sizeof(journal[journal_count]) - 1] = '\0'; // 007h
-        journal_count++; // 007i
-    } // 007j
-    if (log_to_console) printf("%s\n", msg); // 007k
-} // 007l
-
-// <DEL> format_time, save_time_offset, load_time_offset перенесены в time_utils.c </DEL> // 007m-008a
-
-// <DEL> log_event перенесена в log_utils.c </DEL> // 008b-008h
-
-// ==== Самотест: проверка компонентов // 008i
-// тесты 1 и 2 - проверка пироцепей по средствам отправления маски с командой 1/2 соответсенно // 008j
-// тест 1: проверка работы 1 процессора, тест 2 првоерка работы 2 процессора // 008k
-// команда 0 - обычное срабатывания пироканала // 008l
-// пока БЦВМ в самотестировании и с запретом на необратимые операции команда 0 с активной маской НЕВОЗМОЖНА // 008m
-// ВАЖНО! // 008n
-//ВСЕ ЦИКЛЫ РАБОТЫ ЗАВЯЗАНЫ ТОЛЬКО НА ТРИГЕРАХ ЯНП. // 008o
-// <DEL> TEST_INTERVAL_PACKETS перенесён в config.h </DEL> // 008p
-uint32_t last_test_packet = 0; // <DEL> static убран </DEL> // 008q
-int current_test_state = 0; // <DEL> static убран </DEL> // 008r
-
-// <DEL> print_countdown и print_flight_countdown перенесены в log_utils.c </DEL> // 008s-009s
-
-// <DEL> static декларации удалены — функции перенесены в timecode.c </DEL> // 009t
-// <DEL> static декларации удалены — функции перенесены в timecode.c </DEL> // 009u
-
-// <DEL> default_timecodes и default_timecode_count перенесены в timecode_data.c </DEL> // 009v-00au
-
-// <DEL> static декларация удалена — функция перенесена в timecode.c </DEL> // 00av
-// <DEL> parse_timecode_data перенесена в timecode.c </DEL> // 00ax-00cb
-
-// <DEL> load_timecodes перенесена в timecode.c </DEL> // 00cc-00dq
-
-// <DEL> has_timecode_commands, timecode_commands_has_cmd, get_timecode_byte7, load_commands_from_file перенесены в timecode.c </DEL> // 00dr-00f1
-
-// <DEL> process_timecodes, update_active_timecodes, calc_active_byte7 перенесены в timecode.c </DEL> // 00f2-00h7
+// ==== Самотест: проверка компонентов
+// тесты 1 и 2 - проверка пироцепей по средствам отправления маски с командой 1/2 соответсенно
+// тест 1: проверка работы 1 процессора, тест 2 првоерка работы 2 процессора
+// команда 0 - обычное срабатывания пироканала
+// пока БЦВМ в самотестировании и с запретом на необратимые операции команда 0 с активной маской НЕВОЗМОЖНА
+// ВАЖНО!
+//ВСЕ ЦИКЛЫ РАБОТЫ ЗАВЯЗАНЫ ТОЛЬКО НА ТРИГЕРАХ ЯНП.
+uint32_t last_test_packet = 0;
+int current_test_state = 0;
 
 int main(int argc, char* argv[]) { // 00h8
     int i; // 00h9

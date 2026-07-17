@@ -83,6 +83,27 @@ void print_flight_countdown(void) {
     }
 }
 
+void log_packet_received(void) {
+    extern uint32_t packet_counter;
+    extern uint64_t journal_start_packet;
+    extern uint32_t current_trigger_tact;
+    extern int save_timecodes_enabled;
+    extern int journal_count;
+    extern char journal[][256];
+    extern int log_to_console;
+    uint64_t elapsed_packets = packet_counter - journal_start_packet;
+    const char* state = get_system_state();
+    char msg[256];
+    snprintf(msg, sizeof(msg), "PACKET#%u Elapsed: %llu packets (%llu ms) State: %s",
+             current_trigger_tact, elapsed_packets, elapsed_packets * 10, state);
+    if (save_timecodes_enabled && journal_count < MAX_JOURNAL_ENTRIES) {
+        strncpy(journal[journal_count], msg, sizeof(journal[journal_count]) - 1);
+        journal[journal_count][sizeof(journal[journal_count]) - 1] = '\0';
+        journal_count++;
+    }
+    if (log_to_console) printf("%s\n", msg);
+}
+
 void signal_handler(int sig) {
     (void)sig;
     extern int send_sock;
