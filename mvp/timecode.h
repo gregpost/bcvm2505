@@ -15,5 +15,6 @@ uint8_t calc_active_byte7(void);
 void load_commands_from_file(const char* filename);
 void process_timecodes(int32_t elapsed_packets);
 void update_active_timecodes(void);
+void init_timecodes_and_schedule(void);
 
 #endif

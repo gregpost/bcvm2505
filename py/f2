@@ -5,7 +5,7 @@
 ../mvp/deploy.sh
 ../mvp/build.sh
 ../mvp/io_interface.h
-../mvp/io_interface.c
+../mvp/io_interface.с
 ../mvp/kasu_handler.h
 ../mvp/kasu_handler.c
 ../mvp/timecode_data.h

@@ -238,6 +238,58 @@ void update_active_timecodes(void) {
     active_timecode_count = new_count;
 }
 
+void init_timecodes_and_schedule(void) {
+    load_timecodes();
+    if (timecode_count > 0) {
+        if (start_time_h >= 0 && start_time_m >= 0 && start_time_s >= 0) {
+            int32_t target_sec = start_time_h * 3600 + start_time_m * 60 + start_time_s;
+            int64_t abs_sec = (int64_t)(current_trigger_tact / 100) + time_offset_sec + overflow_compensation;
+            int32_t current_sec = (int32_t)(abs_sec % 86400);
+            int32_t diff_sec = target_sec - current_sec;
+            if (diff_sec < 0) diff_sec += 86400;
+            schedule_packet = packet_counter + diff_sec * 100;
+            schedule_delay_packets = diff_sec * 100;
+            first_timecode_packet = schedule_packet + first_timecode_offset_packets;
+            scheduled_start = 1;
+            countdown_mode = 1;
+            last_countdown_print = 0;
+            send_enabled = 0;
+            timecode_active = 0;
+            char tbuf[16];
+            format_time(current_trigger_tact, tbuf, sizeof(tbuf));
+            printf("[%s] Запланирован старт (таймкод 0) на %02d:%02d:%02d (через %d сек), первая команда через %lld сек\n",
+                   tbuf, start_time_h, start_time_m, start_time_s, diff_sec,
+                   (first_timecode_packet - packet_counter + 99) / 100);
+        } else if (start_delay_packets >= 0) {
+            schedule_packet = packet_counter + start_delay_packets;
+            schedule_delay_packets = start_delay_packets;
+            first_timecode_packet = schedule_packet + first_timecode_offset_packets;
+            scheduled_start = 1;
+            countdown_mode = 1;
+            last_countdown_print = 0;
+            send_enabled = 0;
+            timecode_active = 0;
+            char tbuf[16];
+            format_time(current_trigger_tact, tbuf, sizeof(tbuf));
+            printf("[%s] Запланирован старт (таймкод 0) через %lld сек, первая команда через %lld сек\n",
+                   tbuf, start_delay_packets / 100, (first_timecode_packet - packet_counter + 99) / 100);
+        } else {
+            schedule_packet = packet_counter + 1000;
+            schedule_delay_packets = 1000;
+            first_timecode_packet = schedule_packet + first_timecode_offset_packets;
+            scheduled_start = 1;
+            countdown_mode = 1;
+            last_countdown_print = 0;
+            send_enabled = 0;
+            timecode_active = 0;
+            char tbuf[16];
+            format_time(current_trigger_tact, tbuf, sizeof(tbuf));
+            printf("[%s] Запланирован старт (таймкод 0) через %lld сек, первая команда через %lld сек\n",
+                   tbuf, (int64_t)10, (first_timecode_packet - packet_counter + 99) / 100);
+        }
+    }
+}
+
 uint8_t calc_active_byte7(void) {
     uint8_t result = 0;
     for (int i = 0; i < active_timecode_count; i++) {
