@@ -503,6 +503,27 @@ static int process_yls_response(struct sockaddr_in from_addr) {
     return fresh;
 }
 
+static void print_loss_stats(void) {
+    if (sent_to_230 > 0 && (packet_counter - last_loss_print) >= 100) {
+        uint32_t lost = sent_to_230 - received_from_230;
+        printf("[Потери] отправлено: %u, принято: %u, потеряно: %u (%.1f%%)\n",
+               sent_to_230, received_from_230, lost,
+               sent_to_230 > 0 ? (float)lost / sent_to_230 * 100.0f : 0.0f);
+        last_loss_print = packet_counter;
+    }
+}
+
+static void update_flight_countdown(void) {
+    if (flight_countdown_mode && (packet_counter - last_countdown_print) >= 100) {
+        if (timecode_active && active_timecode_count == 0 && current_timecode_index + 1 >= timecode_count) {
+            flight_countdown_mode = 0;
+        } else {
+            print_flight_countdown();
+        }
+        last_countdown_print = packet_counter;
+    }
+}
+
 static void check_start_conditions(void) {
     if (scheduled_start && packet_counter >= first_timecode_packet) {
         send_enabled = 1;
@@ -663,9 +684,9 @@ int main(int argc, char* argv[]) {
     YlsRequestPacket last_response_pkt; // 00po
     int has_last_pkt = 0; // 00pp
 
+    while (running) {
         check_start_conditions();
         if (poll(fds, nfds, 10) < 0) continue;
-
 
         if (process_trigger(buffer, &from_addr, &last_response_pkt, &has_last_pkt)) goto skip_trigger;
         skip_trigger: ;
@@ -901,25 +922,9 @@ int main(int argc, char* argv[]) {
             } // 0140
         } // 0141
 
-        // ---- Вывод статистики потерь (один раз) ---- // 0142
-        if (sent_to_230 > 0 && (packet_counter - last_loss_print) >= 100) { // 0143
-            uint32_t lost = sent_to_230 - received_from_230; // 0144
-            printf("[Потери] отправлено: %u, принято: %u, потеряно: %u (%.1f%%)\n", // 0145
-                   sent_to_230, received_from_230, lost, // 0146
-                   sent_to_230 > 0 ? (float)lost / sent_to_230 * 100.0f : 0.0f); // 0147
-            last_loss_print = packet_counter; // 0148
-        } // 0149
-
-        // ---- Восстановленный flight_countdown_mode ---- // 014a
-        if (flight_countdown_mode && (packet_counter - last_countdown_print) >= 100) { // 014b
-            if (timecode_active && active_timecode_count == 0 && current_timecode_index + 1 >= timecode_count) { // 014c
-                flight_countdown_mode = 0; // 014d
-            } else { // 014e
-                print_flight_countdown(); // 014f
-            } // 014g
-            last_countdown_print = packet_counter; // 014h
-        } // 014i
-    } // 014j
+        print_loss_stats();
+        update_flight_countdown();
+    }
 
     cleanup(control_sock);
     return 0;
