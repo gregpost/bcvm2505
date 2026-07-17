@@ -179,9 +179,108 @@ static void init_timecodes_and_schedule(void) { // планирование ст
     }
 }
 
-int main(int argc, char* argv[]) {
-    int i;
+static void print_help(void) {
+    printf("yav_client v%s\n\n", BCVM_VERSION);
+    printf("Использование: yav_client [опции]\n\n");
+    printf("Опции:\n");
+    printf("  -h, --help           Показать эту справку\n");
+    printf("  -l, --log-console    Дублировать логи в консоль\n");
+    printf("  -n, --no-log         Отключить логирование пакетов\n");
+    printf("  -d, --debug          Включить отладочный вывод\n");
+    printf("  -df, --debug-full    Расширенный отладочный вывод (каждые 4 пакета)\n");
+    printf("  -na, --no-accumulate Не суммировать маски светодиодов\n");
+    printf("  -st, --save-timecodes [файл]  Сохранить журнал пакетов в файл (по умолчанию log.txt)\n");
+    printf("  -f <Гц>              Частота отправки пакетов (0 = по триггеру)\n");
+    printf("  -p <пакетов>          Длительность горения светодиодов в пакетах\n");
+    printf("  -c <октет>           Последний октет IP для команд (192.168.17.X)\n");
+    printf("  -i                   Немедленный старт по команде\n");
+    printf("  -s                   Включить отправку при старте\n");
+    printf("  -cc <файл>           Файл словаря команд (timecode=byte7)\n");
+    printf("  -k, --skip <N>       Обрабатывать каждый N-й пакет от 240 хоста (по умолчанию 1)\n");
+    printf("  -r, --repeat <N>     Отправлять ответный пакет N раз подряд (по умолчанию 1)\n");
+    printf("  -b, --byte <N>       Номер байта для команд (по умолчанию %d)\n", COMMAND_BYTE_INDEX_DEFAULT);
+    printf("  -t, --time <ЧЧ:ММ:СС> Задать текущее время и сохранить смещение\n");
+    printf("  -cd, --char-dev      Обмен с ЯЛС/ЯНП через символьное устройство /dev/yav\n");
+}
 
+static int parse_args(int argc, char* argv[]) {
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
+            print_help();
+            fclose(log_file);
+            return 1;
+        }
+    }
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--log-console") == 0 || strcmp(argv[i], "-l") == 0) {
+            log_to_console = 1;
+        } else if (strcmp(argv[i], "--no-log") == 0 || strcmp(argv[i], "-n") == 0) {
+            no_log = 1;
+        } else if (strcmp(argv[i], "-f") == 0 && (i + 1) < argc) {
+            int freq_hz = 0;
+            sscanf(argv[++i], "%d", &freq_hz);
+            if (freq_hz > 0) freq_interval_us = 1000000 / freq_hz;
+        } else if (strcmp(argv[i], "-p") == 0 && (i + 1) < argc) {
+            int dur_packets = 0;
+            sscanf(argv[++i], "%d", &dur_packets);
+            if (dur_packets > 0) command_duration_packets = dur_packets;
+        } else if (strcmp(argv[i], "-c") == 0 && (i + 1) < argc) {
+            char ip_str[16];
+            int last_octet;
+            sscanf(argv[++i], "%15s", ip_str);
+            if (sscanf(ip_str, "%d", &last_octet) == 1 && last_octet >= 0 && last_octet <= 255) {
+                char full_ip[16];
+                snprintf(full_ip, sizeof(full_ip), "192.168.17.%d", last_octet);
+                inet_pton(AF_INET, full_ip, &allowed_control_ip);
+            }
+        } else if (strcmp(argv[i], "-i") == 0) {
+            immediate_start = 1;
+        } else if (strcmp(argv[i], "-s") == 0) {
+            send_enabled = 1;
+            timecode_active = 1;
+            timecode_start_packet = packet_counter;
+            timecode_elapsed_packets = first_timecode_offset_packets;
+            current_timecode_index = -1;
+            active_timecode_count = 0;
+        } else if (strcmp(argv[i], "--debug") == 0 || strcmp(argv[i], "-d") == 0) {
+            debug_mode = 1;
+        } else if (strcmp(argv[i], "--debug-full") == 0 || strcmp(argv[i], "-df") == 0) {
+            debug_mode = 1; debug_full = 1;
+        } else if (strcmp(argv[i], "--no-accumulate") == 0 || strcmp(argv[i], "-na") == 0) {
+            no_accumulate = 1;
+        } else if (strcmp(argv[i], "--save-timecodes") == 0 || strcmp(argv[i], "-st") == 0) {
+            save_timecodes_enabled = 1;
+            if ((i + 1) < argc && argv[i + 1][0] != '-') save_timecodes_file = argv[++i];
+            else save_timecodes_file = "log.txt";
+        } else if (strcmp(argv[i], "-cc") == 0 && (i + 1) < argc) {
+            commands_file = argv[++i];
+        } else if ((strcmp(argv[i], "-k") == 0 || strcmp(argv[i], "--skip") == 0) && (i + 1) < argc) {
+            int val = 1; sscanf(argv[++i], "%d", &val);
+            if (val < 1) val = 1;
+            trigger_skip_count = val;
+        } else if ((strcmp(argv[i], "-r") == 0 || strcmp(argv[i], "--repeat") == 0) && (i + 1) < argc) {
+            int val = 1; sscanf(argv[++i], "%d", &val);
+            if (val < 1) val = 1;
+            send_repeat_count = val;
+        } else if (strcmp(argv[i], "--char-dev") == 0 || strcmp(argv[i], "-cd") == 0) {
+            use_char_dev = 1;
+        } else if ((strcmp(argv[i], "-b") == 0 || strcmp(argv[i], "--byte") == 0) && (i + 1) < argc) {
+            int val = COMMAND_BYTE_INDEX_DEFAULT;
+            sscanf(argv[++i], "%d", &val);
+            if (val >= 0 && val < PAYLOAD_SIZE) command_byte_index = val;
+        } else if ((strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--time") == 0) && (i + 1) < argc) {
+            int h = 0, m = 0, s = 0;
+            if (sscanf(argv[++i], "%d:%d:%d", &h, &m, &s) == 3 && h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 60) {
+                pending_target_sec = h * 3600 + m * 60 + s;
+                time_offset_sec = 0;
+                printf("Целевое время %02d:%02d:%02d, ожидание первого пакета для привязки\n", h, m, s);
+            }
+        }
+    }
+    return 0;
+}
+
+int main(int argc, char* argv[]) {
     printf("yav_client v%s\n", BCVM_VERSION);
 
     #ifdef STRAIGHT_DIAG
@@ -198,111 +297,7 @@ int main(int argc, char* argv[]) {
     }
     setvbuf(log_file, NULL, _IONBF, 0);
 
-    for (i = 1; i < argc; i++) { // 00hr
-        if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) { // 00hs
-            printf("yav_client v%s\n\n", BCVM_VERSION); // 00ht
-            printf("Использование: yav_client [опции]\n\n"); // 00hu
-            printf("Опции:\n"); // 00hv
-            printf("  -h, --help           Показать эту справку\n"); // 00hw
-            printf("  -l, --log-console    Дублировать логи в консоль\n"); // 00hx
-            printf("  -n, --no-log         Отключить логирование пакетов\n"); // 00hy
-            printf("  -d, --debug          Включить отладочный вывод\n"); // 00hz
-            printf("  -df, --debug-full    Расширенный отладочный вывод (каждые 4 пакета)\n"); // 00i0
-            printf("  -na, --no-accumulate Не суммировать маски светодиодов\n"); // 00i1
-            printf("  -st, --save-timecodes [файл]  Сохранить журнал пакетов в файл (по умолчанию log.txt)\n"); // 00i2
-            printf("  -f <Гц>              Частота отправки пакетов (0 = по триггеру)\n"); // 00i3
-            printf("  -p <пакетов>          Длительность горения светодиодов в пакетах\n"); // 00i4
-            printf("  -c <октет>           Последний октет IP для команд (192.168.17.X)\n"); // 00i5
-            printf("  -i                   Немедленный старт по команде\n"); // 00i6
-            printf("  -s                   Включить отправку при старте\n"); // 00i7
-            printf("  -cc <файл>           Файл словаря команд (timecode=byte7)\n"); // 00i8
-            printf("  -k, --skip <N>       Обрабатывать каждый N-й пакет от 240 хоста (по умолчанию 1)\n"); // 00i9
-            printf("  -r, --repeat <N>     Отправлять ответный пакет N раз подряд (по умолчанию 1)\n"); // 00ia
-            printf("  -b, --byte <N>       Номер байта для команд (по умолчанию %d)\n", COMMAND_BYTE_INDEX_DEFAULT); // 00ib
-            printf("  -t, --time <ЧЧ:ММ:СС> Задать текущее время и сохранить смещение\n"); // 00ic
-            printf("  -cd, --char-dev      Обмен с ЯЛС/ЯНП через символьное устройство /dev/yav\n"); // 00ic1
-            fclose(log_file); // 00id
-            return 0; // 00ie
-        } // 00if
-    } // 00ig
-    for (i = 1; i < argc; i++) { // 00ih
-        if (strcmp(argv[i], "--log-console") == 0 || strcmp(argv[i], "-l") == 0) { // 00ii
-            log_to_console = 1; // 00ij
-        } else if (strcmp(argv[i], "--no-log") == 0 || strcmp(argv[i], "-n") == 0) { // 00ik
-            no_log = 1; // 00il
-        } else if (strcmp(argv[i], "-f") == 0 && (i + 1) < argc) { // 00im
-            int freq_hz = 0; // 00in
-            sscanf(argv[++i], "%d", &freq_hz); // 00io
-            if (freq_hz > 0) { // 00ip
-                freq_interval_us = 1000000 / freq_hz; // 00iq
-            } // 00ir
-        } else if (strcmp(argv[i], "-p") == 0 && (i + 1) < argc) { // 00is
-            int dur_packets = 0; // 00it
-            sscanf(argv[++i], "%d", &dur_packets); // 00iu
-            if (dur_packets > 0) { // 00iv
-                command_duration_packets = dur_packets; // 00iw
-            } // 00ix
-        } else if (strcmp(argv[i], "-c") == 0 && (i + 1) < argc) { // 00iy
-            char ip_str[16]; // 00iz
-            int last_octet; // 00j0
-            sscanf(argv[++i], "%15s", ip_str); // 00j1
-            if (sscanf(ip_str, "%d", &last_octet) == 1 && last_octet >= 0 && last_octet <= 255) { // 00j2
-                char full_ip[16]; // 00j3
-                snprintf(full_ip, sizeof(full_ip), "192.168.17.%d", last_octet); // 00j4
-                inet_pton(AF_INET, full_ip, &allowed_control_ip); // 00j5
-            } // 00j6
-        } else if (strcmp(argv[i], "-i") == 0) { // 00j7
-            immediate_start = 1; // 00j8
-        } else if (strcmp(argv[i], "-s") == 0) { // 00j9
-            send_enabled = 1; // 00ja
-            timecode_active = 1; // 00jb
-            timecode_start_packet = packet_counter; // 00jc
-            timecode_elapsed_packets = first_timecode_offset_packets; // 00jd
-            current_timecode_index = -1; // 00je
-            active_timecode_count = 0; // 00jf
-        } else if (strcmp(argv[i], "--debug") == 0 || strcmp(argv[i], "-d") == 0) { // 00jg
-            debug_mode = 1; // 00jh
-        } else if (strcmp(argv[i], "--debug-full") == 0 || strcmp(argv[i], "-df") == 0) { // 00ji
-            debug_mode = 1; // 00jj
-            debug_full = 1; // 00jk
-        } else if (strcmp(argv[i], "--no-accumulate") == 0 || strcmp(argv[i], "-na") == 0) { // 00jl
-            no_accumulate = 1; // 00jm
-        } else if (strcmp(argv[i], "--save-timecodes") == 0 || strcmp(argv[i], "-st") == 0) { // 00jn
-            save_timecodes_enabled = 1; // 00jo
-            if ((i + 1) < argc && argv[i + 1][0] != '-') { // 00jp
-                save_timecodes_file = argv[++i]; // 00jq
-            } else { // 00jr
-                save_timecodes_file = "log.txt"; // 00js
-            } // 00jt
-        } else if (strcmp(argv[i], "-cc") == 0 && (i + 1) < argc) { // 00ju
-            commands_file = argv[++i]; // 00jv
-        } else if ((strcmp(argv[i], "-k") == 0 || strcmp(argv[i], "--skip") == 0) && (i + 1) < argc) { // 00jw
-            int val = 1; // 00jx
-            sscanf(argv[++i], "%d", &val); // 00jy
-            if (val < 1) val = 1; // 00jz
-            trigger_skip_count = val; // 00k0
-        } else if ((strcmp(argv[i], "-r") == 0 || strcmp(argv[i], "--repeat") == 0) && (i + 1) < argc) { // 00k1
-            int val = 1; // 00k2
-            sscanf(argv[++i], "%d", &val); // 00k3
-            if (val < 1) val = 1; // 00k4
-            send_repeat_count = val; // 00k5
-        } else if (strcmp(argv[i], "--char-dev") == 0 || strcmp(argv[i], "-cd") == 0) { // 00k5a
-            use_char_dev = 1;                                                          // 00k5b
-        } else if ((strcmp(argv[i], "-b") == 0 || strcmp(argv[i], "--byte") == 0) && (i + 1) < argc) { // 00k6
-            int val = COMMAND_BYTE_INDEX_DEFAULT; // 00k7
-            sscanf(argv[++i], "%d", &val); // 00k8
-            if (val >= 0 && val < PAYLOAD_SIZE) { // 00k9
-                command_byte_index = val; // 00ka
-            } // 00kb
-        } else if ((strcmp(argv[i], "-t") == 0 || strcmp(argv[i], "--time") == 0) && (i + 1) < argc) { // 00kc
-            int h = 0, m = 0, s = 0; // 00kd
-            if (sscanf(argv[++i], "%d:%d:%d", &h, &m, &s) == 3 && h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 60) { // 00ke
-                pending_target_sec = h * 3600 + m * 60 + s; // 00kf
-                time_offset_sec = 0; // 00kg
-                printf("Целевое время %02d:%02d:%02d, ожидание первого пакета для привязки\n", h, m, s); // 00kh
-            } // 00ki
-        } // 00kj
-    } // 00kk
+    if (parse_args(argc, argv) != 0) return 0;
 
     init_timecodes_and_schedule();
 
